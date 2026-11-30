@@ -1,4 +1,4 @@
-.PHONY: install check lint typecheck test dev
+.PHONY: install check lint typecheck test docs-check dev
 
 install:
 	uv sync
@@ -12,7 +12,10 @@ typecheck:
 test:
 	uv run pytest
 
-check: lint typecheck test
+docs-check:
+	uv run python scripts/gen_layout.py --check
+
+check: lint typecheck test docs-check
 
 dev:
 	uv run uvicorn triage.main:app --reload
