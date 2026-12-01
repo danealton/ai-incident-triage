@@ -153,7 +153,8 @@ def _packages(
             if not isinstance(requirement, str):  # {include-group = ...}
                 continue
             name_match = REQUIREMENT_NAME.match(requirement)
-            assert name_match, requirement
+            if name_match is None:
+                raise ValueError(f"не удалось выделить имя пакета: {requirement}")
             name = name_match.group()
             packages.append(
                 PackageFacts(
