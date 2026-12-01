@@ -37,4 +37,6 @@ def main() -> int:
     code, problems = run(ROOT, check="--check" in sys.argv[1:])
     for problem in problems:
         print(problem, file=sys.stderr)
+    if code == 0:
+        print("context/ is up to date")
     return code

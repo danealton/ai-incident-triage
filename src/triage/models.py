@@ -1,3 +1,5 @@
+"""Доменные сущности и DTO (pydantic): инцидент, вход, результат триажа."""
+
 from enum import StrEnum
 
 from pydantic import BaseModel, Field

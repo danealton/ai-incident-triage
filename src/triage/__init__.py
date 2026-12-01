@@ -1,4 +1,4 @@
-"""AI Incident & Bug Triage service."""
+"""Пакет сервиса триажа; `main()` — запуск uvicorn (CLI `triage`)."""
 
 
 def main() -> None:
