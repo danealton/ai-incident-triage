@@ -8,5 +8,5 @@
 | [`triage.config`](../src/triage/config.py) | Настройки сервиса из окружения и `.env` (префикс `TRIAGE_`). | — | `triage.main` | — |
 | [`triage.main`](../src/triage/main.py) | HTTP-слой: FastAPI-приложение и эндпоинты инцидентов. | `triage.config`, `triage.models`, `triage.service`, `triage.store` | — | `test_api.py` |
 | [`triage.models`](../src/triage/models.py) | Доменные сущности и DTO (pydantic): инцидент, вход, результат триажа. | — | `triage.main`, `triage.service`, `triage.store` | — |
-| [`triage.service`](../src/triage/service.py) | Триаж инцидента эвристическими правилами: теги, ответственный, подсказка. | `triage.models` | `triage.main` | — |
+| [`triage.service`](../src/triage/service.py) | Триаж инцидента эвристическими правилами: теги, ответственный, предлагаемое исправление. | `triage.models` | `triage.main` | — |
 | [`triage.store`](../src/triage/store.py) | In-memory хранилище инцидентов. | `triage.models` | `triage.main` | — |

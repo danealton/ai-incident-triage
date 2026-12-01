@@ -172,7 +172,7 @@ def _import_graph_section(facts: ProjectFacts) -> list[str]:
 
 
 def _node_id(module_name: str) -> str:
-    """Идентификатор узла mermaid: точки в нём недопустимы."""
+    """Id узла mermaid — простой идентификатор без точек; имя модуля показывает подпись узла."""
     return module_name.replace(".", "_")
 
 
@@ -217,7 +217,6 @@ def _code_list(names: tuple[str, ...]) -> str:
 
 
 def _escape_cell(text: str) -> str:
-    """Текст, безопасный внутри ячейки markdown-таблицы."""
     return text.replace("|", "\\|")
 
 

@@ -100,5 +100,8 @@ class ProjectFacts:
 
 
 def _import_name(distribution: str) -> str:
-    """Имя для import по имени дистрибутива: `pydantic-settings` → `pydantic_settings`."""
+    """Имя для import по имени дистрибутива — эвристика.
+
+    `pydantic-settings` → `pydantic_settings`; `PyYAML` (`yaml`) так не сопоставить.
+    """
     return distribution.lower().replace("-", "_")

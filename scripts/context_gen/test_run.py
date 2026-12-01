@@ -77,7 +77,7 @@ def test_run_reports_broken_agent_docs_in_both_modes(
     root = make_repo({path: text for path, text in files.items() if text is not None})
 
     assert run(root, check=False) == (1, [problem])
-    assert run(root, check=True) == (1, [problem])  # документы уже сгенерированы выше
+    assert run(root, check=True) == (1, [problem])  # устаревших нет: строкой выше run сгенерировал документы
 
 
 def test_main_says_whether_it_regenerated_or_checked(

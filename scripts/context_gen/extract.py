@@ -1,4 +1,4 @@
-"""Сбор фактов о проекте из исходников."""
+"""Сбор фактов о проекте: исходники, pyproject.toml, uv.lock, Makefile."""
 
 import ast
 import re
@@ -150,7 +150,7 @@ def _packages(
     packages = []
     for group, requirements in groups:
         for requirement in requirements:
-            if not isinstance(requirement, str):  # {include-group = ...}
+            if not isinstance(requirement, str):  # {include-group = "…"} из PEP 735 — ссылка на группу, не пакет
                 continue
             name_match = REQUIREMENT_NAME.match(requirement)
             if name_match is None:
