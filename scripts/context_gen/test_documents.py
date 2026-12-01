@@ -153,6 +153,7 @@ def test_index_document_counts_modules_and_test_functions() -> None:
     )
     facts = ProjectFacts(
         modules=(make_module("triage"), make_module("triage.main")),
+        package_dir="src/triage",
         tests=(test_api,),
         requires_python=">=3.15",
     )

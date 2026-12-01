@@ -53,11 +53,11 @@ class PackageFacts:
 @dataclass(frozen=True)
 class ProjectFacts:
     modules: tuple[ModuleFacts, ...]
+    package_dir: str = ""
     tests: tuple[ModuleFacts, ...] = ()
     packages: tuple[PackageFacts, ...] = ()
     makefile_tools: frozenset[str] = frozenset()
     requires_python: str = "—"
-    package_dir: str = "src/triage"
 
     def internal_imports(self, name: str) -> tuple[str, ...]:
         """Модули пакета, которые импортирует модуль `name`."""
