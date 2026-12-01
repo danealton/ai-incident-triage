@@ -86,3 +86,33 @@ class TestGetIncident:
 
     def test_returns_404_for_unknown_id(self, store: IncidentStore) -> None:
         assert client.get("/incidents/nope").status_code == 404
+
+
+class TestResolveIncident:
+    def test_returns_resolved_incident(self, store: IncidentStore) -> None:
+        incident = store.add(IncidentIn(title="Login fails", description="401"))
+
+        response = client.post(f"/incidents/{incident.id}/resolve")
+
+        assert response.status_code == 200
+        body = response.json()
+        assert (body["id"], body["status"]) == (incident.id, "resolved")
+
+    def test_returns_404_for_unknown_id(self, store: IncidentStore) -> None:
+        response = client.post("/incidents/nope/resolve")
+
+        assert (response.status_code, response.json()) == (
+            404,
+            {"detail": "incident not found"},
+        )
+
+    def test_returns_409_for_resolved_incident(self, store: IncidentStore) -> None:
+        incident = store.add(IncidentIn(title="Login fails", description="401"))
+        store.resolve(incident.id)
+
+        response = client.post(f"/incidents/{incident.id}/resolve")
+
+        assert (response.status_code, response.json()) == (
+            409,
+            {"detail": "resolved → resolved"},
+        )
