@@ -7,6 +7,12 @@ from context_gen.facts import (
     ProjectFacts,
 )
 
+# Литерал, а не GENERATED_MARKER: ожидание не должно повторять код.
+MARKER = (
+    "<!-- Сгенерировано scripts/context_gen — не править руками, "
+    "обновлять через `make docs` -->"
+)
+
 
 def make_module(
     name: str,
@@ -52,13 +58,17 @@ class TestModulesDocument:
 
         modules = render_documents(facts)["modules.md"]
 
-        assert (
+        assert modules == (
+            "# Каталог модулей\n"
+            "\n"
+            f"{MARKER}\n"
+            "\n"
+            "| Модуль | Назначение | Импортирует | Используется в | Тесты |\n"
+            "| :--- | :--- | :--- | :--- | :--- |\n"
             "| [`triage.models`](../src/triage/models.py) | Назначение triage.models. "
-            "| — | `triage.store` | — |" in modules
-        )
-        assert (
+            "| — | `triage.store` | — |\n"
             "| [`triage.store`](../src/triage/store.py) | Назначение triage.store. "
-            "| `triage.models` | — | `test_store.py` |" in modules
+            "| `triage.models` | — | `test_store.py` |\n"
         )
 
     def test_escapes_pipe_in_module_summary(self) -> None:
@@ -70,48 +80,55 @@ class TestModulesDocument:
 
 
 class TestSignaturesDocument:
-    def test_shows_routes_and_qualified_methods(self) -> None:
+    def test_renders_objects_classes_and_functions_of_module(self) -> None:
         get_incident = make_function(
             "get_incident",
             signature="get_incident(incident_id: str) -> Incident | None",
-            decorators=("app.get('/incidents/{incident_id}')",),
+            decorators=("app.get('/incidents/{incident_id}')", "traced"),
             line=4,
         )
         add = make_function("add", signature="add(self, data: IncidentIn) -> Incident", line=14)
+        store = ClassFacts(
+            name="IncidentStore",
+            header="class IncidentStore",
+            summary="Хранилище.",
+            line=10,
+            members=("items: dict[str, Incident] = {}",),
+            methods=(add,),
+        )
         main = make_module(
             "triage.main",
             functions=(get_incident,),
-            classes=(ClassFacts(name="IncidentStore", methods=(add,)),),
+            classes=(store,),
+            objects=("app = FastAPI()",),
         )
 
         signatures = render_documents(ProjectFacts(modules=(main,)))["signatures.md"]
 
-        assert "## `triage.main` — [src/triage/main.py](../src/triage/main.py)" in signatures
-        assert (
+        assert signatures == (
+            "# Сигнатуры\n"
+            "\n"
+            f"{MARKER}\n"
+            "\n"
+            "## `triage.main` — [src/triage/main.py](../src/triage/main.py)\n"
+            "\n"
+            "### Объекты модуля\n"
+            "\n"
+            "- `app = FastAPI()`\n"
+            "\n"
+            "### Классы\n"
+            "\n"
+            "- **`class IncidentStore`** (L10) — Хранилище.\n"
+            "  - `items: dict[str, Incident] = {}`\n"
+            "\n"
+            "### Функции и методы\n"
+            "\n"
+            "| Символ | Сигнатура | Декораторы | Строка |\n"
+            "| :--- | :--- | :--- | :--- |\n"
             "| `get_incident` | `get_incident(incident_id: str) -> Incident \\| None` "
-            "| `@app.get('/incidents/{incident_id}')` | L4 |" in signatures
+            "| `@app.get('/incidents/{incident_id}')`, `@traced` | L4 |\n"
+            "| `IncidentStore.add` | `add(self, data: IncidentIn) -> Incident` | — | L14 |\n"
         )
-        assert (
-            "| `IncidentStore.add` | `add(self, data: IncidentIn) -> Incident` | — | L14 |"
-            in signatures
-        )
-
-    def test_shows_class_fields_and_module_objects(self) -> None:
-        incident = ClassFacts(
-            name="Incident",
-            header="class Incident(IncidentIn)",
-            summary="Сущность.",
-            line=22,
-            members=("id: str", "triage: TriageResult | None = None"),
-        )
-        models = make_module("triage.models", classes=(incident,), objects=("app = FastAPI()",))
-
-        signatures = render_documents(ProjectFacts(modules=(models,)))["signatures.md"]
-
-        assert "- `app = FastAPI()`" in signatures
-        assert "- **`class Incident(IncidentIn)`** (L22) — Сущность." in signatures
-        assert "  - `triage: TriageResult | None = None`" in signatures
-
 
     def test_skips_empty_sections(self) -> None:
         store = make_module(
@@ -126,22 +143,55 @@ class TestSignaturesDocument:
 
 
 class TestDependenciesDocument:
-    def test_draws_graph_with_entrypoints_and_hubs(self) -> None:
+    def test_draws_graph_with_entrypoints_and_hubs_by_importer_count(self) -> None:
         facts = ProjectFacts(
             modules=(
-                make_module("triage.main", imports=("triage.models", "triage.store")),
+                make_module("triage.api", imports=("triage.models", "triage.store")),
                 make_module("triage.models"),
-                make_module("triage.store", imports=("triage.models",)),
+                make_module("triage.service", imports=("triage.models", "triage.store")),
+                make_module("triage.store"),
+                make_module("triage.worker", imports=("triage.store",)),
             )
         )
 
         dependencies = render_documents(facts)["dependencies.md"]
 
-        assert '    triage_store["triage.store"]' in dependencies
-        assert "    triage_main --> triage_store" in dependencies
-        assert "    triage_store --> triage_models" in dependencies
-        assert "- **Точки входа** (не импортируются внутри пакета): `triage.main`" in dependencies
-        assert "- **Хабы** (импортируются ≥ 2 модулями): `triage.models` (2)" in dependencies
+        assert dependencies == (
+            "# Зависимости\n"
+            "\n"
+            f"{MARKER}\n"
+            "\n"
+            "## Внутренний граф импортов\n"
+            "\n"
+            "```mermaid\n"
+            "graph LR\n"
+            '    triage_api["triage.api"]\n'
+            '    triage_models["triage.models"]\n'
+            '    triage_service["triage.service"]\n'
+            '    triage_store["triage.store"]\n'
+            '    triage_worker["triage.worker"]\n'
+            "    triage_api --> triage_models\n"
+            "    triage_api --> triage_store\n"
+            "    triage_service --> triage_models\n"
+            "    triage_service --> triage_store\n"
+            "    triage_worker --> triage_store\n"
+            "```\n"
+            "\n"
+            "- **Точки входа** (не импортируются внутри пакета): "
+            "`triage.api`, `triage.service`, `triage.worker`\n"
+            "- **Хабы** (импортируются ≥ 2 модулями): `triage.store` (3), `triage.models` (2)\n"
+            "\n"
+            "## Сторонние пакеты\n"
+            "\n"
+            "Из `pyproject.toml`; версии — из `uv.lock`.\n"
+            "\n"
+            "| Пакет | Группа | Ограничение | Версия | Где используется |\n"
+            "| :--- | :--- | :--- | :--- | :--- |\n"
+            "\n"
+            "## Импортируются, но не объявлены в `pyproject.toml`\n"
+            "\n"
+            "Нет.\n"
+        )
 
     def test_lists_packages_and_undeclared_imports(self) -> None:
         facts = ProjectFacts(
@@ -177,7 +227,7 @@ class TestDependenciesDocument:
         assert dependencies.endswith("## Импортируются, но не объявлены в `pyproject.toml`\n\nНет.\n")
 
 
-def test_index_document_counts_modules_and_test_functions() -> None:
+def test_index_document_renders_navigation_and_quick_facts() -> None:
     test_api = make_module(
         "tests.test_api",
         path="tests/test_api.py",
@@ -193,6 +243,23 @@ def test_index_document_counts_modules_and_test_functions() -> None:
 
     index = render_documents(facts)["index.md"]
 
-    assert "- Python: `>=3.15`" in index
-    assert "- Модулей в `src/triage`: 2" in index
-    assert "- Тестовых файлов: 1, тест-функций: 2" in index
+    assert index == (
+        "# Контекст кодовой базы\n"
+        "\n"
+        f"{MARKER}\n"
+        "\n"
+        "## Навигация\n"
+        "\n"
+        "1. [Архитектура](architecture.md) — слои, путь запроса (вручную)\n"
+        "2. [Каталог модулей](modules.md) — назначение и связи модулей\n"
+        "3. [Сигнатуры](signatures.md) — классы с полями, функции, маршруты\n"
+        "4. [Зависимости](dependencies.md) — граф импортов, сторонние пакеты\n"
+        "5. [Конвенции](conventions.md) — ошибки, тесты, документация (вручную)\n"
+        "\n"
+        "## Быстрые факты\n"
+        "\n"
+        "- Python: `>=3.15`\n"
+        "- Модулей в `src/triage`: 2\n"
+        "- Тестовых файлов: 1, тест-функций: 2\n"
+        "- Проверка: `make check`; обновить context/: `make docs`\n"
+    )
