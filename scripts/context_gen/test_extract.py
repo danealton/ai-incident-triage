@@ -1,3 +1,5 @@
+import pytest
+
 from context_gen.conftest import RepoFactory
 from context_gen.extract import extract_project
 from context_gen.facts import FunctionFacts, PackageFacts
@@ -134,3 +136,10 @@ def test_extract_reads_required_python_version(make_repo: RepoFactory) -> None:
     root = make_repo({"pyproject.toml": '[project]\nrequires-python = ">=3.15"\n'})
 
     assert extract_project(root).requires_python == ">=3.15"
+
+
+def test_extract_rejects_requirement_without_package_name(make_repo: RepoFactory) -> None:
+    root = make_repo({"pyproject.toml": '[project]\ndependencies = ["@ file:///wheel.whl"]\n'})
+
+    with pytest.raises(ValueError, match="@ file:///wheel.whl"):
+        extract_project(root)
