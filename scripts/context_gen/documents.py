@@ -2,7 +2,7 @@
 
 from typing import Protocol
 
-from context_gen.facts import ProjectFacts
+from context_gen.facts import FunctionFacts, ModuleFacts, ProjectFacts
 
 HEADER = (
     "<!-- Сгенерировано scripts/context_gen — не править руками, "
@@ -42,7 +42,46 @@ def _code_list(names: tuple[str, ...]) -> str:
     return ", ".join(f"`{name}`" for name in names) or "—"
 
 
-DOCUMENTS: tuple[Document, ...] = (ModulesDocument(),)
+class SignaturesDocument:
+    filename = "signatures.md"
+
+    def render(self, facts: ProjectFacts) -> str:
+        lines = ["# Сигнатуры", "", HEADER]
+        for module in facts.modules:
+            lines += ["", f"## `{module.name}` — [{module.path}](../{module.path})"]
+            lines += _functions_table(_qualified_functions(module))
+        return "\n".join(lines) + "\n"
+
+
+def _qualified_functions(module: ModuleFacts) -> list[tuple[str, FunctionFacts]]:
+    functions = [(function.name, function) for function in module.functions]
+    for cls in module.classes:
+        functions += [(f"{cls.name}.{method.name}", method) for method in cls.methods]
+    return functions
+
+
+def _functions_table(functions: list[tuple[str, FunctionFacts]]) -> list[str]:
+    if not functions:
+        return []
+    lines = [
+        "",
+        "| Символ | Сигнатура | Декораторы | Строка |",
+        "| :--- | :--- | :--- | :--- |",
+    ]
+    for name, function in functions:
+        decorators = ", ".join(f"`@{_cell(d)}`" for d in function.decorators) or "—"
+        lines.append(
+            f"| `{name}` | `{_cell(function.signature)}` | {decorators} | L{function.line} |"
+        )
+    return lines
+
+
+def _cell(text: str) -> str:
+    """Текст, безопасный внутри ячейки markdown-таблицы."""
+    return text.replace("|", "\\|")
+
+
+DOCUMENTS: tuple[Document, ...] = (ModulesDocument(), SignaturesDocument())
 
 
 def render_documents(facts: ProjectFacts) -> dict[str, str]:
