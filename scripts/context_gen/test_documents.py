@@ -81,3 +81,21 @@ def test_signatures_document_shows_class_fields_and_module_objects() -> None:
     assert "- `app = FastAPI()`" in signatures
     assert "- **`class Incident(IncidentIn)`** (L22) — Сущность." in signatures
     assert "  - `triage: TriageResult | None = None`" in signatures
+
+
+def test_dependencies_document_draws_graph_with_entrypoints_and_hubs() -> None:
+    facts = ProjectFacts(
+        modules=(
+            module("triage.main", imports=("triage.models", "triage.store")),
+            module("triage.models"),
+            module("triage.store", imports=("triage.models",)),
+        )
+    )
+
+    dependencies = render_documents(facts)["dependencies.md"]
+
+    assert '    triage_store["triage.store"]' in dependencies
+    assert "    triage_main --> triage_store" in dependencies
+    assert "    triage_store --> triage_models" in dependencies
+    assert "- **Точки входа** (не импортируются внутри пакета): `triage.main`" in dependencies
+    assert "- **Хабы** (импортируются ≥ 2 модулями): `triage.models` (2)" in dependencies
