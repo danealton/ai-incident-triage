@@ -27,7 +27,7 @@ def test_keeps_incidents_between_requests_without_override() -> None:
         "/incidents", json={"title": "DB timeout", "description": "deadlock in postgres"}
     ).json()
 
-    response = client.get(f"/incidents/{created['incident_id']}")
+    response = client.get(f"/incidents/{created['id']}")
 
     assert response.json()["title"] == "DB timeout"
 
@@ -42,15 +42,28 @@ def test_lists_incidents_from_injected_store(store: IncidentStore) -> None:
 
 
 class TestCreateIncident:
-    def test_returns_triage_of_created_incident(self, store: IncidentStore) -> None:
+    def test_returns_triaged_incident_with_triage(self, store: IncidentStore) -> None:
         response = client.post(
             "/incidents", json={"title": "Login fails", "description": "401 on token refresh"}
         )
 
         assert response.status_code == 201
         body = response.json()
-        assert (body["tags"], body["assignee"]) == (["auth"], "oncall-auth")
-        assert body["incident_id"]
+        assert (body["status"], body["triage"]["tags"], body["triage"]["assignee"]) == (
+            "triaged",
+            ["auth"],
+            "oncall-auth",
+        )
+        assert body["triage"]["incident_id"] == body["id"]
+
+    def test_persists_triage_for_later_reads(self, store: IncidentStore) -> None:
+        created = client.post(
+            "/incidents", json={"title": "Login fails", "description": "401"}
+        ).json()
+
+        response = client.get(f"/incidents/{created['id']}")
+
+        assert response.json() == created
 
     def test_saves_incident_to_injected_store(self, store: IncidentStore) -> None:
         client.post("/incidents", json={"title": "Login fails", "description": "401"})
