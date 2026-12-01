@@ -8,6 +8,7 @@ HEADER = (
     "<!-- Сгенерировано scripts/context_gen — не править руками, "
     "обновлять через `make docs` -->"
 )
+MIN_HUB_IMPORTERS = 2
 
 
 class Document(Protocol):
@@ -102,7 +103,54 @@ def _cell(text: str) -> str:
     return text.replace("|", "\\|")
 
 
-DOCUMENTS: tuple[Document, ...] = (ModulesDocument(), SignaturesDocument())
+class DependenciesDocument:
+    filename = "dependencies.md"
+
+    def render(self, facts: ProjectFacts) -> str:
+        names = [module.name for module in facts.modules]
+        importer_counts = {name: len(facts.importers(name)) for name in names}
+        entrypoints = [name for name in names if importer_counts[name] == 0]
+        hubs = sorted(
+            (name for name in names if importer_counts[name] >= MIN_HUB_IMPORTERS),
+            key=lambda name: (-importer_counts[name], name),
+        )
+        lines = [
+            "# Зависимости",
+            "",
+            HEADER,
+            "",
+            "## Внутренний граф импортов",
+            "",
+            "```mermaid",
+            "graph LR",
+            *(f'    {_node_id(name)}["{name}"]' for name in names),
+        ]
+        for name in names:
+            lines += [
+                f"    {_node_id(name)} --> {_node_id(dependency)}"
+                for dependency in facts.internal_imports(name)
+            ]
+        hub_list = ", ".join(f"`{name}` ({importer_counts[name]})" for name in hubs)
+        lines += [
+            "```",
+            "",
+            "- **Точки входа** (не импортируются внутри пакета): "
+            + _code_list(tuple(entrypoints)),
+            f"- **Хабы** (импортируются ≥ {MIN_HUB_IMPORTERS} модулями): {hub_list or '—'}",
+        ]
+        return "\n".join(lines) + "\n"
+
+
+def _node_id(module_name: str) -> str:
+    """Идентификатор узла mermaid: точки в нём недопустимы."""
+    return module_name.replace(".", "_")
+
+
+DOCUMENTS: tuple[Document, ...] = (
+    ModulesDocument(),
+    SignaturesDocument(),
+    DependenciesDocument(),
+)
 
 
 def render_documents(facts: ProjectFacts) -> dict[str, str]:
