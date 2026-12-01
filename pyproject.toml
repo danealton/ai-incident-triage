@@ -23,7 +23,9 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "coverage>=7.18.0",
     "httpx2>=2.16.2",
+    "mutmut>=3.9.0",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
@@ -31,6 +33,13 @@ dev = [
 
 [tool.ruff]
 src = ["src"]
+
+[tool.ruff.lint]
+extend-select = ["C901"]
+
+[tool.ruff.lint.mccabe]
+# risk-gate: CC < 10; при 100% покрытии CRAP = CC, порог CRAP < 10 выполняется.
+max-complexity = 9
 
 [tool.mypy]
 strict = true
@@ -40,3 +49,19 @@ mypy_path = ["src", "scripts"]
 testpaths = ["tests", "scripts"]
 pythonpath = ["scripts"]
 addopts = "-q"
+
+[tool.coverage.run]
+branch = true
+source = ["src/triage", "scripts/context_gen"]
+omit = ["*/test_*.py", "*/conftest.py", "scripts/context_gen/__main__.py"]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
+skip_covered = true
+
+# Генератор мутируется отдельным прогоном: см. scripts/setup.cfg.
+[tool.mutmut]
+source_paths = ["src/triage"]
+do_not_mutate = ["src/triage/__init__.py"]
+pytest_add_cli_args_test_selection = ["tests/"]

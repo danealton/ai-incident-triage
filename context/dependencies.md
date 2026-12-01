@@ -33,7 +33,9 @@ graph LR
 | `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/models.py` |
 | `pydantic-settings` | runtime | `>=2.16.3` | 2.16.3 | `src/triage/config.py` |
 | `uvicorn` | runtime | `>=0.54.0` | 0.54.0 | `src/triage/__init__.py` |
+| `coverage` | dev | `>=7.18.0` | 7.18.0 | CLI в `Makefile` |
 | `httpx2` | dev | `>=2.16.2` | 2.16.2 | напрямую не импортируется |
+| `mutmut` | dev | `>=3.9.0` | 3.9.0 | CLI в `Makefile` |
 | `mypy` | dev | `>=2.4.1` | 2.4.1 | CLI в `Makefile` |
 | `pytest` | dev | `>=9.2.0` | 9.2.0 | CLI в `Makefile` |
 | `ruff` | dev | `>=0.17.6` | 0.17.6 | CLI в `Makefile` |
