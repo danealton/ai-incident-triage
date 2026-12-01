@@ -49,8 +49,27 @@ class SignaturesDocument:
         lines = ["# Сигнатуры", "", HEADER]
         for module in facts.modules:
             lines += ["", f"## `{module.name}` — [{module.path}](../{module.path})"]
+            lines += _objects(module)
+            lines += _classes(module)
             lines += _functions_table(_qualified_functions(module))
         return "\n".join(lines) + "\n"
+
+
+def _objects(module: ModuleFacts) -> list[str]:
+    if not module.objects:
+        return []
+    return ["", "### Объекты модуля", "", *(f"- `{text}`" for text in module.objects)]
+
+
+def _classes(module: ModuleFacts) -> list[str]:
+    if not module.classes:
+        return []
+    lines = ["", "### Классы", ""]
+    for cls in module.classes:
+        summary = f" — {cls.summary}" if cls.summary else ""
+        lines.append(f"- **`{cls.header}`** (L{cls.line}){summary}")
+        lines += [f"  - `{member}`" for member in cls.members]
+    return lines
 
 
 def _qualified_functions(module: ModuleFacts) -> list[tuple[str, FunctionFacts]]:
@@ -64,6 +83,8 @@ def _functions_table(functions: list[tuple[str, FunctionFacts]]) -> list[str]:
     if not functions:
         return []
     lines = [
+        "",
+        "### Функции и методы",
         "",
         "| Символ | Сигнатура | Декораторы | Строка |",
         "| :--- | :--- | :--- | :--- |",
