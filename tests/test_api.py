@@ -9,6 +9,8 @@ from triage.store import IncidentStore
 
 client = TestClient(app)
 
+LOGIN_FAILS = IncidentIn(title="Login fails", description="401")
+
 
 @pytest.fixture
 def store() -> Iterator[IncidentStore]:
@@ -33,7 +35,7 @@ def test_keeps_incidents_between_requests_without_override() -> None:
 
 
 def test_lists_incidents_from_injected_store(store: IncidentStore) -> None:
-    first = store.add(IncidentIn(title="Login fails", description="401"))
+    first = store.add(LOGIN_FAILS)
     second = store.add(IncidentIn(title="DB timeout", description="deadlock"))
 
     listed = client.get("/incidents").json()
@@ -118,7 +120,7 @@ class TestCreateIncidentValidation:
 
 class TestGetIncident:
     def test_returns_incident_from_injected_store(self, store: IncidentStore) -> None:
-        incident = store.add(IncidentIn(title="Login fails", description="401"))
+        incident = store.add(LOGIN_FAILS)
 
         response = client.get(f"/incidents/{incident.id}")
 
@@ -130,7 +132,7 @@ class TestGetIncident:
 
 class TestResolveIncident:
     def test_returns_resolved_incident(self, store: IncidentStore) -> None:
-        incident = store.add(IncidentIn(title="Login fails", description="401"))
+        incident = store.add(LOGIN_FAILS)
 
         response = client.post(f"/incidents/{incident.id}/resolve")
 
@@ -147,7 +149,7 @@ class TestResolveIncident:
         )
 
     def test_returns_409_for_resolved_incident(self, store: IncidentStore) -> None:
-        incident = store.add(IncidentIn(title="Login fails", description="401"))
+        incident = store.add(LOGIN_FAILS)
         store.resolve(incident.id)
 
         response = client.post(f"/incidents/{incident.id}/resolve")

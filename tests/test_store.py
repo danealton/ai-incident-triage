@@ -29,7 +29,8 @@ def add_triaging(store: IncidentStore) -> Incident:
 
 
 def add_triaged(store: IncidentStore) -> Incident:
-    result = auth_triage(add_triaging(store))
+    incident = add_triaging(store)
+    result = auth_triage(incident)
     return store.save_triage(result)
 
 

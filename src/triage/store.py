@@ -1,4 +1,4 @@
-"""In-memory хранилище инцидентов."""
+"""In-memory хранилище инцидентов и правила их жизненного цикла."""
 
 import uuid
 
@@ -6,7 +6,7 @@ from triage.models import Incident, IncidentIn, IncidentStatus, TriageResult
 
 
 class InvalidTransitionError(Exception):
-    pass
+    """Переход запрещён из текущего статуса; инцидент остаётся как был."""
 
 
 class IncidentStore:

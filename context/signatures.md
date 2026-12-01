@@ -89,7 +89,7 @@
 
 ### Классы
 
-- **`class InvalidTransitionError(Exception)`** (L8)
+- **`class InvalidTransitionError(Exception)`** (L8) — Переход запрещён из текущего статуса; инцидент остаётся как был.
 - **`class IncidentStore`** (L12) — In-memory хранилище инцидентов. БД подключим позже по программе курса.
 
 ### Функции и методы
