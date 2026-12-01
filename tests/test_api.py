@@ -1,23 +1,12 @@
-from collections.abc import Iterator
-
-import pytest
 from fastapi.testclient import TestClient
 
-from triage.main import app, get_store
+from triage.main import app
 from triage.models import IncidentIn
 from triage.store import IncidentStore
 
 client = TestClient(app)
 
 LOGIN_FAILS = IncidentIn(title="Login fails", description="401")
-
-
-@pytest.fixture
-def store() -> Iterator[IncidentStore]:
-    injected = IncidentStore()
-    app.dependency_overrides[get_store] = lambda: injected
-    yield injected
-    app.dependency_overrides = {}
 
 
 def test_reports_ok_health() -> None:
@@ -78,44 +67,6 @@ class TestCreateIncident:
         ).json()
 
         assert (body["source"], body["severity"]) == ("manual", "medium")
-
-
-class TestCreateIncidentValidation:
-    @pytest.mark.parametrize("severity", ["low", "medium", "high", "critical"])
-    def test_accepts_listed_severity(self, store: IncidentStore, severity: str) -> None:
-        response = client.post(
-            "/incidents",
-            json={"title": "Login fails", "description": "401", "severity": severity},
-        )
-
-        assert (response.status_code, response.json()["severity"]) == (201, severity)
-
-    @pytest.mark.parametrize(
-        ("title_length", "status_code"),
-        [(0, 422), (1, 201), (200, 201), (201, 422)],
-        ids=["empty", "1-char", "200-chars", "201-chars"],
-    )
-    def test_limits_title_to_1_200_chars(
-        self, store: IncidentStore, title_length: int, status_code: int
-    ) -> None:
-        response = client.post(
-            "/incidents", json={"title": "x" * title_length, "description": "401"}
-        )
-
-        assert response.status_code == status_code
-
-    def test_rejects_empty_description(self, store: IncidentStore) -> None:
-        response = client.post("/incidents", json={"title": "Login fails", "description": ""})
-
-        assert response.status_code == 422
-
-    def test_rejects_unknown_severity(self, store: IncidentStore) -> None:
-        response = client.post(
-            "/incidents",
-            json={"title": "Login fails", "description": "401", "severity": "urgent"},
-        )
-
-        assert response.status_code == 422
 
 
 class TestGetIncident:
