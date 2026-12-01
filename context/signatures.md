@@ -40,6 +40,7 @@
 | `create_incident` | `create_incident(payload: IncidentIn, store: InjectedStore) -> Incident` | `@app.post('/incidents', status_code=201)` | L29 |
 | `list_incidents` | `list_incidents(store: InjectedStore) -> list[Incident]` | `@app.get('/incidents')` | L37 |
 | `get_incident` | `get_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.get('/incidents/{incident_id}')` | L42 |
+| `resolve_incident` | `resolve_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.post('/incidents/{incident_id}/resolve')` | L50 |
 
 ## `triage.models` — [src/triage/models.py](../src/triage/models.py)
 
