@@ -25,12 +25,21 @@ class ModulesDocument:
             "",
             HEADER,
             "",
-            "| Модуль | Назначение |",
-            "| :--- | :--- |",
+            "| Модуль | Назначение | Импортирует | Используется в | Тесты |",
+            "| :--- | :--- | :--- | :--- | :--- |",
         ]
         for module in facts.modules:
-            lines.append(f"| [`{module.name}`](../{module.path}) | {module.summary} |")
+            lines.append(
+                f"| [`{module.name}`](../{module.path}) | {module.summary} "
+                f"| {_code_list(facts.internal_imports(module.name))} "
+                f"| {_code_list(facts.importers(module.name))} "
+                f"| {_code_list(facts.tests_importing(module.name))} |"
+            )
         return "\n".join(lines) + "\n"
+
+
+def _code_list(names: tuple[str, ...]) -> str:
+    return ", ".join(f"`{name}`" for name in names) or "—"
 
 
 DOCUMENTS: tuple[Document, ...] = (ModulesDocument(),)

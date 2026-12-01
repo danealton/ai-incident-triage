@@ -1,6 +1,7 @@
 """Факты о кодовой базе — единственный вход для документов context/."""
 
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -17,10 +18,18 @@ class ProjectFacts:
     tests: tuple[ModuleFacts, ...] = ()
 
     def internal_imports(self, name: str) -> tuple[str, ...]:
-        raise NotImplementedError
+        """Модули пакета, которые импортирует модуль `name`."""
+        module = next(m for m in self.modules if m.name == name)
+        return tuple(sorted(module.imports & self._module_names - {name}))
 
     def importers(self, name: str) -> tuple[str, ...]:
-        raise NotImplementedError
+        """Модули пакета, которые импортируют модуль `name`."""
+        return tuple(m.name for m in self.modules if m.name != name and name in m.imports)
 
     def tests_importing(self, name: str) -> tuple[str, ...]:
-        raise NotImplementedError
+        """Имена тестовых файлов, которые импортируют модуль `name`."""
+        return tuple(Path(t.path).name for t in self.tests if name in t.imports)
+
+    @property
+    def _module_names(self) -> frozenset[str]:
+        return frozenset(m.name for m in self.modules)
