@@ -2,7 +2,7 @@
 
 import uuid
 
-from triage.models import Incident, IncidentIn, IncidentStatus
+from triage.models import Incident, IncidentIn, IncidentStatus, TriageResult
 
 
 class InvalidTransitionError(Exception):
@@ -33,3 +33,6 @@ class IncidentStore:
         started = incident.model_copy(update={"status": IncidentStatus.TRIAGING})
         self._items[incident_id] = started
         return started
+
+    def save_triage(self, result: TriageResult) -> Incident:
+        raise NotImplementedError

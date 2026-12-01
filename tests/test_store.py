@@ -1,11 +1,36 @@
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from triage.models import IncidentIn
+from triage.models import Incident, IncidentIn, TriageResult
 from triage.store import IncidentStore, InvalidTransitionError
 
 LOGIN_FAILS = IncidentIn(title="Login fails", description="401")
+
+
+def auth_triage(incident: Incident) -> TriageResult:
+    return TriageResult(
+        incident_id=incident.id,
+        tags=["auth"],
+        assignee="oncall-auth",
+        suggested_fix="Check recent deploys and logs related to: auth",
+        confidence=0.7,
+    )
+
+
+def add_new(store: IncidentStore) -> Incident:
+    return store.add(LOGIN_FAILS)
+
+
+def add_triaging(store: IncidentStore) -> Incident:
+    incident = add_new(store)
+    return store.start_triage(incident.id)
+
+
+def add_triaged(store: IncidentStore) -> Incident:
+    result = auth_triage(add_triaging(store))
+    return store.save_triage(result)
 
 
 def test_lists_added_incidents_in_insertion_order() -> None:
@@ -54,12 +79,46 @@ class TestStartTriage:
 
         assert (started.status, store.get(incident.id)) == ("triaging", started)
 
-    def test_rejects_incident_already_triaging(self) -> None:
+    @pytest.mark.parametrize(
+        ("prepare", "status"),
+        [(add_triaging, "triaging"), (add_triaged, "triaged")],
+        ids=["triaging", "triaged"],
+    )
+    def test_rejects_incident_past_new(
+        self, prepare: Callable[[IncidentStore], Incident], status: str
+    ) -> None:
         store = IncidentStore()
-        added = store.add(LOGIN_FAILS)
-        incident = store.start_triage(added.id)
+        incident = prepare(store)
 
-        with pytest.raises(InvalidTransitionError, match="triaging → triaging"):
+        with pytest.raises(InvalidTransitionError, match=f"{status} → triaging"):
             store.start_triage(incident.id)
+
+        assert store.get(incident.id) == incident
+
+
+class TestSaveTriage:
+    def test_moves_triaging_incident_to_triaged_with_result(self) -> None:
+        store = IncidentStore()
+        incident = add_triaging(store)
+        result = auth_triage(incident)
+
+        saved = store.save_triage(result)
+
+        assert (saved.status, saved.triage, store.get(incident.id)) == ("triaged", result, saved)
+
+    @pytest.mark.parametrize(
+        ("prepare", "status"),
+        [(add_new, "new"), (add_triaged, "triaged")],
+        ids=["new", "triaged"],
+    )
+    def test_rejects_incident_not_triaging(
+        self, prepare: Callable[[IncidentStore], Incident], status: str
+    ) -> None:
+        store = IncidentStore()
+        incident = prepare(store)
+        result = auth_triage(incident)
+
+        with pytest.raises(InvalidTransitionError, match=f"{status} → triaged"):
+            store.save_triage(result)
 
         assert store.get(incident.id) == incident
