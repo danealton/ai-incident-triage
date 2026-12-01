@@ -34,9 +34,25 @@ class ModuleFacts:
 
 
 @dataclass(frozen=True)
+class PackageFacts:
+    name: str
+    group: str
+    constraint: str
+    version: str
+
+
+@dataclass(frozen=True)
 class ProjectFacts:
     modules: tuple[ModuleFacts, ...]
     tests: tuple[ModuleFacts, ...] = ()
+    packages: tuple[PackageFacts, ...] = ()
+    cli_tools: frozenset[str] = frozenset()
+
+    def package_users(self, package: str) -> tuple[str, ...]:
+        raise NotImplementedError
+
+    def undeclared_imports(self) -> dict[str, tuple[str, ...]]:
+        raise NotImplementedError
 
     def internal_imports(self, name: str) -> tuple[str, ...]:
         """Модули пакета, которые импортирует модуль `name`."""

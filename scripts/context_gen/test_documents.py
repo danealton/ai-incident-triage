@@ -1,5 +1,11 @@
 from context_gen.documents import render_documents
-from context_gen.facts import ClassFacts, FunctionFacts, ModuleFacts, ProjectFacts
+from context_gen.facts import (
+    ClassFacts,
+    FunctionFacts,
+    ModuleFacts,
+    PackageFacts,
+    ProjectFacts,
+)
 
 
 def module(name: str, imports: tuple[str, ...] = (), path: str = "") -> ModuleFacts:
@@ -99,3 +105,25 @@ def test_dependencies_document_draws_graph_with_entrypoints_and_hubs() -> None:
     assert "    triage_store --> triage_models" in dependencies
     assert "- **Точки входа** (не импортируются внутри пакета): `triage.main`" in dependencies
     assert "- **Хабы** (импортируются ≥ 2 модулями): `triage.models` (2)" in dependencies
+
+
+def test_dependencies_document_lists_packages_and_undeclared_imports() -> None:
+    facts = ProjectFacts(
+        modules=(
+            module("triage.main", imports=("fastapi",)),
+            module("triage.models", imports=("pydantic",)),
+        ),
+        packages=(
+            PackageFacts(name="fastapi", group="runtime", constraint=">=0.165", version="0.165.2"),
+            PackageFacts(name="ruff", group="dev", constraint=">=0.17", version="0.17.6"),
+            PackageFacts(name="httpx2", group="dev", constraint=">=2.16", version="2.16.2"),
+        ),
+        cli_tools=frozenset({"ruff"}),
+    )
+
+    dependencies = render_documents(facts)["dependencies.md"]
+
+    assert "| `fastapi` | runtime | `>=0.165` | 0.165.2 | `src/triage/main.py` |" in dependencies
+    assert "| `ruff` | dev | `>=0.17` | 0.17.6 | CLI в `Makefile` |" in dependencies
+    assert "| `httpx2` | dev | `>=2.16` | 2.16.2 | напрямую не импортируется |" in dependencies
+    assert "- `pydantic` — в `src/triage/models.py`" in dependencies

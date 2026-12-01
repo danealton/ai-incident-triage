@@ -1,6 +1,6 @@
 from context_gen.conftest import RepoFactory
 from context_gen.extract import extract_project
-from context_gen.facts import FunctionFacts
+from context_gen.facts import FunctionFacts, PackageFacts
 
 
 def test_extract_links_modules_and_tests_through_imports(make_repo: RepoFactory) -> None:
@@ -92,3 +92,39 @@ def test_extract_collects_class_fields_and_module_objects(make_repo: RepoFactory
     )
     assert incident_in.summary == "Вход API."
     assert incident_in.members == ("title: str = Field(min_length=1)",)
+
+
+def test_extract_maps_declared_packages_to_their_users(make_repo: RepoFactory) -> None:
+    root = make_repo(
+        {
+            "pyproject.toml": (
+                "[project]\n"
+                'dependencies = ["fastapi>=0.165.0", "pydantic-settings>=2.16"]\n'
+                "[dependency-groups]\n"
+                'dev = ["ruff>=0.17"]\n'
+            ),
+            "uv.lock": (
+                '[[package]]\nname = "fastapi"\nversion = "0.165.2"\n'
+                '[[package]]\nname = "pydantic-settings"\nversion = "2.16.3"\n'
+            ),
+            "Makefile": "lint:\n\tuv run ruff check src\n",
+            "src/triage/config.py": "from pydantic_settings import BaseSettings\n",
+            "src/triage/main.py": "import uuid\nfrom fastapi import FastAPI\n",
+            "src/triage/models.py": "from pydantic import BaseModel\n",
+            "tests/test_api.py": "from fastapi.testclient import TestClient\n",
+        }
+    )
+
+    facts = extract_project(root)
+
+    assert facts.packages == (
+        PackageFacts(name="fastapi", group="runtime", constraint=">=0.165.0", version="0.165.2"),
+        PackageFacts(
+            name="pydantic-settings", group="runtime", constraint=">=2.16", version="2.16.3"
+        ),
+        PackageFacts(name="ruff", group="dev", constraint=">=0.17", version="—"),
+    )
+    assert facts.package_users("fastapi") == ("src/triage/main.py", "tests/test_api.py")
+    assert facts.package_users("pydantic-settings") == ("src/triage/config.py",)
+    assert facts.cli_tools == frozenset({"ruff"})
+    assert facts.undeclared_imports() == {"pydantic": ("src/triage/models.py",)}
