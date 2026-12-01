@@ -9,7 +9,8 @@ PROJECT_FILES = {
         "[project]\n"
         'dependencies = ["fastapi>=0.165.0", "pydantic-settings>=2.16"]\n'
         "[dependency-groups]\n"
-        'dev = ["ruff>=0.17"]\n'
+        'dev = ["ruff>=0.17", "httpx2"]\n'
+        'test = [{include-group = "dev"}]\n'
     ),
     "uv.lock": (
         '[[package]]\nname = "fastapi"\nversion = "0.165.2"\n'
@@ -19,7 +20,9 @@ PROJECT_FILES = {
     "src/triage/config.py": "from pydantic_settings import BaseSettings\n",
     "src/triage/main.py": "import uuid\nfrom fastapi import FastAPI\n",
     "src/triage/models.py": "from pydantic import BaseModel\n",
-    "tests/test_api.py": "from fastapi.testclient import TestClient\n",
+    "tests/test_api.py": (
+        "from fastapi.testclient import TestClient\nfrom triage.main import app\n"
+    ),
 }
 
 
@@ -40,6 +43,13 @@ class TestModules:
         assert facts.internal_imports("triage.store") == ("triage.models",)
         assert facts.importers("triage.store") == ("triage.main",)
         assert facts.tests_importing("triage.store") == ("test_store.py",)
+
+    def test_marks_module_without_docstring_with_dash(self, make_repo: RepoFactory) -> None:
+        root = make_repo({"src/triage/store.py": "import uuid\n"})
+
+        (store,) = extract_project(root).modules
+
+        assert store.summary == "—"
 
 
 class TestSymbols:
@@ -116,6 +126,13 @@ class TestSymbols:
         assert incident_in.summary == "Вход API."
         assert incident_in.members == ("title: str = Field(min_length=1)",)
 
+    def test_renders_class_without_bases_as_bare_header(self, make_repo: RepoFactory) -> None:
+        root = make_repo({"src/triage/store.py": "class IncidentStore:\n    pass\n"})
+
+        (store,) = extract_project(root).modules[0].classes
+
+        assert store.header == "class IncidentStore"
+
 
 class TestPyproject:
     def test_reads_packages_with_locked_versions(self, make_repo: RepoFactory) -> None:
@@ -129,6 +146,7 @@ class TestPyproject:
                 name="pydantic-settings", group="runtime", constraint=">=2.16", version="2.16.3"
             ),
             PackageFacts(name="ruff", group="dev", constraint=">=0.17", version="—"),
+            PackageFacts(name="httpx2", group="dev", constraint="—", version="—"),
         )
 
     def test_maps_packages_to_importing_files(self, make_repo: RepoFactory) -> None:

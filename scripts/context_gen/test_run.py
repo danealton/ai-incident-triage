@@ -83,7 +83,7 @@ class TestRun:
 
 
 class TestMain:
-    def test_prints_what_it_did(
+    def test_prints_what_it_did_and_problems_to_stderr(
         self, make_repo: RepoFactory, capsys: pytest.CaptureFixture[str]
     ) -> None:
         root = make_repo({**HAND_WRITTEN, **STORE})
@@ -92,3 +92,7 @@ class TestMain:
         assert capsys.readouterr().out == "context/ перегенерирован\n"
         assert main(["--check"], root) == 0
         assert capsys.readouterr().out == "context/ актуален\n"
+
+        (root / "context" / "conventions.md").unlink()
+        assert main(["--check"], root) == 1
+        assert capsys.readouterr() == ("", "context/conventions.md: ручной документ отсутствует\n")

@@ -113,6 +113,18 @@ class TestSignaturesDocument:
         assert "  - `triage: TriageResult | None = None`" in signatures
 
 
+    def test_skips_empty_sections(self) -> None:
+        store = make_module(
+            "triage.store", classes=(ClassFacts(name="Store", header="class Store", line=3),)
+        )
+
+        signatures = render_documents(ProjectFacts(modules=(store,)))["signatures.md"]
+
+        assert "- **`class Store`** (L3)\n" in signatures
+        assert "### Объекты модуля" not in signatures
+        assert "### Функции и методы" not in signatures
+
+
 class TestDependenciesDocument:
     def test_draws_graph_with_entrypoints_and_hubs(self) -> None:
         facts = ProjectFacts(
@@ -155,6 +167,14 @@ class TestDependenciesDocument:
         assert "| `ruff` | dev | `>=0.17` | 0.17.6 | CLI в `Makefile` |" in dependencies
         assert "| `httpx2` | dev | `>=2.16` | 2.16.2 | напрямую не импортируется |" in dependencies
         assert "- `pydantic` — в `src/triage/models.py`" in dependencies
+
+    def test_says_none_when_no_hubs_or_undeclared_imports(self) -> None:
+        facts = ProjectFacts(modules=(make_module("triage.main", imports=("uuid",)),))
+
+        dependencies = render_documents(facts)["dependencies.md"]
+
+        assert "- **Хабы** (импортируются ≥ 2 модулями): —" in dependencies
+        assert dependencies.endswith("## Импортируются, но не объявлены в `pyproject.toml`\n\nНет.\n")
 
 
 def test_index_document_counts_modules_and_test_functions() -> None:
