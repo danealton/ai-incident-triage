@@ -27,17 +27,23 @@ class IncidentStore:
         return self._items.get(incident_id)
 
     def start_triage(self, incident_id: str) -> Incident:
-        incident = self._items[incident_id]
-        if incident.status != IncidentStatus.NEW:
-            raise InvalidTransitionError(f"{incident.status} → {IncidentStatus.TRIAGING}")
-        started = incident.model_copy(update={"status": IncidentStatus.TRIAGING})
-        self._items[incident_id] = started
-        return started
+        return self._transition(incident_id, IncidentStatus.NEW, IncidentStatus.TRIAGING)
 
     def save_triage(self, result: TriageResult) -> Incident:
-        incident = self._items[result.incident_id]
-        if incident.status != IncidentStatus.TRIAGING:
-            raise InvalidTransitionError(f"{incident.status} → {IncidentStatus.TRIAGED}")
-        saved = incident.model_copy(update={"status": IncidentStatus.TRIAGED, "triage": result})
-        self._items[incident.id] = saved
-        return saved
+        return self._transition(
+            result.incident_id, IncidentStatus.TRIAGING, IncidentStatus.TRIAGED, triage=result
+        )
+
+    def _transition(
+        self,
+        incident_id: str,
+        source: IncidentStatus,
+        target: IncidentStatus,
+        **changes: object,
+    ) -> Incident:
+        incident = self._items[incident_id]
+        if incident.status != source:
+            raise InvalidTransitionError(f"{incident.status} → {target}")
+        moved = incident.model_copy(update={"status": target, **changes})
+        self._items[incident_id] = moved
+        return moved
