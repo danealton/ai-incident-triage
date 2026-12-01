@@ -15,7 +15,8 @@ pydantic models, in-memory store, rule-based triage stub.
 
 ## Commands
 
-- `make check` — lint + typecheck + tests. **Must pass before every commit.**
+- `make check` — lint + typecheck + tests. **Must pass before every commit**
+  (the only exception is a TDD red commit, see Git workflow).
 - `make lint` / `make typecheck` / `make test` / `make dev` — individual steps.
 - Prefer `rtk`-wrapped commands to save tokens: `rtk pytest`, `rtk mypy`, `rtk git`, `rtk gh`.
 
@@ -39,6 +40,9 @@ Practices:
 - **Work via Pull Requests only.** Never push to `main` directly:
   `git checkout -b <branch>` → commit → `gh pr create`.
 - One meaningful commit per work block; commit messages in Russian.
+- TDD red → green: a red commit may contain only new failing tests plus the
+  signature stubs they import (lint and typecheck stay green); the next commit
+  must make them pass. PRs are squash-merged, so `main` never sees a red commit.
 - Never commit secrets. `.env` and `*.key`/`*.pem` are gitignored — keep it that way.
 
 ## Safety
