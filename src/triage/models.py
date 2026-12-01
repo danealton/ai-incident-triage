@@ -1,5 +1,6 @@
 """Доменные сущности и DTO (pydantic): инцидент, вход, результат триажа."""
 
+from datetime import UTC, datetime
 from enum import StrEnum
 
 from pydantic import BaseModel, Field
@@ -19,13 +20,20 @@ class IncidentIn(BaseModel):
     severity: Severity = Severity.MEDIUM
 
 
-class Incident(IncidentIn):
-    id: str
-
-
 class TriageResult(BaseModel):
     incident_id: str
     tags: list[str]
     assignee: str | None
     suggested_fix: str
     confidence: float = Field(ge=0, le=1)  # pragma: no mutate — сервис отдаёт 0.7 или 0.2
+
+
+class IncidentStatus(StrEnum):
+    NEW = "new"
+
+
+class Incident(IncidentIn):
+    id: str
+    status: IncidentStatus = IncidentStatus.NEW
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    triage: TriageResult | None = None

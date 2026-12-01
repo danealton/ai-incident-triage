@@ -45,24 +45,29 @@
 
 ### Классы
 
-- **`class Severity(StrEnum)`** (L8)
+- **`class Severity(StrEnum)`** (L9)
   - `LOW = 'low'`
   - `MEDIUM = 'medium'`
   - `HIGH = 'high'`
   - `CRITICAL = 'critical'`
-- **`class IncidentIn(BaseModel)`** (L15)
+- **`class IncidentIn(BaseModel)`** (L16)
   - `title: str = Field(min_length=1, max_length=200)`
   - `description: str = Field(min_length=1)`
   - `source: str = 'manual'`
   - `severity: Severity = Severity.MEDIUM`
-- **`class Incident(IncidentIn)`** (L22)
-  - `id: str`
-- **`class TriageResult(BaseModel)`** (L26)
+- **`class TriageResult(BaseModel)`** (L23)
   - `incident_id: str`
   - `tags: list[str]`
   - `assignee: str | None`
   - `suggested_fix: str`
   - `confidence: float = Field(ge=0, le=1)`
+- **`class IncidentStatus(StrEnum)`** (L31)
+  - `NEW = 'new'`
+- **`class Incident(IncidentIn)`** (L35)
+  - `id: str`
+  - `status: IncidentStatus = IncidentStatus.NEW`
+  - `created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))`
+  - `triage: TriageResult | None = None`
 
 ## `triage.service` — [src/triage/service.py](../src/triage/service.py)
 
