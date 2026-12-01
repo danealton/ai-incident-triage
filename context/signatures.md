@@ -35,10 +35,11 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L15 |
-| `create_incident` | `create_incident(payload: IncidentIn) -> TriageResult` | `@app.post('/incidents', status_code=201)` | L20 |
-| `list_incidents` | `list_incidents() -> list[Incident]` | `@app.get('/incidents')` | L25 |
-| `get_incident` | `get_incident(incident_id: str) -> Incident` | `@app.get('/incidents/{incident_id}')` | L30 |
+| `get_store` | `get_store() -> IncidentStore` | — | L14 |
+| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L19 |
+| `create_incident` | `create_incident(payload: IncidentIn) -> TriageResult` | `@app.post('/incidents', status_code=201)` | L24 |
+| `list_incidents` | `list_incidents() -> list[Incident]` | `@app.get('/incidents')` | L29 |
+| `get_incident` | `get_incident(incident_id: str) -> Incident` | `@app.get('/incidents/{incident_id}')` | L34 |
 
 ## `triage.models` — [src/triage/models.py](../src/triage/models.py)
 

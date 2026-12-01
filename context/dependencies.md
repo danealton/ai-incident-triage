@@ -38,7 +38,7 @@ graph LR
 | `httpx2` | dev | `>=2.16.2` | 2.16.2 | напрямую не импортируется |
 | `mutmut` | dev | `>=3.9.0` | 3.9.0 | CLI в `Makefile` |
 | `mypy` | dev | `>=2.4.1` | 2.4.1 | CLI в `Makefile` |
-| `pytest` | dev | `>=9.2.0` | 9.2.0 | `tests/test_validation.py` |
+| `pytest` | dev | `>=9.2.0` | 9.2.0 | `tests/test_api.py`, `tests/test_validation.py` |
 | `ruff` | dev | `>=0.17.6` | 0.17.6 | CLI в `Makefile` |
 
 ## Импортируются, но не объявлены в `pyproject.toml`

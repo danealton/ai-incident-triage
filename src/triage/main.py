@@ -11,6 +11,10 @@ app = FastAPI(title=settings.app_name, version="0.1.0")
 store = IncidentStore()
 
 
+def get_store() -> IncidentStore:
+    raise NotImplementedError
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
