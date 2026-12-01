@@ -40,17 +40,20 @@ def list_incidents(store: InjectedStore) -> list[Incident]:
 
 @app.get("/incidents/{incident_id}")
 def get_incident(incident_id: str, store: InjectedStore) -> Incident:
-    incident = store.get(incident_id)
-    if incident is None:
-        raise HTTPException(status_code=404, detail="incident not found")
-    return incident
+    return _get_or_404(store, incident_id)
 
 
 @app.post("/incidents/{incident_id}/resolve")
 def resolve_incident(incident_id: str, store: InjectedStore) -> Incident:
-    if store.get(incident_id) is None:
-        raise HTTPException(status_code=404, detail="incident not found")
+    _get_or_404(store, incident_id)
     try:
         return store.resolve(incident_id)
     except InvalidTransitionError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+def _get_or_404(store: IncidentStore, incident_id: str) -> Incident:
+    incident = store.get(incident_id)
+    if incident is None:
+        raise HTTPException(status_code=404, detail="incident not found")
+    return incident
