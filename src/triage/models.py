@@ -32,6 +32,7 @@ class IncidentStatus(StrEnum):
     NEW = "new"
     TRIAGING = "triaging"
     TRIAGED = "triaged"
+    RESOLVED = "resolved"
 
 
 class Incident(IncidentIn):

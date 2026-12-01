@@ -65,7 +65,8 @@
   - `NEW = 'new'`
   - `TRIAGING = 'triaging'`
   - `TRIAGED = 'triaged'`
-- **`class Incident(IncidentIn)`** (L37)
+  - `RESOLVED = 'resolved'`
+- **`class Incident(IncidentIn)`** (L38)
   - `id: str`
   - `status: IncidentStatus = IncidentStatus.NEW`
   - `created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))`
