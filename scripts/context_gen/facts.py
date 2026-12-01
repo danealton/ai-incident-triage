@@ -52,6 +52,7 @@ class ProjectFacts:
     tests: tuple[ModuleFacts, ...] = ()
     packages: tuple[PackageFacts, ...] = ()
     cli_tools: frozenset[str] = frozenset()
+    python: str = "—"
 
     def package_users(self, package: str) -> tuple[str, ...]:
         """Файлы пакета и тестов, импортирующие дистрибутив `package`."""

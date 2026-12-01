@@ -128,3 +128,9 @@ def test_extract_maps_declared_packages_to_their_users(make_repo: RepoFactory) -
     assert facts.package_users("pydantic-settings") == ("src/triage/config.py",)
     assert facts.cli_tools == frozenset({"ruff"})
     assert facts.undeclared_imports() == {"pydantic": ("src/triage/models.py",)}
+
+
+def test_extract_reads_required_python_version(make_repo: RepoFactory) -> None:
+    root = make_repo({"pyproject.toml": '[project]\nrequires-python = ">=3.15"\n'})
+
+    assert extract_project(root).python == ">=3.15"

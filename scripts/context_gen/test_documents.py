@@ -127,3 +127,36 @@ def test_dependencies_document_lists_packages_and_undeclared_imports() -> None:
     assert "| `ruff` | dev | `>=0.17` | 0.17.6 | CLI в `Makefile` |" in dependencies
     assert "| `httpx2` | dev | `>=2.16` | 2.16.2 | напрямую не импортируется |" in dependencies
     assert "- `pydantic` — в `src/triage/models.py`" in dependencies
+
+
+def test_index_document_counts_modules_and_test_functions() -> None:
+    test_api = ModuleFacts(
+        name="tests.test_api",
+        path="tests/test_api.py",
+        summary="—",
+        functions=(
+            FunctionFacts(name="client", signature="client()", decorators=(), line=1),
+            FunctionFacts(name="test_health", signature="test_health()", decorators=(), line=5),
+        ),
+        classes=(
+            ClassFacts(
+                name="TestResolve",
+                methods=(
+                    FunctionFacts(
+                        name="test_twice", signature="test_twice(self)", decorators=(), line=9
+                    ),
+                ),
+            ),
+        ),
+    )
+    facts = ProjectFacts(
+        modules=(module("triage"), module("triage.main")),
+        tests=(test_api,),
+        python=">=3.15",
+    )
+
+    index = render_documents(facts)["index.md"]
+
+    assert "- Python: `>=3.15`" in index
+    assert "- Модулей в `src/triage`: 2" in index
+    assert "- Тестовых файлов: 1, тест-функций: 2" in index
