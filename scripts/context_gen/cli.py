@@ -34,8 +34,8 @@ def _read_if_exists(path: Path) -> str | None:
     return path.read_text() if path.exists() else None
 
 
-def main() -> int:
-    code, problems = run(ROOT, check="--check" in sys.argv[1:])
+def main(argv: list[str], root: Path = ROOT) -> int:
+    code, problems = run(root, check="--check" in argv)
     for problem in problems:
         print(problem, file=sys.stderr)
     if code == 0:

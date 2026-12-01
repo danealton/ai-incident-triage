@@ -1,6 +1,6 @@
 import pytest
 
-from context_gen.cli import run
+from context_gen.cli import main, run
 from context_gen.conftest import RepoFactory
 
 HAND_WRITTEN = {
@@ -78,3 +78,14 @@ def test_run_reports_broken_agent_docs_in_both_modes(
 
     assert run(root, check=False) == (1, [problem])
     assert run(root, check=True) == (1, [problem])  # документы уже сгенерированы выше
+
+
+def test_main_says_whether_it_regenerated_or_checked(
+    make_repo: RepoFactory, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = make_repo({**HAND_WRITTEN, **STORE})
+
+    assert main([], root) == 0
+    assert capsys.readouterr().out == "context/ перегенерирован\n"
+    assert main(["--check"], root) == 0
+    assert capsys.readouterr().out == "context/ актуален\n"
