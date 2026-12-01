@@ -63,7 +63,8 @@
   - `confidence: float = Field(ge=0, le=1)`
 - **`class IncidentStatus(StrEnum)`** (L31)
   - `NEW = 'new'`
-- **`class Incident(IncidentIn)`** (L35)
+  - `TRIAGING = 'triaging'`
+- **`class Incident(IncidentIn)`** (L36)
   - `id: str`
   - `status: IncidentStatus = IncidentStatus.NEW`
   - `created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))`
