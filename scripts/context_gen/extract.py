@@ -1,9 +1,18 @@
 """Сбор фактов о проекте из исходников."""
 
 import ast
+import re
+import tomllib
 from pathlib import Path
+from typing import Any
 
-from context_gen.facts import ClassFacts, FunctionFacts, ModuleFacts, ProjectFacts
+from context_gen.facts import (
+    ClassFacts,
+    FunctionFacts,
+    ModuleFacts,
+    PackageFacts,
+    ProjectFacts,
+)
 
 MAX_INLINE_VALUE = 80
 PACKAGE_DIR = "src/triage"
@@ -15,7 +24,43 @@ def extract_project(root: Path) -> ProjectFacts:
     return ProjectFacts(
         modules=_modules(root, PACKAGE_DIR, source_root=SOURCE_ROOT),
         tests=_modules(root, TESTS_DIR, source_root="."),
+        packages=_packages(root),
+        cli_tools=frozenset(re.findall(r"uv run ([\w-]+)", _read(root / "Makefile"))),
     )
+
+
+def _packages(root: Path) -> tuple[PackageFacts, ...]:
+    pyproject = _toml(root / "pyproject.toml")
+    locked = {
+        package["name"]: package.get("version", "—")
+        for package in _toml(root / "uv.lock").get("package", [])
+    }
+    groups = [("runtime", pyproject.get("project", {}).get("dependencies", []))]
+    groups += list(pyproject.get("dependency-groups", {}).items())
+    packages = []
+    for group, requirements in groups:
+        for requirement in requirements:
+            if not isinstance(requirement, str):  # {include-group = ...}
+                continue
+            name = re.match(r"[A-Za-z0-9._-]+", requirement)
+            assert name, requirement
+            packages.append(
+                PackageFacts(
+                    name=name.group(),
+                    group=group,
+                    constraint=requirement[name.end() :].strip() or "—",
+                    version=locked.get(name.group(), "—"),
+                )
+            )
+    return tuple(packages)
+
+
+def _toml(path: Path) -> dict[str, Any]:
+    return tomllib.loads(_read(path))
+
+
+def _read(path: Path) -> str:
+    return path.read_text() if path.exists() else ""
 
 
 def _modules(root: Path, directory: str, source_root: str) -> tuple[ModuleFacts, ...]:

@@ -137,8 +137,33 @@ class DependenciesDocument:
             "- **Точки входа** (не импортируются внутри пакета): "
             + _code_list(tuple(entrypoints)),
             f"- **Хабы** (импортируются ≥ {MIN_HUB_IMPORTERS} модулями): {hub_list or '—'}",
+            "",
+            "## Сторонние пакеты",
+            "",
+            "Из `pyproject.toml`; версии — из `uv.lock`.",
+            "",
+            "| Пакет | Группа | Ограничение | Версия | Где используется |",
+            "| :--- | :--- | :--- | :--- | :--- |",
         ]
+        for package in facts.packages:
+            lines.append(
+                f"| `{package.name}` | {package.group} | `{_cell(package.constraint)}` "
+                f"| {package.version} | {_package_usage(facts, package.name)} |"
+            )
+        lines += ["", "## Импортируются, но не объявлены в `pyproject.toml`", ""]
+        undeclared = facts.undeclared_imports()
+        lines += [f"- `{name}` — в {_code_list(paths)}" for name, paths in undeclared.items()]
+        lines += [] if undeclared else ["Нет."]
         return "\n".join(lines) + "\n"
+
+
+def _package_usage(facts: ProjectFacts, package: str) -> str:
+    users = facts.package_users(package)
+    if users:
+        return _code_list(users)
+    if package in facts.cli_tools:
+        return "CLI в `Makefile`"
+    return "напрямую не импортируется"
 
 
 def _node_id(module_name: str) -> str:
