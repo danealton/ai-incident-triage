@@ -30,6 +30,7 @@ graph LR
 | Пакет | Группа | Ограничение | Версия | Где используется |
 | :--- | :--- | :--- | :--- | :--- |
 | `fastapi` | runtime | `>=0.165.0` | 0.165.0 | `src/triage/main.py`, `tests/test_api.py` |
+| `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/models.py` |
 | `pydantic-settings` | runtime | `>=2.16.3` | 2.16.3 | `src/triage/config.py` |
 | `uvicorn` | runtime | `>=0.54.0` | 0.54.0 | `src/triage/__init__.py` |
 | `httpx2` | dev | `>=2.16.2` | 2.16.2 | напрямую не импортируется |
@@ -39,4 +40,4 @@ graph LR
 
 ## Импортируются, но не объявлены в `pyproject.toml`
 
-- `pydantic` — в `src/triage/models.py`
+Нет.
