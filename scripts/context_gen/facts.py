@@ -53,6 +53,7 @@ class ProjectFacts:
     packages: tuple[PackageFacts, ...] = ()
     cli_tools: frozenset[str] = frozenset()
     python: str = "—"
+    package_dir: str = "src/triage"
 
     def package_users(self, package: str) -> tuple[str, ...]:
         """Файлы пакета и тестов, импортирующие дистрибутив `package`."""

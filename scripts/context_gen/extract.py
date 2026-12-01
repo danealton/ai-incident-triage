@@ -21,16 +21,18 @@ TESTS_DIR = "tests"
 
 
 def extract_project(root: Path) -> ProjectFacts:
+    pyproject = _toml(root / "pyproject.toml")
     return ProjectFacts(
         modules=_modules(root, PACKAGE_DIR, source_root=SOURCE_ROOT),
         tests=_modules(root, TESTS_DIR, source_root="."),
-        packages=_packages(root),
+        packages=_packages(root, pyproject),
         cli_tools=frozenset(re.findall(r"uv run ([\w-]+)", _read(root / "Makefile"))),
+        python=pyproject.get("project", {}).get("requires-python", "—"),
+        package_dir=PACKAGE_DIR,
     )
 
 
-def _packages(root: Path) -> tuple[PackageFacts, ...]:
-    pyproject = _toml(root / "pyproject.toml")
+def _packages(root: Path, pyproject: dict[str, Any]) -> tuple[PackageFacts, ...]:
     locked = {
         package["name"]: package.get("version", "—")
         for package in _toml(root / "uv.lock").get("package", [])

@@ -171,7 +171,42 @@ def _node_id(module_name: str) -> str:
     return module_name.replace(".", "_")
 
 
+class IndexDocument:
+    filename = "index.md"
+
+    def render(self, facts: ProjectFacts) -> str:
+        test_functions = [
+            function
+            for test_file in facts.tests
+            for _, function in _qualified_functions(test_file)
+            if function.name.startswith("test_")
+        ]
+        return "\n".join(
+            [
+                "# Контекст кодовой базы",
+                "",
+                HEADER,
+                "",
+                "## Навигация",
+                "",
+                "1. [Архитектура](architecture.md) — слои, путь запроса (вручную)",
+                "2. [Каталог модулей](modules.md) — назначение и связи модулей",
+                "3. [Сигнатуры](signatures.md) — классы с полями, функции, маршруты",
+                "4. [Зависимости](dependencies.md) — граф импортов, сторонние пакеты",
+                "5. [Конвенции](conventions.md) — ошибки, тесты, документация (вручную)",
+                "",
+                "## Быстрые факты",
+                "",
+                f"- Python: `{facts.python}`",
+                f"- Модулей в `{facts.package_dir}`: {len(facts.modules)}",
+                f"- Тестовых файлов: {len(facts.tests)}, тест-функций: {len(test_functions)}",
+                "- Проверка: `make check`; обновить context/: `make docs`",
+            ]
+        ) + "\n"
+
+
 DOCUMENTS: tuple[Document, ...] = (
+    IndexDocument(),
     ModulesDocument(),
     SignaturesDocument(),
     DependenciesDocument(),
