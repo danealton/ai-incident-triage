@@ -35,4 +35,9 @@ class IncidentStore:
         return started
 
     def save_triage(self, result: TriageResult) -> Incident:
-        raise NotImplementedError
+        incident = self._items[result.incident_id]
+        if incident.status != IncidentStatus.TRIAGING:
+            raise InvalidTransitionError(f"{incident.status} → {IncidentStatus.TRIAGED}")
+        saved = incident.model_copy(update={"status": IncidentStatus.TRIAGED, "triage": result})
+        self._items[incident.id] = saved
+        return saved

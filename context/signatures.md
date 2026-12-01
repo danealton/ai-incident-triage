@@ -64,7 +64,8 @@
 - **`class IncidentStatus(StrEnum)`** (L31)
   - `NEW = 'new'`
   - `TRIAGING = 'triaging'`
-- **`class Incident(IncidentIn)`** (L36)
+  - `TRIAGED = 'triaged'`
+- **`class Incident(IncidentIn)`** (L37)
   - `id: str`
   - `status: IncidentStatus = IncidentStatus.NEW`
   - `created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))`

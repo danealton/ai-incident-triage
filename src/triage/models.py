@@ -31,6 +31,7 @@ class TriageResult(BaseModel):
 class IncidentStatus(StrEnum):
     NEW = "new"
     TRIAGING = "triaging"
+    TRIAGED = "triaged"
 
 
 class Incident(IncidentIn):
