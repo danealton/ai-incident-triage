@@ -35,9 +35,10 @@ def _read_if_exists(path: Path) -> str | None:
 
 
 def main(argv: list[str], root: Path = ROOT) -> int:
-    code, problems = run(root, check="--check" in argv)
+    check = "--check" in argv
+    code, problems = run(root, check)
     for problem in problems:
         print(problem, file=sys.stderr)
     if code == 0:
-        print("context/ is up to date")
+        print(f"{CONTEXT_DIR}/ актуален" if check else f"{CONTEXT_DIR}/ перегенерирован")
     return code
