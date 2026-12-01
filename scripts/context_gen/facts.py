@@ -15,6 +15,10 @@ class FunctionFacts:
 @dataclass(frozen=True)
 class ClassFacts:
     name: str
+    header: str = ""
+    summary: str = ""
+    line: int = 0
+    members: tuple[str, ...] = ()
     methods: tuple[FunctionFacts, ...] = ()
 
 
@@ -26,6 +30,7 @@ class ModuleFacts:
     imports: frozenset[str] = frozenset()
     functions: tuple[FunctionFacts, ...] = ()
     classes: tuple[ClassFacts, ...] = ()
+    objects: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)

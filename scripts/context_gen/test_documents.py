@@ -58,3 +58,26 @@ def test_signatures_document_shows_routes_and_qualified_methods() -> None:
         "| `@app.get('/incidents/{incident_id}')` | L4 |" in signatures
     )
     assert "| `IncidentStore.add` | `add(self, data: IncidentIn) -> Incident` | — | L14 |" in signatures
+
+
+def test_signatures_document_shows_class_fields_and_module_objects() -> None:
+    incident = ClassFacts(
+        name="Incident",
+        header="class Incident(IncidentIn)",
+        summary="Сущность.",
+        line=22,
+        members=("id: str", "triage: TriageResult | None = None"),
+    )
+    models = ModuleFacts(
+        name="triage.models",
+        path="src/triage/models.py",
+        summary="Модели.",
+        classes=(incident,),
+        objects=("app = FastAPI()",),
+    )
+
+    signatures = render_documents(ProjectFacts(modules=(models,)))["signatures.md"]
+
+    assert "- `app = FastAPI()`" in signatures
+    assert "- **`class Incident(IncidentIn)`** (L22) — Сущность." in signatures
+    assert "  - `triage: TriageResult | None = None`" in signatures

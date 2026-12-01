@@ -59,3 +59,36 @@ def test_extract_collects_public_functions_methods_and_routes(make_repo: RepoFac
     )
     (store,) = main.classes
     assert [method.name for method in store.methods] == ["__init__", "add"]
+
+
+def test_extract_collects_class_fields_and_module_objects(make_repo: RepoFactory) -> None:
+    long_rules = "{" + ", ".join(f"'tag{i}': {i}" for i in range(20)) + "}"
+    root = make_repo(
+        {
+            "src/triage/models.py": (
+                "class Severity(StrEnum):\n"
+                "    LOW = 'low'\n"
+                "\n"
+                "class IncidentIn(BaseModel):\n"
+                '    """Вход API.\n\n    Подробности."""\n'
+                "    title: str = Field(min_length=1)\n"
+                "    _cache: dict[str, str] = {}\n"
+                "\n"
+                "app = FastAPI()\n"
+                f"RULES: dict[str, int] = {long_rules}\n"
+                "_store = Store()\n"
+            ),
+        }
+    )
+
+    (models,) = extract_project(root).modules
+
+    assert models.objects == ("app = FastAPI()", "RULES: dict[str, int] = …")
+    severity, incident_in = models.classes
+    assert (severity.header, severity.line, severity.members) == (
+        "class Severity(StrEnum)",
+        1,
+        ("LOW = 'low'",),
+    )
+    assert incident_in.summary == "Вход API."
+    assert incident_in.members == ("title: str = Field(min_length=1)",)
