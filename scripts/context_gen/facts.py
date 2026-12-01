@@ -5,11 +5,27 @@ from pathlib import Path
 
 
 @dataclass(frozen=True)
+class FunctionFacts:
+    name: str
+    signature: str
+    decorators: tuple[str, ...]
+    line: int
+
+
+@dataclass(frozen=True)
+class ClassFacts:
+    name: str
+    methods: tuple[FunctionFacts, ...] = ()
+
+
+@dataclass(frozen=True)
 class ModuleFacts:
     name: str
     path: str
     summary: str
     imports: frozenset[str] = frozenset()
+    functions: tuple[FunctionFacts, ...] = ()
+    classes: tuple[ClassFacts, ...] = ()
 
 
 @dataclass(frozen=True)

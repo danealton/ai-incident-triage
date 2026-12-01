@@ -1,5 +1,5 @@
 from context_gen.documents import render_documents
-from context_gen.facts import ModuleFacts, ProjectFacts
+from context_gen.facts import ClassFacts, FunctionFacts, ModuleFacts, ProjectFacts
 
 
 def module(name: str, imports: tuple[str, ...] = (), path: str = "") -> ModuleFacts:
@@ -30,3 +30,31 @@ def test_modules_document_lists_imports_importers_and_tests() -> None:
         "| [`triage.store`](../src/triage/store.py) | Назначение triage.store. "
         "| `triage.models` | — | `test_store.py` |" in modules
     )
+
+
+def test_signatures_document_shows_routes_and_qualified_methods() -> None:
+    get_incident = FunctionFacts(
+        name="get_incident",
+        signature="get_incident(incident_id: str) -> Incident | None",
+        decorators=("app.get('/incidents/{incident_id}')",),
+        line=4,
+    )
+    add = FunctionFacts(
+        name="add", signature="add(self, data: IncidentIn) -> Incident", decorators=(), line=14
+    )
+    main = ModuleFacts(
+        name="triage.main",
+        path="src/triage/main.py",
+        summary="HTTP-слой.",
+        functions=(get_incident,),
+        classes=(ClassFacts(name="IncidentStore", methods=(add,)),),
+    )
+
+    signatures = render_documents(ProjectFacts(modules=(main,)))["signatures.md"]
+
+    assert "## `triage.main` — [src/triage/main.py](../src/triage/main.py)" in signatures
+    assert (
+        "| `get_incident` | `get_incident(incident_id: str) -> Incident \\| None` "
+        "| `@app.get('/incidents/{incident_id}')` | L4 |" in signatures
+    )
+    assert "| `IncidentStore.add` | `add(self, data: IncidentIn) -> Incident` | — | L14 |" in signatures

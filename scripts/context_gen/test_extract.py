@@ -1,5 +1,6 @@
 from context_gen.conftest import RepoFactory
 from context_gen.extract import extract_project
+from context_gen.facts import FunctionFacts
 
 
 def test_extract_links_modules_and_tests_through_imports(make_repo: RepoFactory) -> None:
@@ -18,3 +19,43 @@ def test_extract_links_modules_and_tests_through_imports(make_repo: RepoFactory)
     assert facts.internal_imports("triage.store") == ("triage.models",)
     assert facts.importers("triage.store") == ("triage.main",)
     assert facts.tests_importing("triage.store") == ("test_store.py",)
+
+
+def test_extract_collects_public_functions_methods_and_routes(make_repo: RepoFactory) -> None:
+    root = make_repo(
+        {
+            "src/triage/main.py": (
+                "app = FastAPI()\n"
+                "\n"
+                "@app.get('/incidents/{incident_id}')\n"
+                "def get_incident(incident_id: str) -> Incident | None:\n"
+                "    pass\n"
+                "\n"
+                "def _helper() -> None:\n"
+                "    pass\n"
+                "\n"
+                "class IncidentStore:\n"
+                "    def __init__(self) -> None:\n"
+                "        pass\n"
+                "\n"
+                "    def add(self, data: IncidentIn) -> Incident:\n"
+                "        pass\n"
+                "\n"
+                "    def _transition(self) -> None:\n"
+                "        pass\n"
+            ),
+        }
+    )
+
+    (main,) = extract_project(root).modules
+
+    assert main.functions == (
+        FunctionFacts(
+            name="get_incident",
+            signature="get_incident(incident_id: str) -> Incident | None",
+            decorators=("app.get('/incidents/{incident_id}')",),
+            line=4,
+        ),
+    )
+    (store,) = main.classes
+    assert [method.name for method in store.methods] == ["__init__", "add"]
