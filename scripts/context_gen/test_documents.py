@@ -162,3 +162,11 @@ def test_index_document_counts_modules_and_test_functions() -> None:
     assert "- Python: `>=3.15`" in index
     assert "- Модулей в `src/triage`: 2" in index
     assert "- Тестовых файлов: 1, тест-функций: 2" in index
+
+
+def test_modules_document_escapes_pipe_in_module_summary() -> None:
+    io = ModuleFacts(name="triage.io", path="src/triage/io.py", summary="Вход | выход.")
+
+    modules = render_documents(ProjectFacts(modules=(io,)))["modules.md"]
+
+    assert "| [`triage.io`](../src/triage/io.py) | Вход \\| выход. |" in modules
