@@ -76,17 +76,13 @@ def _class(node: ast.ClassDef) -> ClassFacts:
 
 
 def _assignments(body: list[ast.stmt]) -> tuple[str, ...]:
-    """Публичные присваивания одному имени: `name: тип = значение`."""
+    """Публичные присваивания имени: `name: тип = значение`; у `a = b = 1` — первое имя."""
     rendered = []
     for node in body:
         if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
             name, value = node.target.id, node.value
             text = f"{name}: {ast.unparse(node.annotation)}"
-        elif (
-            isinstance(node, ast.Assign)
-            and len(node.targets) == 1
-            and isinstance(node.targets[0], ast.Name)
-        ):
+        elif isinstance(node, ast.Assign) and isinstance(node.targets[0], ast.Name):
             name, value = node.targets[0].id, node.value
             text = name
         else:

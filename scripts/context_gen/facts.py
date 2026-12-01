@@ -62,12 +62,11 @@ class ProjectFacts:
     def internal_imports(self, name: str) -> tuple[str, ...]:
         """Модули пакета, которые импортирует модуль `name`."""
         module = next(m for m in self.modules if m.name == name)
-        other_modules = self._module_names - {name}
-        return tuple(sorted(module.imports & other_modules))
+        return tuple(sorted(module.imports & self._module_names))
 
     def importers(self, name: str) -> tuple[str, ...]:
         """Модули пакета, которые импортируют модуль `name`."""
-        return tuple(m.name for m in self.modules if m.name != name and name in m.imports)
+        return tuple(m.name for m in self.modules if name in m.imports)
 
     def tests_importing(self, name: str) -> tuple[str, ...]:
         """Имена тестовых файлов, которые импортируют модуль `name`."""

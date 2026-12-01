@@ -30,7 +30,7 @@ def dead_references(root: Path) -> list[str]:
         text = doc.read_text()
         for target in MARKDOWN_LINK.findall(text):
             path = target.split("#")[0]
-            is_local = path and not EXTERNAL_LINK.match(path)
+            is_local = not EXTERNAL_LINK.match(path)
             if is_local and not (doc.parent / path).exists():
                 problems.append(f"{name}: битая ссылка → {target}")
         problems += [
