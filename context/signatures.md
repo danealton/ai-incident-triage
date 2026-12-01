@@ -29,17 +29,17 @@
 ### Объекты модуля
 
 - `app = FastAPI(title=settings.app_name, version='0.1.0')`
-- `store = IncidentStore()`
+- `InjectedStore = Annotated[IncidentStore, Depends(get_store)]`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `get_store` | `get_store() -> IncidentStore` | — | L14 |
-| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L19 |
-| `create_incident` | `create_incident(payload: IncidentIn) -> TriageResult` | `@app.post('/incidents', status_code=201)` | L24 |
-| `list_incidents` | `list_incidents() -> list[Incident]` | `@app.get('/incidents')` | L29 |
-| `get_incident` | `get_incident(incident_id: str) -> Incident` | `@app.get('/incidents/{incident_id}')` | L34 |
+| `get_store` | `get_store() -> IncidentStore` | — | L16 |
+| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L24 |
+| `create_incident` | `create_incident(payload: IncidentIn, store: InjectedStore) -> TriageResult` | `@app.post('/incidents', status_code=201)` | L29 |
+| `list_incidents` | `list_incidents(store: InjectedStore) -> list[Incident]` | `@app.get('/incidents')` | L34 |
+| `get_incident` | `get_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.get('/incidents/{incident_id}')` | L39 |
 
 ## `triage.models` — [src/triage/models.py](../src/triage/models.py)
 
