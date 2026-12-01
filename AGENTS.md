@@ -41,11 +41,11 @@ Module roles come from module docstrings.
 
 ## Commands
 
-- `make check` — lint + typecheck + tests + docs-check. **Must pass before every commit**
+- `make check` — lint + typecheck + tests under coverage + docs-check + mutation testing. **Must pass before every commit**
   (the only exception is a TDD red commit, see Git workflow).
 - `make lint` / `make typecheck` / `make test` / `make docs-check` / `make dev` — individual steps.
 - `make cov` — tests under coverage (branches); fails below 100% for `src/triage` and `scripts/context_gen`.
-- `make mutants` — mutation testing (`mutmut`); fails on any surviving mutant. Run at the end of each TDD slice.
+- `make mutants` — mutation testing (`mutmut`); fails on any surviving mutant.
 - `make docs` — regenerate `context/` after code changes.
 - Prefer `rtk`-wrapped commands to save tokens: `rtk pytest`, `rtk mypy`, `rtk git`, `rtk gh`.
 

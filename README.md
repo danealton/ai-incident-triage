@@ -26,7 +26,7 @@
 ```bash
 uv sync                 # зависимости + .venv
 cp .env.example .env    # конфиг
-make check              # ruff + mypy + pytest — должно быть зелёным
+make check              # ruff, mypy, pytest с покрытием, context/, mutmut — должно быть зелёным
 make dev                # uvicorn --reload на :8000
 ```
 

@@ -31,7 +31,7 @@ docs:
 docs-check:
 	PYTHONPATH=scripts uv run python -m context_gen --check
 
-check: lint typecheck test docs-check
+check: lint typecheck cov docs-check mutants
 
 dev:
 	uv run uvicorn triage.main:app --reload
