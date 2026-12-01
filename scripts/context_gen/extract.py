@@ -23,9 +23,9 @@ REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9._-]+")
 
 
 def extract_project(root: Path) -> ProjectFacts:
-    pyproject = _toml(root / "pyproject.toml")
+    pyproject = _toml(root / "pyproject.toml")  # pragma: no mutate — смена регистра имени неотличима на ФС macOS
     project = pyproject.get("project", {})
-    makefile_tools = frozenset(UV_RUN_COMMAND.findall(_read_or_empty(root / "Makefile")))
+    makefile_tools = frozenset(UV_RUN_COMMAND.findall(_read_or_empty(root / "Makefile")))  # pragma: no mutate — смена регистра имени неотличима на ФС macOS
     return ProjectFacts(
         modules=_modules(root, root / PACKAGE_DIR, source_root=root / SOURCE_ROOT),
         tests=_modules(root, root / TESTS_DIR, source_root=root),
@@ -140,7 +140,7 @@ def _packages(
 ) -> tuple[PackageFacts, ...]:
     locked_versions = {
         package["name"]: package.get("version", "—")
-        for package in _toml(root / "uv.lock").get("package", [])
+        for package in _toml(root / "uv.lock").get("package", [])  # pragma: no mutate — смена регистра имени неотличима на ФС macOS
     }
     groups = [("runtime", project.get("dependencies", [])), *dependency_groups.items()]
     packages = []

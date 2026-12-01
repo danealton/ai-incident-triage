@@ -10,11 +10,12 @@ PROJECT_FILES = {
         'dependencies = ["fastapi>=0.165.0", "pydantic-settings>=2.16"]\n'
         "[dependency-groups]\n"
         'dev = ["ruff>=0.17", "httpx2"]\n'
-        'test = [{include-group = "dev"}]\n'
+        'test = [{include-group = "dev"}, "pytest>=9"]\n'
     ),
     "uv.lock": (
         '[[package]]\nname = "fastapi"\nversion = "0.165.2"\n'
         '[[package]]\nname = "pydantic-settings"\nversion = "2.16.3"\n'
+        '[[package]]\nname = "ruff"\n'
     ),
     "Makefile": "lint:\n\tuv run ruff check src\n",
     "src/triage/config.py": "from pydantic_settings import BaseSettings\n",
@@ -44,6 +45,13 @@ class TestModules:
         assert facts.importers("triage.store") == ("triage.main",)
         assert facts.tests_importing("triage.store") == ("test_store.py",)
 
+    def test_names_nested_package_by_its_directory(self, make_repo: RepoFactory) -> None:
+        root = make_repo({"src/triage/api/__init__.py": ""})
+
+        (api,) = extract_project(root).modules
+
+        assert api.name == "triage.api"
+
     def test_marks_module_without_docstring_with_dash(self, make_repo: RepoFactory) -> None:
         root = make_repo({"src/triage/store.py": "import uuid\n"})
 
@@ -61,6 +69,9 @@ class TestSymbols:
                     "\n"
                     "@app.get('/incidents/{incident_id}')\n"
                     "def get_incident(incident_id: str) -> Incident | None:\n"
+                    "    pass\n"
+                    "\n"
+                    "def health():\n"
                     "    pass\n"
                     "\n"
                     "def _helper() -> None:\n"
@@ -88,6 +99,7 @@ class TestSymbols:
                 decorators=("app.get('/incidents/{incident_id}')",),
                 line=4,
             ),
+            FunctionFacts(name="health", signature="health()", decorators=(), line=7),
         )
         (store,) = main.classes
         assert [method.name for method in store.methods] == ["__init__", "add"]
@@ -96,35 +108,43 @@ class TestSymbols:
         self, make_repo: RepoFactory
     ) -> None:
         long_rules = "{" + ", ".join(f"'tag{i}': {i}" for i in range(20)) + "}"
+        limit_value = "'" + "x" * 78 + "'"  # ровно MAX_INLINE_VALUE = 80 символов
         root = make_repo(
             {
                 "src/triage/models.py": (
-                    "class Severity(StrEnum):\n"
+                    "class Severity(str, Enum):\n"
                     "    LOW = 'low'\n"
                     "\n"
                     "class IncidentIn(BaseModel):\n"
                     '    """Вход API.\n\n    Подробности."""\n'
-                    "    title: str = Field(min_length=1)\n"
                     "    _cache: dict[str, str] = {}\n"
+                    "    id: str\n"
+                    "    title: str = Field(min_length=1)\n"
                     "\n"
+                    "_store = Store()\n"
                     "app = FastAPI()\n"
                     f"RULES: dict[str, int] = {long_rules}\n"
-                    "_store = Store()\n"
+                    f"PATTERN = {limit_value}\n"
                 ),
             }
         )
 
         (models,) = extract_project(root).modules
 
-        assert models.objects == ("app = FastAPI()", "RULES: dict[str, int] = …")
+        assert models.objects == (
+            "app = FastAPI()",
+            "RULES: dict[str, int] = …",
+            f"PATTERN = {limit_value}",
+        )
         severity, incident_in = models.classes
-        assert (severity.header, severity.line, severity.members) == (
-            "class Severity(StrEnum)",
+        assert (severity.name, severity.header, severity.line, severity.members) == (
+            "Severity",
+            "class Severity(str, Enum)",
             1,
             ("LOW = 'low'",),
         )
         assert incident_in.summary == "Вход API."
-        assert incident_in.members == ("title: str = Field(min_length=1)",)
+        assert incident_in.members == ("id: str", "title: str = Field(min_length=1)")
 
     def test_renders_class_without_bases_as_bare_header(self, make_repo: RepoFactory) -> None:
         root = make_repo({"src/triage/store.py": "class IncidentStore:\n    pass\n"})
@@ -147,6 +167,7 @@ class TestPyproject:
             ),
             PackageFacts(name="ruff", group="dev", constraint=">=0.17", version="—"),
             PackageFacts(name="httpx2", group="dev", constraint="—", version="—"),
+            PackageFacts(name="pytest", group="test", constraint=">=9", version="—"),
         )
 
     def test_maps_packages_to_importing_files(self, make_repo: RepoFactory) -> None:
@@ -169,6 +190,16 @@ class TestPyproject:
         root = make_repo({"pyproject.toml": '[project]\nrequires-python = ">=3.15"\n'})
 
         assert extract_project(root).requires_python == ">=3.15"
+
+    def test_defaults_python_version_to_dash_when_not_declared(
+        self, make_repo: RepoFactory
+    ) -> None:
+        root = make_repo({"pyproject.toml": "[project]\n"})
+
+        assert extract_project(root).requires_python == "—"
+
+    def test_reports_package_directory(self, make_repo: RepoFactory) -> None:
+        assert extract_project(make_repo({})).package_dir == "src/triage"
 
     def test_rejects_requirement_without_package_name(self, make_repo: RepoFactory) -> None:
         root = make_repo({"pyproject.toml": '[project]\ndependencies = ["@ file:///wheel.whl"]\n'})

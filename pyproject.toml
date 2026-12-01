@@ -33,6 +33,7 @@ dev = [
 
 [tool.ruff]
 src = ["src"]
+extend-exclude = ["mutants", "scripts/mutants"]
 
 [tool.ruff.lint]
 extend-select = ["C901"]
@@ -43,12 +44,13 @@ max-complexity = 9
 
 [tool.mypy]
 strict = true
+exclude = ["(^|/)mutants/"]
 mypy_path = ["src", "scripts"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "scripts"]
 pythonpath = ["scripts"]
-addopts = "-q"
+addopts = "-q --ignore=mutants --ignore=scripts/mutants"
 
 [tool.coverage.run]
 branch = true

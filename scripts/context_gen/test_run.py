@@ -96,3 +96,11 @@ class TestMain:
         (root / "context" / "conventions.md").unlink()
         assert main(["--check"], root) == 1
         assert capsys.readouterr() == ("", "context/conventions.md: ручной документ отсутствует\n")
+
+    def test_check_flag_reports_missing_documents_without_writing_them(
+        self, make_repo: RepoFactory
+    ) -> None:
+        root = make_repo({**HAND_WRITTEN, **STORE})
+
+        assert main(["--check"], root) == 1
+        assert not (root / "context" / "index.md").exists()

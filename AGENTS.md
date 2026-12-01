@@ -78,6 +78,8 @@ Practices:
 
 - Destructive commands (`rm -rf`, `git push --force`, `DROP TABLE`, `git reset --hard`)
   require explicit user confirmation — the global Claude Code settings enforce an `ask` prompt.
+  Exception: `make mutants` deletes its own gitignored cache (`mutants/`, `scripts/mutants/`)
+  without asking — a fresh run is what makes the gate honest.
 
 ## Memory
 
