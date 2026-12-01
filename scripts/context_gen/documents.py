@@ -64,7 +64,7 @@ class ModulesDocument:
         ]
         for module in facts.modules:
             lines.append(
-                f"| [`{module.name}`](../{module.path}) | {module.summary} "
+                f"| [`{module.name}`](../{module.path}) | {_escape_cell(module.summary)} "
                 f"| {_code_list(facts.internal_imports(module.name))} "
                 f"| {_code_list(facts.importers(module.name))} "
                 f"| {_code_list(facts.tests_importing(module.name))} |"
