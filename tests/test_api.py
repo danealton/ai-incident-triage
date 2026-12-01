@@ -70,8 +70,48 @@ class TestCreateIncident:
 
         assert [incident.title for incident in store.list()] == ["Login fails"]
 
-    def test_rejects_empty_title(self, store: IncidentStore) -> None:
-        response = client.post("/incidents", json={"title": "", "description": "401"})
+    def test_defaults_source_and_severity(self, store: IncidentStore) -> None:
+        body = client.post(
+            "/incidents", json={"title": "Login fails", "description": "401"}
+        ).json()
+
+        assert (body["source"], body["severity"]) == ("manual", "medium")
+
+
+class TestCreateIncidentValidation:
+    @pytest.mark.parametrize("severity", ["low", "medium", "high", "critical"])
+    def test_accepts_listed_severity(self, store: IncidentStore, severity: str) -> None:
+        response = client.post(
+            "/incidents",
+            json={"title": "Login fails", "description": "401", "severity": severity},
+        )
+
+        assert (response.status_code, response.json()["severity"]) == (201, severity)
+
+    @pytest.mark.parametrize(
+        ("title_length", "status_code"),
+        [(0, 422), (1, 201), (200, 201), (201, 422)],
+        ids=["empty", "1-char", "200-chars", "201-chars"],
+    )
+    def test_limits_title_to_1_200_chars(
+        self, store: IncidentStore, title_length: int, status_code: int
+    ) -> None:
+        response = client.post(
+            "/incidents", json={"title": "x" * title_length, "description": "401"}
+        )
+
+        assert response.status_code == status_code
+
+    def test_rejects_empty_description(self, store: IncidentStore) -> None:
+        response = client.post("/incidents", json={"title": "Login fails", "description": ""})
+
+        assert response.status_code == 422
+
+    def test_rejects_unknown_severity(self, store: IncidentStore) -> None:
+        response = client.post(
+            "/incidents",
+            json={"title": "Login fails", "description": "401", "severity": "urgent"},
+        )
 
         assert response.status_code == 422
 
