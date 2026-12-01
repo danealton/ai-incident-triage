@@ -45,7 +45,7 @@ Module roles come from module docstrings.
   (the only exception is a TDD red commit, see Git workflow).
 - `make lint` / `make typecheck` / `make test` / `make docs-check` / `make dev` — individual steps.
 - `make cov` — tests under coverage (branches); fails below 100% for `src/triage` and `scripts/context_gen`.
-- `make mutants` — mutation testing (`mutmut`); fails on any surviving mutant.
+- `make mutants` — mutation testing (`mutmut`, plus `cosmic-ray` for endpoints and model fields); fails on any surviving mutant.
 - `make docs` — regenerate `context/` after code changes.
 - Prefer `rtk`-wrapped commands to save tokens: `rtk pytest`, `rtk mypy`, `rtk git`, `rtk gh`.
 
