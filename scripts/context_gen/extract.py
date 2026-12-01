@@ -18,56 +18,27 @@ MAX_INLINE_VALUE = 80
 PACKAGE_DIR = "src/triage"
 SOURCE_ROOT = "src"
 TESTS_DIR = "tests"
+UV_RUN_COMMAND = re.compile(r"uv run ([\w-]+)")
+REQUIREMENT_NAME = re.compile(r"[A-Za-z0-9._-]+")
 
 
 def extract_project(root: Path) -> ProjectFacts:
     pyproject = _toml(root / "pyproject.toml")
+    project = pyproject.get("project", {})
+    makefile_tools = frozenset(UV_RUN_COMMAND.findall(_read_or_empty(root / "Makefile")))
     return ProjectFacts(
-        modules=_modules(root, PACKAGE_DIR, source_root=SOURCE_ROOT),
-        tests=_modules(root, TESTS_DIR, source_root="."),
-        packages=_packages(root, pyproject),
-        cli_tools=frozenset(re.findall(r"uv run ([\w-]+)", _read(root / "Makefile"))),
-        python=pyproject.get("project", {}).get("requires-python", "—"),
+        modules=_modules(root, root / PACKAGE_DIR, source_root=root / SOURCE_ROOT),
+        tests=_modules(root, root / TESTS_DIR, source_root=root),
+        packages=_packages(root, project, pyproject.get("dependency-groups", {})),
+        makefile_tools=makefile_tools,
+        requires_python=project.get("requires-python", "—"),
         package_dir=PACKAGE_DIR,
     )
 
 
-def _packages(root: Path, pyproject: dict[str, Any]) -> tuple[PackageFacts, ...]:
-    locked = {
-        package["name"]: package.get("version", "—")
-        for package in _toml(root / "uv.lock").get("package", [])
-    }
-    groups = [("runtime", pyproject.get("project", {}).get("dependencies", []))]
-    groups += list(pyproject.get("dependency-groups", {}).items())
-    packages = []
-    for group, requirements in groups:
-        for requirement in requirements:
-            if not isinstance(requirement, str):  # {include-group = ...}
-                continue
-            name = re.match(r"[A-Za-z0-9._-]+", requirement)
-            assert name, requirement
-            packages.append(
-                PackageFacts(
-                    name=name.group(),
-                    group=group,
-                    constraint=requirement[name.end() :].strip() or "—",
-                    version=locked.get(name.group(), "—"),
-                )
-            )
-    return tuple(packages)
-
-
-def _toml(path: Path) -> dict[str, Any]:
-    return tomllib.loads(_read(path))
-
-
-def _read(path: Path) -> str:
-    return path.read_text() if path.exists() else ""
-
-
-def _modules(root: Path, directory: str, source_root: str) -> tuple[ModuleFacts, ...]:
-    paths = sorted((root / directory).rglob("*.py"))
-    return tuple(_module(root, path, root / source_root) for path in paths)
+def _modules(root: Path, directory: Path, source_root: Path) -> tuple[ModuleFacts, ...]:
+    paths = sorted(directory.rglob("*.py"))
+    return tuple(_module(root, path, source_root) for path in paths)
 
 
 def _module(root: Path, path: Path, source_root: Path) -> ModuleFacts:
@@ -166,3 +137,38 @@ def _dotted_name(relative: Path) -> str:
     if parts[-1] == "__init__":
         parts.pop()
     return ".".join(parts)
+
+
+def _packages(
+    root: Path, project: dict[str, Any], dependency_groups: dict[str, list[Any]]
+) -> tuple[PackageFacts, ...]:
+    locked_versions = {
+        package["name"]: package.get("version", "—")
+        for package in _toml(root / "uv.lock").get("package", [])
+    }
+    groups = [("runtime", project.get("dependencies", [])), *dependency_groups.items()]
+    packages = []
+    for group, requirements in groups:
+        for requirement in requirements:
+            if not isinstance(requirement, str):  # {include-group = ...}
+                continue
+            name_match = REQUIREMENT_NAME.match(requirement)
+            assert name_match, requirement
+            name = name_match.group()
+            packages.append(
+                PackageFacts(
+                    name=name,
+                    group=group,
+                    constraint=requirement[name_match.end() :].strip() or "—",
+                    version=locked_versions.get(name, "—"),
+                )
+            )
+    return tuple(packages)
+
+
+def _toml(path: Path) -> dict[str, Any]:
+    return tomllib.loads(_read_or_empty(path))
+
+
+def _read_or_empty(path: Path) -> str:
+    return path.read_text() if path.exists() else ""

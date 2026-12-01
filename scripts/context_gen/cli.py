@@ -18,18 +18,19 @@ def run(root: Path, check: bool) -> tuple[int, list[str]]:
         problems = [
             f"{CONTEXT_DIR}/{filename} устарел — запустите make docs"
             for filename, text in documents.items()
-            if _read(context / filename) != text
+            if _read_if_exists(context / filename) != text
         ]
     else:
         context.mkdir(exist_ok=True)
         for filename, text in documents.items():
             (context / filename).write_text(text)
         problems = []
+
     problems += missing_hand_written(root) + dead_references(root)
     return (1 if problems else 0), problems
 
 
-def _read(path: Path) -> str | None:
+def _read_if_exists(path: Path) -> str | None:
     return path.read_text() if path.exists() else None
 
 

@@ -8,7 +8,7 @@ from context_gen.facts import (
 )
 
 
-def module(name: str, imports: tuple[str, ...] = (), path: str = "") -> ModuleFacts:
+def make_module(name: str, imports: tuple[str, ...] = (), path: str = "") -> ModuleFacts:
     return ModuleFacts(
         name=name,
         path=path or f"src/{name.replace('.', '/')}.py",
@@ -20,10 +20,12 @@ def module(name: str, imports: tuple[str, ...] = (), path: str = "") -> ModuleFa
 def test_modules_document_lists_imports_importers_and_tests() -> None:
     facts = ProjectFacts(
         modules=(
-            module("triage.models"),
-            module("triage.store", imports=("uuid", "triage.models")),
+            make_module("triage.models"),
+            make_module("triage.store", imports=("uuid", "triage.models")),
         ),
-        tests=(module("tests.test_store", ("triage.store",), "tests/test_store.py"),),
+        tests=(
+            make_module("tests.test_store", imports=("triage.store",), path="tests/test_store.py"),
+        ),
     )
 
     modules = render_documents(facts)["modules.md"]
@@ -92,9 +94,9 @@ def test_signatures_document_shows_class_fields_and_module_objects() -> None:
 def test_dependencies_document_draws_graph_with_entrypoints_and_hubs() -> None:
     facts = ProjectFacts(
         modules=(
-            module("triage.main", imports=("triage.models", "triage.store")),
-            module("triage.models"),
-            module("triage.store", imports=("triage.models",)),
+            make_module("triage.main", imports=("triage.models", "triage.store")),
+            make_module("triage.models"),
+            make_module("triage.store", imports=("triage.models",)),
         )
     )
 
@@ -110,15 +112,15 @@ def test_dependencies_document_draws_graph_with_entrypoints_and_hubs() -> None:
 def test_dependencies_document_lists_packages_and_undeclared_imports() -> None:
     facts = ProjectFacts(
         modules=(
-            module("triage.main", imports=("fastapi",)),
-            module("triage.models", imports=("pydantic",)),
+            make_module("triage.main", imports=("fastapi",)),
+            make_module("triage.models", imports=("pydantic",)),
         ),
         packages=(
             PackageFacts(name="fastapi", group="runtime", constraint=">=0.165", version="0.165.2"),
             PackageFacts(name="ruff", group="dev", constraint=">=0.17", version="0.17.6"),
             PackageFacts(name="httpx2", group="dev", constraint=">=2.16", version="2.16.2"),
         ),
-        cli_tools=frozenset({"ruff"}),
+        makefile_tools=frozenset({"ruff"}),
     )
 
     dependencies = render_documents(facts)["dependencies.md"]
@@ -150,9 +152,9 @@ def test_index_document_counts_modules_and_test_functions() -> None:
         ),
     )
     facts = ProjectFacts(
-        modules=(module("triage"), module("triage.main")),
+        modules=(make_module("triage"), make_module("triage.main")),
         tests=(test_api,),
-        python=">=3.15",
+        requires_python=">=3.15",
     )
 
     index = render_documents(facts)["index.md"]
