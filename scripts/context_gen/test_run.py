@@ -1,10 +1,19 @@
+import pytest
+
 from context_gen.cli import run
 from context_gen.conftest import RepoFactory
+
+HAND_WRITTEN = {
+    "context/architecture.md": "См. [модули](modules.md#связи) и `src/triage/store.py`.\n",
+    "context/conventions.md": "Подробнее — [pytest](https://docs.pytest.org).\n",
+}
+STORE = {"src/triage/store.py": '"""Хранилище."""\n'}
 
 
 def test_run_writes_module_catalog_with_docstring_summary(make_repo: RepoFactory) -> None:
     root = make_repo(
         {
+            **HAND_WRITTEN,
             "src/triage/__init__.py": '"""Пакет сервиса."""\n',
             "src/triage/store.py": '"""In-memory хранилище.\n\nПодробности."""\n',
         }
@@ -18,7 +27,7 @@ def test_run_writes_module_catalog_with_docstring_summary(make_repo: RepoFactory
 
 
 def test_check_reports_stale_document_without_rewriting_it(make_repo: RepoFactory) -> None:
-    root = make_repo({"src/triage/store.py": '"""Хранилище."""\n'})
+    root = make_repo({**HAND_WRITTEN, **STORE})
     run(root, check=False)
     (root / "src" / "triage" / "store.py").write_text('"""Хранилище и переходы."""\n')
 
@@ -27,17 +36,45 @@ def test_check_reports_stale_document_without_rewriting_it(make_repo: RepoFactor
 
 
 def test_check_passes_right_after_generation(make_repo: RepoFactory) -> None:
-    root = make_repo({"src/triage/store.py": '"""Хранилище."""\n'})
+    root = make_repo({**HAND_WRITTEN, **STORE})
     run(root, check=False)
 
     assert run(root, check=True) == (0, [])
 
 
 def test_check_reports_documents_that_were_never_generated(make_repo: RepoFactory) -> None:
-    root = make_repo({"src/triage/store.py": '"""Хранилище."""\n'})
+    root = make_repo({**HAND_WRITTEN, **STORE})
 
     code, problems = run(root, check=True)
 
     assert code == 1
     assert "context/signatures.md устарел — запустите make docs" in problems
-    assert not (root / "context").exists()
+    assert not (root / "context" / "signatures.md").exists()
+
+
+@pytest.mark.parametrize(
+    ("broken", "problem"),
+    [
+        (
+            {"AGENTS.md": "Навигация: [контекст](context/nope.md).\n"},
+            "AGENTS.md: битая ссылка → context/nope.md",
+        ),
+        (
+            {"context/architecture.md": "Хранилище — `src/triage/gone.py`.\n"},
+            "context/architecture.md: нет пути `src/triage/gone.py`",
+        ),
+        (
+            {"context/conventions.md": None},
+            "context/conventions.md: ручной документ отсутствует",
+        ),
+    ],
+    ids=["dead-link", "missing-path", "missing-hand-written"],
+)
+def test_run_reports_broken_agent_docs_in_both_modes(
+    make_repo: RepoFactory, broken: dict[str, str | None], problem: str
+) -> None:
+    files = {**HAND_WRITTEN, **STORE, **broken}
+    root = make_repo({path: text for path, text in files.items() if text is not None})
+
+    assert run(root, check=False) == (1, [problem])
+    assert run(root, check=True) == (1, [problem])  # документы уже сгенерированы выше
