@@ -85,13 +85,15 @@
 
 ### Классы
 
-- **`class IncidentStore`** (L8) — In-memory хранилище инцидентов. БД подключим позже по программе курса.
+- **`class InvalidTransitionError(Exception)`** (L8)
+- **`class IncidentStore`** (L12) — In-memory хранилище инцидентов. БД подключим позже по программе курса.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `IncidentStore.__init__` | `__init__(self) -> None` | — | L11 |
-| `IncidentStore.add` | `add(self, data: IncidentIn) -> Incident` | — | L14 |
-| `IncidentStore.list` | `list(self) -> list[Incident]` | — | L19 |
-| `IncidentStore.get` | `get(self, incident_id: str) -> Incident \| None` | — | L22 |
+| `IncidentStore.__init__` | `__init__(self) -> None` | — | L15 |
+| `IncidentStore.add` | `add(self, data: IncidentIn) -> Incident` | — | L18 |
+| `IncidentStore.list` | `list(self) -> list[Incident]` | — | L23 |
+| `IncidentStore.get` | `get(self, incident_id: str) -> Incident \| None` | — | L26 |
+| `IncidentStore.start_triage` | `start_triage(self, incident_id: str) -> Incident` | — | L29 |

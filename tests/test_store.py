@@ -1,7 +1,9 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from triage.models import IncidentIn
-from triage.store import IncidentStore
+from triage.store import IncidentStore, InvalidTransitionError
 
 LOGIN_FAILS = IncidentIn(title="Login fails", description="401")
 
@@ -41,3 +43,23 @@ class TestGet:
 
     def test_returns_none_for_unknown_id(self) -> None:
         assert IncidentStore().get("nope") is None
+
+
+class TestStartTriage:
+    def test_moves_new_incident_to_triaging(self) -> None:
+        store = IncidentStore()
+        incident = store.add(LOGIN_FAILS)
+
+        started = store.start_triage(incident.id)
+
+        assert (started.status, store.get(incident.id)) == ("triaging", started)
+
+    def test_rejects_incident_already_triaging(self) -> None:
+        store = IncidentStore()
+        added = store.add(LOGIN_FAILS)
+        incident = store.start_triage(added.id)
+
+        with pytest.raises(InvalidTransitionError, match="triaging → triaging"):
+            store.start_triage(incident.id)
+
+        assert store.get(incident.id) == incident

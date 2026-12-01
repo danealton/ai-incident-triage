@@ -5,6 +5,10 @@ import uuid
 from triage.models import Incident, IncidentIn
 
 
+class InvalidTransitionError(Exception):
+    pass
+
+
 class IncidentStore:
     """In-memory хранилище инцидентов. БД подключим позже по программе курса."""
 
@@ -21,3 +25,6 @@ class IncidentStore:
 
     def get(self, incident_id: str) -> Incident | None:
         return self._items.get(incident_id)
+
+    def start_triage(self, incident_id: str) -> Incident:
+        raise NotImplementedError
