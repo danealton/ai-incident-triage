@@ -3,6 +3,7 @@
 import sys
 from pathlib import Path
 
+from context_gen.checks import dead_references, missing_hand_written
 from context_gen.documents import render_documents
 from context_gen.extract import extract_project
 
@@ -19,11 +20,13 @@ def run(root: Path, check: bool) -> tuple[int, list[str]]:
             for filename, text in documents.items()
             if _read(context / filename) != text
         ]
-        return (1 if problems else 0), problems
-    context.mkdir(exist_ok=True)
-    for filename, text in documents.items():
-        (context / filename).write_text(text)
-    return 0, []
+    else:
+        context.mkdir(exist_ok=True)
+        for filename, text in documents.items():
+            (context / filename).write_text(text)
+        problems = []
+    problems += missing_hand_written(root) + dead_references(root)
+    return (1 if problems else 0), problems
 
 
 def _read(path: Path) -> str | None:
