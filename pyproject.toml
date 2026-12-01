@@ -33,8 +33,9 @@ src = ["src"]
 
 [tool.mypy]
 strict = true
-mypy_path = "src"
+mypy_path = ["src", "scripts"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "scripts"]
+pythonpath = ["scripts"]
 addopts = "-q"

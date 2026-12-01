@@ -4,10 +4,10 @@ install:
 	uv sync
 
 lint:
-	uv run ruff check src tests
+	uv run ruff check src tests scripts
 
 typecheck:
-	uv run mypy src
+	uv run mypy src scripts
 
 test:
 	uv run pytest
