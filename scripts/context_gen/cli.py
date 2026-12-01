@@ -1,16 +1,37 @@
 """CLI генератора: перегенерировать context/ или проверить, что он актуален."""
 
+import sys
 from pathlib import Path
 
 from context_gen.documents import render_documents
 from context_gen.extract import extract_project
 
 CONTEXT_DIR = "context"
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def run(root: Path, check: bool) -> tuple[int, list[str]]:
     context = root / CONTEXT_DIR
+    documents = render_documents(extract_project(root))
+    if check:
+        problems = [
+            f"{CONTEXT_DIR}/{filename} устарел — запустите make docs"
+            for filename, text in documents.items()
+            if _read(context / filename) != text
+        ]
+        return (1 if problems else 0), problems
     context.mkdir(exist_ok=True)
-    for filename, text in render_documents(extract_project(root)).items():
+    for filename, text in documents.items():
         (context / filename).write_text(text)
     return 0, []
+
+
+def _read(path: Path) -> str | None:
+    return path.read_text() if path.exists() else None
+
+
+def main() -> int:
+    code, problems = run(ROOT, check="--check" in sys.argv[1:])
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    return code
