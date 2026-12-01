@@ -100,3 +100,4 @@
 | `IncidentStore.get` | `get(self, incident_id: str) -> Incident \| None` | — | L26 |
 | `IncidentStore.start_triage` | `start_triage(self, incident_id: str) -> Incident` | — | L29 |
 | `IncidentStore.save_triage` | `save_triage(self, result: TriageResult) -> Incident` | — | L32 |
+| `IncidentStore.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L37 |

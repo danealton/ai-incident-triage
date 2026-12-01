@@ -33,6 +33,11 @@ def add_triaged(store: IncidentStore) -> Incident:
     return store.save_triage(result)
 
 
+def add_resolved(store: IncidentStore) -> Incident:
+    incident = add_triaged(store)
+    return store.resolve(incident.id)
+
+
 def test_lists_added_incidents_in_insertion_order() -> None:
     store = IncidentStore()
 
@@ -81,8 +86,8 @@ class TestStartTriage:
 
     @pytest.mark.parametrize(
         ("prepare", "status"),
-        [(add_triaging, "triaging"), (add_triaged, "triaged")],
-        ids=["triaging", "triaged"],
+        [(add_triaging, "triaging"), (add_triaged, "triaged"), (add_resolved, "resolved")],
+        ids=["triaging", "triaged", "resolved"],
     )
     def test_rejects_incident_past_new(
         self, prepare: Callable[[IncidentStore], Incident], status: str
@@ -108,8 +113,8 @@ class TestSaveTriage:
 
     @pytest.mark.parametrize(
         ("prepare", "status"),
-        [(add_new, "new"), (add_triaged, "triaged")],
-        ids=["new", "triaged"],
+        [(add_new, "new"), (add_triaged, "triaged"), (add_resolved, "resolved")],
+        ids=["new", "triaged", "resolved"],
     )
     def test_rejects_incident_not_triaging(
         self, prepare: Callable[[IncidentStore], Incident], status: str
@@ -120,5 +125,34 @@ class TestSaveTriage:
 
         with pytest.raises(InvalidTransitionError, match=f"{status} → triaged"):
             store.save_triage(result)
+
+        assert store.get(incident.id) == incident
+
+
+class TestResolve:
+    @pytest.mark.parametrize(
+        "prepare", [add_new, add_triaging, add_triaged], ids=["new", "triaging", "triaged"]
+    )
+    def test_resolves_incident_keeping_its_triage(
+        self, prepare: Callable[[IncidentStore], Incident]
+    ) -> None:
+        store = IncidentStore()
+        incident = prepare(store)
+
+        resolved = store.resolve(incident.id)
+
+        assert (resolved.id, resolved.status, resolved.triage) == (
+            incident.id,
+            "resolved",
+            incident.triage,
+        )
+        assert store.get(incident.id) == resolved
+
+    def test_rejects_incident_already_resolved(self) -> None:
+        store = IncidentStore()
+        incident = add_resolved(store)
+
+        with pytest.raises(InvalidTransitionError, match="resolved → resolved"):
+            store.resolve(incident.id)
 
         assert store.get(incident.id) == incident

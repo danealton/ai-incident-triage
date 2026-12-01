@@ -34,6 +34,9 @@ class IncidentStore:
             result.incident_id, IncidentStatus.TRIAGING, IncidentStatus.TRIAGED, triage=result
         )
 
+    def resolve(self, incident_id: str) -> Incident:
+        raise NotImplementedError
+
     def _transition(
         self,
         incident_id: str,
