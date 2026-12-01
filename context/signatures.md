@@ -37,9 +37,9 @@
 | :--- | :--- | :--- | :--- |
 | `get_store` | `get_store() -> IncidentStore` | — | L16 |
 | `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L24 |
-| `create_incident` | `create_incident(payload: IncidentIn, store: InjectedStore) -> TriageResult` | `@app.post('/incidents', status_code=201)` | L29 |
-| `list_incidents` | `list_incidents(store: InjectedStore) -> list[Incident]` | `@app.get('/incidents')` | L34 |
-| `get_incident` | `get_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.get('/incidents/{incident_id}')` | L39 |
+| `create_incident` | `create_incident(payload: IncidentIn, store: InjectedStore) -> Incident` | `@app.post('/incidents', status_code=201)` | L29 |
+| `list_incidents` | `list_incidents(store: InjectedStore) -> list[Incident]` | `@app.get('/incidents')` | L37 |
+| `get_incident` | `get_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.get('/incidents/{incident_id}')` | L42 |
 
 ## `triage.models` — [src/triage/models.py](../src/triage/models.py)
 

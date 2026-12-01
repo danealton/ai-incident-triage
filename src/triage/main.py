@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, HTTPException
 
 from triage.config import settings
-from triage.models import Incident, IncidentIn, TriageResult
+from triage.models import Incident, IncidentIn
 from triage.service import triage
 from triage.store import IncidentStore
 
@@ -26,8 +26,11 @@ def health() -> dict[str, str]:
 
 
 @app.post("/incidents", status_code=201)
-def create_incident(payload: IncidentIn, store: InjectedStore) -> TriageResult:
-    return triage(store.add(payload))
+def create_incident(payload: IncidentIn, store: InjectedStore) -> Incident:
+    added = store.add(payload)
+    started = store.start_triage(added.id)
+    result = triage(started)
+    return store.save_triage(result)
 
 
 @app.get("/incidents")
