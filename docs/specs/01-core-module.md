@@ -1,6 +1,6 @@
 # Спека: ядро триажа (core module)
 
-Статус: реализуется в PR #2 (`feature/core-module` → `main`).
+Статус: реализовано в `feature/core-module` (stacked поверх PR #3, мержится в `main`).
 Источники: ДЗ №2 (`homework/week-1/02-assignment.md` в репо курса),
 задел из ревью ДЗ №1 (@larchanka): DI для стора, персистентность
 `TriageResult`, статусы жизненного цикла.
