@@ -7,7 +7,7 @@ from fastapi import Depends, FastAPI, HTTPException
 from triage.config import settings
 from triage.models import Incident, IncidentIn
 from triage.service import triage
-from triage.store import IncidentStore, InvalidTransitionError
+from triage.store import IncidentNotFoundError, IncidentStore, InvalidTransitionError
 
 app = FastAPI(title=settings.app_name, version="0.1.0")
 _store = IncidentStore()
@@ -45,9 +45,10 @@ def get_incident(incident_id: str, store: InjectedStore) -> Incident:
 
 @app.post("/incidents/{incident_id}/resolve")
 def resolve_incident(incident_id: str, store: InjectedStore) -> Incident:
-    _get_or_404(store, incident_id)
     try:
         return store.resolve(incident_id)
+    except IncidentNotFoundError as error:
+        raise HTTPException(status_code=404, detail="incident not found") from error
     except InvalidTransitionError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
 

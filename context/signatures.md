@@ -90,16 +90,17 @@
 ### Классы
 
 - **`class InvalidTransitionError(Exception)`** (L8) — Переход запрещён из текущего статуса; инцидент остаётся как был.
-- **`class IncidentStore`** (L12) — In-memory хранилище инцидентов. БД подключим позже по программе курса.
+- **`class IncidentNotFoundError(Exception)`** (L12) — Инцидента с таким id в сторе нет.
+- **`class IncidentStore`** (L16) — In-memory хранилище инцидентов. БД подключим позже по программе курса.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `IncidentStore.__init__` | `__init__(self) -> None` | — | L15 |
-| `IncidentStore.add` | `add(self, data: IncidentIn) -> Incident` | — | L18 |
-| `IncidentStore.list` | `list(self) -> list[Incident]` | — | L23 |
-| `IncidentStore.get` | `get(self, incident_id: str) -> Incident \| None` | — | L26 |
-| `IncidentStore.start_triage` | `start_triage(self, incident_id: str) -> Incident` | — | L29 |
-| `IncidentStore.save_triage` | `save_triage(self, result: TriageResult) -> Incident` | — | L32 |
-| `IncidentStore.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L37 |
+| `IncidentStore.__init__` | `__init__(self) -> None` | — | L19 |
+| `IncidentStore.add` | `add(self, data: IncidentIn) -> Incident` | — | L22 |
+| `IncidentStore.list` | `list(self) -> list[Incident]` | — | L27 |
+| `IncidentStore.get` | `get(self, incident_id: str) -> Incident \| None` | — | L30 |
+| `IncidentStore.start_triage` | `start_triage(self, incident_id: str) -> Incident` | — | L33 |
+| `IncidentStore.save_triage` | `save_triage(self, result: TriageResult) -> Incident` | — | L36 |
+| `IncidentStore.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L41 |

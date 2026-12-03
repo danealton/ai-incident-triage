@@ -13,8 +13,8 @@
 ## Ошибки
 
 - HTTP-ошибки поднимаются только в `src/triage/main.py` через `HTTPException`.
-- Доменные ошибки (`InvalidTransitionError`) поднимает стор; HTTP-слой
-  переводит их в коды ответа (`409`).
+- Доменные ошибки (`IncidentNotFoundError`, `InvalidTransitionError`)
+  поднимает стор; HTTP-слой переводит их в коды ответа (`404`, `409`).
 - Невалидный вход отдаёт pydantic/FastAPI (`422`), руками не дублируем.
 
 ## Тесты
