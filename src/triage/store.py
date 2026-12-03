@@ -1,3 +1,5 @@
+"""In-memory хранилище инцидентов."""
+
 import uuid
 
 from triage.models import Incident, IncidentIn

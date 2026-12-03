@@ -9,6 +9,7 @@ authors = [
 requires-python = ">=3.15"
 dependencies = [
     "fastapi>=0.165.0",
+    "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "uvicorn>=0.54.0",
 ]
@@ -22,7 +23,10 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "cosmic-ray>=8.9.0",
+    "coverage>=7.18.0",
     "httpx2>=2.16.2",
+    "mutmut>=3.9.0",
     "mypy>=2.4.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
@@ -30,11 +34,37 @@ dev = [
 
 [tool.ruff]
 src = ["src"]
+extend-exclude = ["mutants", "scripts/mutants"]
+
+[tool.ruff.lint]
+extend-select = ["C901"]
+
+[tool.ruff.lint.mccabe]
+# risk-gate: CC < 10; при 100% покрытии CRAP = CC, порог CRAP < 10 выполняется.
+max-complexity = 9
 
 [tool.mypy]
 strict = true
-mypy_path = "src"
+exclude = ["(^|/)mutants/"]
+mypy_path = ["src", "scripts"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "-q"
+testpaths = ["tests", "scripts"]
+pythonpath = ["scripts"]
+addopts = "-q --ignore=mutants --ignore=scripts/mutants"
+
+[tool.coverage.run]
+branch = true
+source = ["src/triage", "scripts/context_gen"]
+omit = ["*/test_*.py", "*/conftest.py", "scripts/context_gen/__main__.py"]
+
+[tool.coverage.report]
+fail_under = 100
+show_missing = true
+skip_covered = true
+
+# Генератор мутируется отдельным прогоном: см. scripts/setup.cfg.
+[tool.mutmut]
+source_paths = ["src/triage"]
+do_not_mutate = ["src/triage/__init__.py"]
+pytest_add_cli_args_test_selection = ["tests/"]

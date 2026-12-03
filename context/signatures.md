@@ -1,0 +1,91 @@
+# Сигнатуры
+
+<!-- Сгенерировано scripts/context_gen — не править руками, обновлять через `make docs` -->
+
+## `triage` — [src/triage/__init__.py](../src/triage/__init__.py)
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `main` | `main() -> None` | — | L4 |
+
+## `triage.config` — [src/triage/config.py](../src/triage/config.py)
+
+### Объекты модуля
+
+- `settings = Settings()`
+
+### Классы
+
+- **`class Settings(BaseSettings)`** (L6)
+  - `model_config = SettingsConfigDict(env_prefix='TRIAGE_', env_file='.env')`
+  - `app_name: str = 'ai-incident-triage'`
+  - `env: str = 'dev'`
+  - `log_level: str = 'info'`
+
+## `triage.main` — [src/triage/main.py](../src/triage/main.py)
+
+### Объекты модуля
+
+- `app = FastAPI(title=settings.app_name, version='0.1.0')`
+- `store = IncidentStore()`
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L15 |
+| `create_incident` | `create_incident(payload: IncidentIn) -> TriageResult` | `@app.post('/incidents', status_code=201)` | L20 |
+| `list_incidents` | `list_incidents() -> list[Incident]` | `@app.get('/incidents')` | L25 |
+| `get_incident` | `get_incident(incident_id: str) -> Incident` | `@app.get('/incidents/{incident_id}')` | L30 |
+
+## `triage.models` — [src/triage/models.py](../src/triage/models.py)
+
+### Классы
+
+- **`class Severity(StrEnum)`** (L8)
+  - `LOW = 'low'`
+  - `MEDIUM = 'medium'`
+  - `HIGH = 'high'`
+  - `CRITICAL = 'critical'`
+- **`class IncidentIn(BaseModel)`** (L15)
+  - `title: str = Field(min_length=1, max_length=200)`
+  - `description: str = Field(min_length=1)`
+  - `source: str = 'manual'`
+  - `severity: Severity = Severity.MEDIUM`
+- **`class Incident(IncidentIn)`** (L22)
+  - `id: str`
+- **`class TriageResult(BaseModel)`** (L26)
+  - `incident_id: str`
+  - `tags: list[str]`
+  - `assignee: str | None`
+  - `suggested_fix: str`
+  - `confidence: float = Field(ge=0, le=1)`
+
+## `triage.service` — [src/triage/service.py](../src/triage/service.py)
+
+### Объекты модуля
+
+- `RULES: dict[str, tuple[list[str], str]] = …`
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `triage` | `triage(incident: Incident) -> TriageResult` | — | L13 |
+
+## `triage.store` — [src/triage/store.py](../src/triage/store.py)
+
+### Классы
+
+- **`class IncidentStore`** (L8) — In-memory хранилище инцидентов. БД подключим позже по программе курса.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `IncidentStore.__init__` | `__init__(self) -> None` | — | L11 |
+| `IncidentStore.add` | `add(self, data: IncidentIn) -> Incident` | — | L14 |
+| `IncidentStore.list` | `list(self) -> list[Incident]` | — | L19 |
+| `IncidentStore.get` | `get(self, incident_id: str) -> Incident \| None` | — | L22 |

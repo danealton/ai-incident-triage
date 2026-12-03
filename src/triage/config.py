@@ -1,3 +1,5 @@
+"""Настройки сервиса из окружения и `.env` (префикс `TRIAGE_`)."""
+
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 

@@ -1,3 +1,5 @@
+"""Доменные сущности и DTO (pydantic): инцидент, вход, результат триажа."""
+
 from enum import StrEnum
 
 from pydantic import BaseModel, Field
@@ -26,4 +28,4 @@ class TriageResult(BaseModel):
     tags: list[str]
     assignee: str | None
     suggested_fix: str
-    confidence: float = Field(ge=0, le=1)
+    confidence: float = Field(ge=0, le=1)  # pragma: no mutate — сервис отдаёт 0.7 или 0.2

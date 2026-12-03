@@ -1,18 +1,46 @@
-.PHONY: install check lint typecheck test dev
+.PHONY: install check lint typecheck test cov mutants docs docs-check dev
 
 install:
 	uv sync
 
 lint:
-	uv run ruff check src tests
+	uv run ruff check src tests scripts
 
 typecheck:
-	uv run mypy src
+	uv run mypy src scripts
 
 test:
 	uv run pytest
 
-check: lint typecheck test
+cov:
+	uv run coverage run -m pytest
+	uv run coverage report
+
+# Кэш mutants/ удаляется: у mutmut нет полного перезапуска, а выжившие из кэша
+# могут не перепроверяться. mutmut results печатает только неубитых мутантов.
+mutants:
+	rm -rf mutants scripts/mutants
+	uv run mutmut run
+	@survivors=$$(uv run mutmut results); test -z "$$survivors" || { echo "$$survivors"; exit 1; }
+	cd scripts && uv run mutmut run
+	@survivors=$$(cd scripts && uv run mutmut results); test -z "$$survivors" || { echo "$$survivors"; exit 1; }
+	@# cosmic-ray пишет мутантов прямо в src/: контрольные суммы ловят невосстановленный файл.
+	@find src -name '*.py' -exec shasum {} + > mutants/src.sha
+	uv run cosmic-ray init cosmic-ray.toml mutants/cosmic-ray.sqlite
+	uv run cr-filter-pragma mutants/cosmic-ray.sqlite
+	uv run cosmic-ray exec cosmic-ray.toml mutants/cosmic-ray.sqlite
+	@shasum -c --quiet mutants/src.sha || { echo "cosmic-ray не восстановил src/"; exit 1; }
+	@# Не cr-rate --fail-over 0: порог 0 там ложен и проверка не срабатывает.
+	@uv run cr-report mutants/cosmic-ray.sqlite | grep -q "^surviving mutants: 0 " \
+		|| { uv run cr-report --surviving-only --show-diff mutants/cosmic-ray.sqlite; exit 1; }
+
+docs:
+	PYTHONPATH=scripts uv run python -m context_gen
+
+docs-check:
+	PYTHONPATH=scripts uv run python -m context_gen --check
+
+check: lint typecheck cov docs-check mutants
 
 dev:
 	uv run uvicorn triage.main:app --reload

@@ -1,3 +1,5 @@
+"""HTTP-слой: FastAPI-приложение и эндпоинты инцидентов."""
+
 from fastapi import FastAPI, HTTPException
 
 from triage.config import settings
