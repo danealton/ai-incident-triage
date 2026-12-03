@@ -34,6 +34,11 @@ Module roles come from module docstrings.
 | `src/triage/store.py` | In-memory incident store and lifecycle transitions | Persistence |
 | `src/triage/service.py` | Rule-based triage | Domain logic |
 
+### Deferred review items
+
+[`docs/backlog.md`](docs/backlog.md) — mentor recommendations postponed on purpose.
+Read it before writing the spec for a new week; remove an item in the PR that does it.
+
 ## Environment
 
 - Python managed by `uv` (`uv sync`, `uv run <cmd>`). Do not use pip directly.
