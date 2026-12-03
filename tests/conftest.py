@@ -10,5 +10,7 @@ from triage.store import IncidentStore
 def store() -> Iterator[IncidentStore]:
     injected = IncidentStore()
     app.dependency_overrides[get_store] = lambda: injected
-    yield injected
-    app.dependency_overrides = {}
+    try:
+        yield injected
+    finally:
+        app.dependency_overrides.pop(get_store, None)
