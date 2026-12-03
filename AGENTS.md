@@ -31,7 +31,7 @@ Module roles come from module docstrings.
 | --- | --- | --- |
 | `src/triage/main.py` | HTTP layer: FastAPI app and routes | Entrypoint |
 | `src/triage/models.py` | Domain entities and DTOs (pydantic) | Core hub |
-| `src/triage/store.py` | In-memory incident store | Persistence |
+| `src/triage/store.py` | In-memory incident store and lifecycle transitions | Persistence |
 | `src/triage/service.py` | Rule-based triage | Domain logic |
 
 ## Environment
