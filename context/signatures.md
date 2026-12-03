@@ -29,39 +29,49 @@
 ### Объекты модуля
 
 - `app = FastAPI(title=settings.app_name, version='0.1.0')`
-- `store = IncidentStore()`
+- `InjectedStore = Annotated[IncidentStore, Depends(get_store)]`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L15 |
-| `create_incident` | `create_incident(payload: IncidentIn) -> TriageResult` | `@app.post('/incidents', status_code=201)` | L20 |
-| `list_incidents` | `list_incidents() -> list[Incident]` | `@app.get('/incidents')` | L25 |
-| `get_incident` | `get_incident(incident_id: str) -> Incident` | `@app.get('/incidents/{incident_id}')` | L30 |
+| `get_store` | `get_store() -> IncidentStore` | — | L16 |
+| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L24 |
+| `create_incident` | `create_incident(payload: IncidentIn, store: InjectedStore) -> Incident` | `@app.post('/incidents', status_code=201)` | L29 |
+| `list_incidents` | `list_incidents(store: InjectedStore) -> list[Incident]` | `@app.get('/incidents')` | L37 |
+| `get_incident` | `get_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.get('/incidents/{incident_id}')` | L42 |
+| `resolve_incident` | `resolve_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.post('/incidents/{incident_id}/resolve')` | L47 |
 
 ## `triage.models` — [src/triage/models.py](../src/triage/models.py)
 
 ### Классы
 
-- **`class Severity(StrEnum)`** (L8)
+- **`class Severity(StrEnum)`** (L9)
   - `LOW = 'low'`
   - `MEDIUM = 'medium'`
   - `HIGH = 'high'`
   - `CRITICAL = 'critical'`
-- **`class IncidentIn(BaseModel)`** (L15)
+- **`class IncidentIn(BaseModel)`** (L16)
   - `title: str = Field(min_length=1, max_length=200)`
   - `description: str = Field(min_length=1)`
   - `source: str = 'manual'`
   - `severity: Severity = Severity.MEDIUM`
-- **`class Incident(IncidentIn)`** (L22)
-  - `id: str`
-- **`class TriageResult(BaseModel)`** (L26)
+- **`class TriageResult(BaseModel)`** (L23)
   - `incident_id: str`
   - `tags: list[str]`
   - `assignee: str | None`
   - `suggested_fix: str`
   - `confidence: float = Field(ge=0, le=1)`
+- **`class IncidentStatus(StrEnum)`** (L31)
+  - `NEW = 'new'`
+  - `TRIAGING = 'triaging'`
+  - `TRIAGED = 'triaged'`
+  - `RESOLVED = 'resolved'`
+- **`class Incident(IncidentIn)`** (L38)
+  - `id: str`
+  - `status: IncidentStatus = IncidentStatus.NEW`
+  - `created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))`
+  - `triage: TriageResult | None = None`
 
 ## `triage.service` — [src/triage/service.py](../src/triage/service.py)
 
@@ -79,13 +89,17 @@
 
 ### Классы
 
-- **`class IncidentStore`** (L8) — In-memory хранилище инцидентов. БД подключим позже по программе курса.
+- **`class InvalidTransitionError(Exception)`** (L8) — Переход запрещён из текущего статуса; инцидент остаётся как был.
+- **`class IncidentStore`** (L12) — In-memory хранилище инцидентов. БД подключим позже по программе курса.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `IncidentStore.__init__` | `__init__(self) -> None` | — | L11 |
-| `IncidentStore.add` | `add(self, data: IncidentIn) -> Incident` | — | L14 |
-| `IncidentStore.list` | `list(self) -> list[Incident]` | — | L19 |
-| `IncidentStore.get` | `get(self, incident_id: str) -> Incident \| None` | — | L22 |
+| `IncidentStore.__init__` | `__init__(self) -> None` | — | L15 |
+| `IncidentStore.add` | `add(self, data: IncidentIn) -> Incident` | — | L18 |
+| `IncidentStore.list` | `list(self) -> list[Incident]` | — | L23 |
+| `IncidentStore.get` | `get(self, incident_id: str) -> Incident \| None` | — | L26 |
+| `IncidentStore.start_triage` | `start_triage(self, incident_id: str) -> Incident` | — | L29 |
+| `IncidentStore.save_triage` | `save_triage(self, result: TriageResult) -> Incident` | — | L32 |
+| `IncidentStore.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L37 |

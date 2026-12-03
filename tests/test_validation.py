@@ -5,6 +5,8 @@ from triage.main import app
 
 client = TestClient(app)
 
+pytestmark = pytest.mark.usefixtures("store")
+
 
 @pytest.mark.parametrize(
     ("title_length", "status_code"),
@@ -28,3 +30,20 @@ def test_requires_non_empty_description(description_length: int, status_code: in
     )
 
     assert response.status_code == status_code
+
+
+@pytest.mark.parametrize("severity", ["low", "medium", "high", "critical"])
+def test_accepts_listed_severity(severity: str) -> None:
+    response = client.post(
+        "/incidents", json={"title": "Login fails", "description": "401", "severity": severity}
+    )
+
+    assert (response.status_code, response.json()["severity"]) == (201, severity)
+
+
+def test_rejects_unknown_severity() -> None:
+    response = client.post(
+        "/incidents", json={"title": "Login fails", "description": "401", "severity": "urgent"}
+    )
+
+    assert response.status_code == 422
