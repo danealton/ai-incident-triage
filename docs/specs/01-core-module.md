@@ -35,7 +35,7 @@
 | Метод | Путь | Ответ | Ошибки |
 | --- | --- | --- | --- |
 | GET | `/health` | `{"status": "ok"}` | — |
-| POST | `/incidents` | `201 Incident` (`status=triaged`, `triage` заполнен) | `413`, `422` |
+| POST | `/incidents` | `201 Incident` (`status=triaged`, `triage` заполнен) | `400` (тело не декодируется), `413`, `422` |
 | GET | `/incidents` | `200 list[Incident]` | — |
 | GET | `/incidents/{id}` | `200 Incident` | `404` |
 | POST | `/incidents/{id}/resolve` | `200 Incident` (`status=resolved`) | `404`, `409` если уже `resolved` |

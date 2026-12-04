@@ -1,29 +1,12 @@
-"""Контракт API: фаззинг всех эндпоинтов по OpenAPI-схеме и описанные коды ответов."""
-
-from typing import Any
+"""Контракт API: коды ответов, описанные в OpenAPI."""
 
 import pytest
-import schemathesis
-from hypothesis import HealthCheck, settings
-from schemathesis.checks import allow_header_conformance
 
 from triage.main import app
 
-schema = schemathesis.openapi.from_asgi("/openapi.json", app)
 
-
-# Сервис общий на все примеры одного эндпоинта: проверки смотрят только ответ.
-# allow_header_conformance выключена: на 405 Starlette перечисляет в Allow методы
-# только первого совпавшего маршрута (docs/backlog.md).
-@pytest.mark.usefixtures("service")
-@schema.parametrize()
-@settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
-def test_api_conforms_to_openapi(case: schemathesis.Case[Any]) -> None:
-    case.call_and_validate(excluded_checks=[allow_header_conformance])
-
-
-# Коды, до которых фаззер без состояния не дотягивается (409 — повторный resolve,
-# 413 — тело больше лимита), всё равно обязаны быть в схеме.
+# Все коды ответов — в схеме, включая те, до которых фаззер без состояния не
+# дотягивается: 409 — повторный resolve, 413 — тело больше лимита.
 @pytest.mark.parametrize(
     ("method", "path", "codes"),
     [

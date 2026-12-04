@@ -72,6 +72,8 @@ skip_covered = true
 source_paths = ["src/triage"]
 do_not_mutate = ["src/triage/__init__.py"]
 pytest_add_cli_args_test_selection = ["tests/"]
+# Фаззер Schemathesis — вне мутаций: медленный и падает под fork mutmut.
+pytest_add_cli_args = ["--ignore=tests/test_api_fuzz.py"]
 
 # Границы слоёв (docs/specs/03-architecture-security.md, раздел 3). Запуск — make boundaries.
 [tool.importlinter]
