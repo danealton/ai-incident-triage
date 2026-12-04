@@ -60,11 +60,13 @@ def is_encodable(text: str) -> bool:
 
 # Любой Unicode; суррогаты, управляющие и форматные символы (Cs, Cc, Cf) — с
 # заметным весом: в общем потоке их доля около 1%. Длинные строки — повтором
-# символа, чтобы не генерировать мегабайт посимвольно.
+# символа, чтобы не генерировать мегабайт посимвольно; длины у лимитов IncidentIn —
+# отдельно: случайная длина до 10^6 в них почти не попадает.
 any_char = st.one_of(st.characters(), st.characters(categories=["Cs", "Cc", "Cf"]))
+any_length = st.one_of(st.integers(0, 10**6), st.sampled_from([0, 1, 199, 200, 201, 202]))
 any_text = st.one_of(
     st.text(any_char, max_size=300),
-    st.builds(lambda char, length: char * length, any_char, st.integers(0, 10**6)),
+    st.builds(lambda char, length: char * length, any_char, any_length),
 )
 
 
