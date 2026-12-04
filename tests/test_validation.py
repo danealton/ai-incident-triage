@@ -47,3 +47,60 @@ def test_rejects_unknown_severity() -> None:
     )
 
     assert response.status_code == 422
+
+
+JSON = {"content-type": "application/json"}
+
+
+UNICODE_ERROR = "Input should be a valid string, unable to parse raw data as a unicode string"
+SEVERITIES = "'low', 'medium', 'high' or 'critical'"
+
+
+@pytest.mark.parametrize(
+    ("body", "detail"),
+    [
+        (
+            b'{"title": "", "description": "\\ud800"}',
+            [
+                {
+                    "type": "string_too_short",
+                    "loc": ["body", "title"],
+                    "msg": "String should have at least 1 character",
+                    "input": "",
+                    "ctx": {"min_length": 1},
+                },
+                {"type": "string_unicode", "loc": ["body", "description"], "msg": UNICODE_ERROR},
+            ],
+        ),
+        (
+            b'{"title": "\\ud800"}',
+            [
+                {"type": "string_unicode", "loc": ["body", "title"], "msg": UNICODE_ERROR},
+                {"type": "missing", "loc": ["body", "description"], "msg": "Field required"},
+            ],
+        ),
+        (
+            b'{"title": "x", "description": "x", "severity": ["\\ud800"]}',
+            [
+                {
+                    "type": "enum",
+                    "loc": ["body", "severity"],
+                    "msg": f"Input should be {SEVERITIES}",
+                    "ctx": {"expected": SEVERITIES},
+                },
+            ],
+        ),
+    ],
+    ids=["pbt-counterexample", "surrogate-in-body-of-missing-field", "surrogate-with-ctx"],
+)
+def test_drops_only_unencodable_input_from_422(body: bytes, detail: list[object]) -> None:
+    response = client.post("/incidents", content=body, headers=JSON)
+
+    assert (response.status_code, response.json()) == (422, {"detail": detail})
+
+
+def test_keeps_input_in_ordinary_validation_error() -> None:
+    response = client.post("/incidents", content=b'{"title": "", "description": "x"}', headers=JSON)
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["input"] == ""

@@ -16,6 +16,8 @@
 - Доменные ошибки (`IncidentNotFoundError`, `InvalidTransitionError`)
   поднимает стор; HTTP-слой переводит их в коды ответа (`404`, `409`).
 - Невалидный вход отдаёт pydantic/FastAPI (`422`), руками не дублируем.
+  Свой обработчик `RequestValidationError` в `main.py` только убирает
+  `input`, который нельзя закодировать в UTF-8.
 
 ## Тесты
 

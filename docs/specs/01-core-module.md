@@ -17,7 +17,9 @@
 
 - **`IncidentIn`** (вход): `title` (1..200 симв.), `description` (>=1),
   `source` (default `"manual"`), `severity` (`low|medium|high|critical`,
-  default `medium`). Нарушение → `422`.
+  default `medium`). Нарушение → `422` с телом `{"detail": [...]}` как у
+  FastAPI; у ошибки, чей `input` не кодируется в UTF-8 (одиночный
+  суррогат), поля `input` нет.
 - **`TriageResult`**: `incident_id`, `tags[]`, `assignee` (str|null),
   `suggested_fix`, `confidence` (0..1).
 - **`IncidentStatus`**: `new → triaging → triaged → resolved`;
@@ -99,3 +101,6 @@
 - 2026-12-03, ревью ДЗ №2: переход по неизвестному `id` бросает
   доменную `IncidentNotFoundError` вместо `KeyError`; `resolve` отдаёт
   `404` одним вызовом стора (без `get` перед переходом).
+- 2026-12-04, ДЗ №3: ответ `422` без поля `input` у ошибки, чей вход не
+  кодируется в UTF-8 — раньше такой запрос давал `500` (найдено
+  property-based тестом).

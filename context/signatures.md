@@ -35,12 +35,13 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `get_store` | `get_store() -> IncidentStore` | — | L16 |
-| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L24 |
-| `create_incident` | `create_incident(payload: IncidentIn, store: InjectedStore) -> Incident` | `@app.post('/incidents', status_code=201)` | L29 |
-| `list_incidents` | `list_incidents(store: InjectedStore) -> list[Incident]` | `@app.get('/incidents')` | L37 |
-| `get_incident` | `get_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.get('/incidents/{incident_id}')` | L42 |
-| `resolve_incident` | `resolve_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.post('/incidents/{incident_id}/resolve')` | L47 |
+| `get_store` | `get_store() -> IncidentStore` | — | L20 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | `@app.exception_handler(RequestValidationError)` | L28 |
+| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L34 |
+| `create_incident` | `create_incident(payload: IncidentIn, store: InjectedStore) -> Incident` | `@app.post('/incidents', status_code=201)` | L39 |
+| `list_incidents` | `list_incidents(store: InjectedStore) -> list[Incident]` | `@app.get('/incidents')` | L47 |
+| `get_incident` | `get_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.get('/incidents/{incident_id}')` | L52 |
+| `resolve_incident` | `resolve_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.post('/incidents/{incident_id}/resolve')` | L57 |
 
 ## `triage.models` — [src/triage/models.py](../src/triage/models.py)
 
