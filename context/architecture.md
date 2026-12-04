@@ -6,53 +6,64 @@
 
 ## Обзор
 
-Монолит на FastAPI из трёх слоёв, всё в одном процессе:
+Монолит на FastAPI, всё в одном процессе. Слои — подпакеты `triage`;
+зависимости идут только вниз, к домену. Решение и отвергнутые
+альтернативы — [спека ДЗ №4](../docs/specs/03-architecture-security.md).
 
 ```mermaid
 graph TD
-    Client["Клиент"] --> HTTP["HTTP: triage.main"]
-    HTTP --> Service["Триаж: triage.service"]
-    HTTP --> Store["Хранилище: triage.store"]
-    Service --> Models["Модели: triage.models"]
-    Store --> Models
+    Client["Клиент"] --> Main["Вход: triage.main"]
+    Main --> Infra["Инфраструктура: triage.infrastructure"]
+    Main --> App["Приложение: triage.application"]
+    Infra --> Domain["Домен: triage.domain"]
+    App --> Domain
 ```
 
-| Слой | Модуль | Ответственность |
+| Слой | Модули | Ответственность |
 | --- | --- | --- |
-| HTTP | `src/triage/main.py` | маршруты, коды ответов (`404`, `409`, `422` от pydantic через свой обработчик), DI стора |
-| Домен | `src/triage/service.py`, `src/triage/models.py` | правила триажа; сущности и DTO с валидацией |
-| Хранение | `src/triage/store.py` | in-memory словарь инцидентов; правила жизненного цикла |
-
-Конфиг — `src/triage/config.py` (`TRIAGE_*` из окружения и `.env`).
+| Вход | `src/triage/main.py` | маршруты, коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); сборка зависимостей (`get_service`) |
+| Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
+| Приложение | `src/triage/application/service.py` | `IncidentService`: сценарии `create`, `get`, `list`, `resolve` |
+| Домен | `src/triage/domain/` | сущности и DTO (`models.py`), правила переходов (`lifecycle.py`), порты (`ports.py`), ошибки (`errors.py`) |
 
 Контракт ядра — [спека](../docs/specs/01-core-module.md).
 
-## Стор и DI
+## Порты и DI
 
-Эндпоинты получают стор через `Depends(get_store)`; `get_store` отдаёт
-единственный стор процесса. Тесты подменяют его через
-`app.dependency_overrides` — у каждого теста свежий `IncidentStore`.
+- `Triager` — AI-порт: `triage(incident) -> TriageResult`. Сейчас адаптер
+  один — эвристики; LLM-адаптер недели 3 встанет рядом.
+- `IncidentRepository` — `get`, `list`, `save` (вставка или замена по
+  `id`), без правил жизненного цикла.
+
+Эндпоинты получают сервис через `Depends(get_service)`; `get_service`
+отдаёт единственный сервис процесса. Тесты подменяют его через
+`app.dependency_overrides` — у каждого теста свежий сервис с пустым
+репозиторием. Тесты сервиса подставляют fake-триажёры из `tests/fakes.py`.
 
 ## Жизненный цикл
 
 `new → triaging → triaged → resolved`; `resolved` — терминальный.
-Переходы — только методами стора (`start_triage`, `save_triage`,
-`resolve`), общего `set_status` нет. Недопустимый переход →
-`InvalidTransitionError`, статус не меняется; эндпоинт `resolve`
-переводит её в `409`. Переход по неизвестному `id` →
-`IncidentNotFoundError`, эндпоинт `resolve` отдаёт `404`. Инцидент в сторе не мутируется — переход
-заменяет его копией.
+Переходы — только функциями `triage.domain.lifecycle` (`start_triage`,
+`complete_triage`, `resolve`), общего `set_status` нет. Недопустимый
+переход → `InvalidTransitionError`, инцидент не меняется; эндпоинт
+`resolve` переводит её в `409`. `IncidentService.resolve` по неизвестному
+`id` → `IncidentNotFoundError`, эндпоинт отдаёт `404`. Переход не мутирует
+инцидент — возвращает копию, сервис сохраняет её в репозиторий.
 
 ## Путь запроса `POST /incidents`
 
 1. FastAPI валидирует тело как `IncidentIn`; ошибка → `422`.
-2. `store.add` присваивает `id`, `created_at` (UTC) и статус `new`.
-3. `store.start_triage` → `triaging`.
-4. `triage(incident)` подбирает теги и ответственного по ключевым словам.
-5. `store.save_triage` → `triaged` и сохраняет `TriageResult` на инциденте.
+2. `IncidentService.create` создаёт `Incident`: `id`, `created_at` (UTC),
+   статус `new`.
+3. `lifecycle.start_triage` → `triaging`; сервис сохраняет инцидент.
+4. `Triager.triage` подбирает теги и ответственного.
+5. `lifecycle.complete_triage` → `triaged` с `TriageResult`; сервис
+   сохраняет инцидент.
 6. Ответ — `201 Incident`.
 
 ## Ограничения текущего состояния
 
-- Стор in-memory: данные живут до рестарта процесса, один процесс uvicorn.
+- Репозиторий in-memory: данные живут до рестарта процесса, один процесс uvicorn.
 - Триаж синхронный внутри запроса, `triaging` снаружи не наблюдаем.
+- Сбой триажёра оставляет инцидент в `triaging` без пути повторить триаж
+  (бэклог; закроет спека недели 3).

@@ -1,6 +1,6 @@
 # Спека: архитектурные границы и контур безопасности
 
-Статус: черновик, на согласовании.
+Статус: согласовано, в работе (`feature/architecture-security`).
 Источники: ДЗ №4 (`homework/week-2/04-assignment.md` в репо курса),
 сценарий созвона 4, `docs/backlog.md`.
 
@@ -26,8 +26,8 @@
 - **Порты** (`domain/ports.py`):
   - `Triager.triage(incident: Incident) -> TriageResult` — AI-порт;
     `HeuristicTriager` — первый адаптер, LLM-адаптер недели 3 — второй.
-  - `IncidentRepository`: `add`, `get`, `list`, `save` — хранение без
-    правил жизненного цикла; `InMemoryIncidentRepository` — первый
+  - `IncidentRepository`: `get`, `list`, `save` (вставка или замена по
+    `id`) — хранение без правил жизненного цикла; `InMemoryIncidentRepository` — первый
     адаптер, БД — позже.
 - **Жизненный цикл** (`domain/lifecycle.py`): чистые функции
   `start_triage(incident)`, `complete_triage(incident, result)` (бывший
@@ -35,8 +35,8 @@
   или бросают `InvalidTransitionError`. Правила переходов и тексты
   ошибок прежние.
 - **Сервис**:
-  - `create` — новый `Incident` (`id`, `created_at`) → `add` →
-    `start_triage` → `triager.triage` → `complete_triage` → `save`;
+  - `create` — новый `Incident` (`id`, `created_at`) → `start_triage`
+    → `save` → `triager.triage` → `complete_triage` → `save`;
   - `get` по неизвестному `id` → `None`, эндпоинт отдаёт `404`, как
     сейчас;
   - `resolve` по неизвестному `id` → `IncidentNotFoundError` (бросает
@@ -193,3 +193,16 @@ Alternatives — (1) плоский пакет с запретами тольк�
   видит — правка генератора входит в шаг 1.
 - Сдача — PR `feature/architecture-security` → `main`; первые коммиты
   ветки — бэклог по ревью PR #5 и статус спеки ДЗ №3.
+
+## Изменения по ходу реализации
+
+- 2026-12-04. `IncidentRepository` без `add`: в `create` за ним сразу шёл
+  `save` того же инцидента, и мутант «`add` ничего не делает» выживал.
+  Остался один `save` — вставка или замена по `id`.
+- 2026-12-04. `create` сохраняет инцидент после каждого перехода, как
+  прежний стор: при сбое триажёра инцидент остаётся в `triaging`. Тест с
+  `FailingTriager` фиксирует это поведение (пробел из бэклога) — без него
+  сохранение `triaging` ничем не проверялось.
+- 2026-12-04. Генератор `context/` не связывал `from пакет import модуль`
+  с подмодулем: у `triage.domain.lifecycle` не было ни потребителей, ни
+  тестов. Исправлено, тест в `scripts/context_gen/test_extract.py`.

@@ -1,7 +1,7 @@
 # Мутанты для мест, которые mutmut не видит: функции с декораторами (эндпоинты)
 # и поля моделей на уровне класса. Запуск — make mutants.
 [cosmic-ray]
-module-path = ["src/triage/main.py", "src/triage/models.py"]
+module-path = ["src/triage/main.py", "src/triage/domain/models.py"]
 timeout = 30.0
 excluded-modules = []
 # Без чтения и записи .pyc: мутант той же длины в ту же секунду иначе

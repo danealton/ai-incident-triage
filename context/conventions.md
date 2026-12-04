@@ -13,8 +13,9 @@
 ## Ошибки
 
 - HTTP-ошибки поднимаются только в `src/triage/main.py` через `HTTPException`.
-- Доменные ошибки (`IncidentNotFoundError`, `InvalidTransitionError`)
-  поднимает стор; HTTP-слой переводит их в коды ответа (`404`, `409`).
+- Доменные ошибки (`IncidentNotFoundError`, `InvalidTransitionError`) —
+  в `triage.domain.errors`; поднимают правила переходов и сервис, HTTP-слой
+  переводит их в коды ответа (`404`, `409`).
 - Невалидный вход отдаёт pydantic/FastAPI (`422`), руками не дублируем.
   Свой обработчик `RequestValidationError` в `main.py` только убирает
   `input`, который нельзя закодировать в UTF-8.
@@ -22,8 +23,10 @@
 ## Тесты
 
 - `tests/`, pytest; HTTP — через `fastapi.testclient.TestClient`.
-- Швы: HTTP (`TestClient`), публичные методы `IncidentStore`, функция
-  `service.triage`; внутренности модулей тесты не трогают.
+- Швы: HTTP (`TestClient`), публичные методы `IncidentService`, функции
+  `triage.domain.lifecycle`, адаптеры портов (`HeuristicTriager`);
+  внутренности модулей тесты не трогают. Вместо моков — fake-реализации
+  портов из `tests/fakes.py`.
 - Запуск: `make test`; перед коммитом — `make check` (без мутаций), перед пушем
   в PR — `make check-full` (с мутациями, его же гоняет CI).
 - Тесты тулинга лежат рядом с его кодом (`scripts/context_gen/`, файлы `test_*.py`);
@@ -36,7 +39,7 @@
   - `mutmut` — тела функций без декораторов: `src/triage`, генератор;
   - `cosmic-ray` — то, чего `mutmut` не видит: эндпоинты (функции с
     декораторами) и поля моделей на уровне класса — `src/triage/main.py`,
-    `src/triage/models.py` (конфиг — `cosmic-ray.toml`). Он пишет мутантов
+    `src/triage/domain/models.py` (конфиг — `cosmic-ray.toml`). Он пишет мутантов
     прямо в `src/` и восстанавливает их; `make mutants` сверяет контрольные суммы.
 - Не мутирует ни один инструмент — защищено только тестами на точные значения:
   строковые литералы в эндпоинтах и полях моделей (пути маршрутов, значения

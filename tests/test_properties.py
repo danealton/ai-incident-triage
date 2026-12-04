@@ -7,16 +7,16 @@ from fastapi.testclient import TestClient
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
+from triage.domain.models import Incident, Severity
 from triage.main import app
-from triage.models import Incident, Severity
 
 client = TestClient(app)
 
-pytestmark = pytest.mark.usefixtures("store")
+pytestmark = pytest.mark.usefixtures("service")
 
-# Стор общий на все примеры одного теста: инциденты копятся, но каждый пример
+# Сервис общий на все примеры одного теста: инциденты копятся, но каждый пример
 # читает только свой id, поэтому изоляция между примерами не нужна.
-shared_store = settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
+shared_service = settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
 
 # Любой Unicode, кроме суррогатов: их нельзя закодировать в UTF-8.
 encodable_text = st.characters(exclude_categories=["Cs"])
@@ -31,7 +31,7 @@ valid_incident = st.fixed_dictionaries(
 )
 
 
-@shared_store
+@shared_service
 @given(sent=valid_incident)
 def test_returns_accepted_incident_unchanged(sent: dict[str, str]) -> None:
     created = client.post("/incidents", json=sent)
@@ -42,7 +42,7 @@ def test_returns_accepted_incident_unchanged(sent: dict[str, str]) -> None:
     assert client.get(f"/incidents/{body['id']}").json() == body
 
 
-@shared_store
+@shared_service
 @given(sent=valid_incident)
 def test_incident_survives_json_roundtrip(sent: dict[str, str]) -> None:
     incident = Incident.model_validate(client.post("/incidents", json=sent).json())
@@ -70,7 +70,7 @@ any_text = st.one_of(
 )
 
 
-@shared_store
+@shared_service
 @given(title=any_text, description=any_text)
 def test_answers_201_or_422_never_5xx(title: str, description: str) -> None:
     valid = (

@@ -5,7 +5,7 @@ from triage.main import app
 
 client = TestClient(app)
 
-pytestmark = pytest.mark.usefixtures("store")
+pytestmark = pytest.mark.usefixtures("service")
 
 
 @pytest.mark.parametrize(

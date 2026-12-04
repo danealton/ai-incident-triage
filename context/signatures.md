@@ -10,40 +10,44 @@
 | :--- | :--- | :--- | :--- |
 | `main` | `main() -> None` | — | L4 |
 
-## `triage.config` — [src/triage/config.py](../src/triage/config.py)
+## `triage.application` — [src/triage/application/__init__.py](../src/triage/application/__init__.py)
 
-### Объекты модуля
-
-- `settings = Settings()`
+## `triage.application.service` — [src/triage/application/service.py](../src/triage/application/service.py)
 
 ### Классы
 
-- **`class Settings(BaseSettings)`** (L6)
-  - `model_config = SettingsConfigDict(env_prefix='TRIAGE_', env_file='.env')`
-  - `app_name: str = 'ai-incident-triage'`
-  - `env: str = 'dev'`
-  - `log_level: str = 'info'`
-
-## `triage.main` — [src/triage/main.py](../src/triage/main.py)
-
-### Объекты модуля
-
-- `app = FastAPI(title=settings.app_name, version='0.1.0')`
-- `InjectedStore = Annotated[IncidentStore, Depends(get_store)]`
+- **`class IncidentService`** (L11) — Оркестрирует репозиторий, триажёр и правила жизненного цикла.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `get_store` | `get_store() -> IncidentStore` | — | L20 |
-| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | `@app.exception_handler(RequestValidationError)` | L28 |
-| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L34 |
-| `create_incident` | `create_incident(payload: IncidentIn, store: InjectedStore) -> Incident` | `@app.post('/incidents', status_code=201)` | L39 |
-| `list_incidents` | `list_incidents(store: InjectedStore) -> list[Incident]` | `@app.get('/incidents')` | L47 |
-| `get_incident` | `get_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.get('/incidents/{incident_id}')` | L52 |
-| `resolve_incident` | `resolve_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.post('/incidents/{incident_id}/resolve')` | L57 |
+| `IncidentService.__init__` | `__init__(self, repository: IncidentRepository, triager: Triager) -> None` | — | L14 |
+| `IncidentService.create` | `create(self, data: IncidentIn) -> Incident` | — | L18 |
+| `IncidentService.get` | `get(self, incident_id: str) -> Incident \| None` | — | L26 |
+| `IncidentService.list` | `list(self) -> list[Incident]` | — | L29 |
+| `IncidentService.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L32 |
 
-## `triage.models` — [src/triage/models.py](../src/triage/models.py)
+## `triage.domain` — [src/triage/domain/__init__.py](../src/triage/domain/__init__.py)
+
+## `triage.domain.errors` — [src/triage/domain/errors.py](../src/triage/domain/errors.py)
+
+### Классы
+
+- **`class InvalidTransitionError(Exception)`** (L4) — Переход запрещён из текущего статуса; инцидент остаётся как был.
+- **`class IncidentNotFoundError(Exception)`** (L8) — Инцидента с таким id нет.
+
+## `triage.domain.lifecycle` — [src/triage/domain/lifecycle.py](../src/triage/domain/lifecycle.py)
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `start_triage` | `start_triage(incident: Incident) -> Incident` | — | L7 |
+| `complete_triage` | `complete_triage(incident: Incident, result: TriageResult) -> Incident` | — | L11 |
+| `resolve` | `resolve(incident: Incident) -> Incident` | — | L15 |
+
+## `triage.domain.models` — [src/triage/domain/models.py](../src/triage/domain/models.py)
 
 ### Классы
 
@@ -74,34 +78,84 @@
   - `created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))`
   - `triage: TriageResult | None = None`
 
-## `triage.service` — [src/triage/service.py](../src/triage/service.py)
+## `triage.domain.ports` — [src/triage/domain/ports.py](../src/triage/domain/ports.py)
+
+### Классы
+
+- **`class Triager(Protocol)`** (L8) — Подбирает теги, ответственного и исправление; адаптеры — эвристики, позже LLM.
+- **`class IncidentRepository(Protocol)`** (L15) — Хранение инцидентов без правил жизненного цикла.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `Triager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L11 |
+| `IncidentRepository.get` | `get(self, incident_id: str) -> Incident \| None` | — | L18 |
+| `IncidentRepository.list` | `list(self) -> list[Incident]` | — | L21 |
+| `IncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L24 |
+
+## `triage.infrastructure` — [src/triage/infrastructure/__init__.py](../src/triage/infrastructure/__init__.py)
+
+## `triage.infrastructure.config` — [src/triage/infrastructure/config.py](../src/triage/infrastructure/config.py)
+
+### Объекты модуля
+
+- `settings = Settings()`
+
+### Классы
+
+- **`class Settings(BaseSettings)`** (L6)
+  - `model_config = SettingsConfigDict(env_prefix='TRIAGE_', env_file='.env')`
+  - `app_name: str = 'ai-incident-triage'`
+  - `env: str = 'dev'`
+  - `log_level: str = 'info'`
+
+## `triage.infrastructure.heuristic` — [src/triage/infrastructure/heuristic.py](../src/triage/infrastructure/heuristic.py)
 
 ### Объекты модуля
 
 - `RULES: dict[str, tuple[list[str], str]] = …`
 
+### Классы
+
+- **`class HeuristicTriager`** (L13) — Первый адаптер порта `Triager`: правила по ключевым словам, без сети.
+
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `triage` | `triage(incident: Incident) -> TriageResult` | — | L13 |
+| `HeuristicTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L16 |
 
-## `triage.store` — [src/triage/store.py](../src/triage/store.py)
+## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 
 ### Классы
 
-- **`class InvalidTransitionError(Exception)`** (L8) — Переход запрещён из текущего статуса; инцидент остаётся как был.
-- **`class IncidentNotFoundError(Exception)`** (L12) — Инцидента с таким id в сторе нет.
-- **`class IncidentStore`** (L16) — In-memory хранилище инцидентов. БД подключим позже по программе курса.
+- **`class InMemoryIncidentRepository`** (L6) — Словарь инцидентов по id; БД подключим позже по программе курса.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `IncidentStore.__init__` | `__init__(self) -> None` | — | L19 |
-| `IncidentStore.add` | `add(self, data: IncidentIn) -> Incident` | — | L22 |
-| `IncidentStore.list` | `list(self) -> list[Incident]` | — | L27 |
-| `IncidentStore.get` | `get(self, incident_id: str) -> Incident \| None` | — | L30 |
-| `IncidentStore.start_triage` | `start_triage(self, incident_id: str) -> Incident` | — | L33 |
-| `IncidentStore.save_triage` | `save_triage(self, result: TriageResult) -> Incident` | — | L36 |
-| `IncidentStore.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L41 |
+| `InMemoryIncidentRepository.__init__` | `__init__(self) -> None` | — | L9 |
+| `InMemoryIncidentRepository.get` | `get(self, incident_id: str) -> Incident \| None` | — | L12 |
+| `InMemoryIncidentRepository.list` | `list(self) -> list[Incident]` | — | L15 |
+| `InMemoryIncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L18 |
+
+## `triage.main` — [src/triage/main.py](../src/triage/main.py)
+
+### Объекты модуля
+
+- `app = FastAPI(title=settings.app_name, version='0.1.0')`
+- `InjectedService = Annotated[IncidentService, Depends(get_service)]`
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `get_service` | `get_service() -> IncidentService` | — | L22 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | `@app.exception_handler(RequestValidationError)` | L30 |
+| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L36 |
+| `create_incident` | `create_incident(payload: IncidentIn, service: InjectedService) -> Incident` | `@app.post('/incidents', status_code=201)` | L41 |
+| `list_incidents` | `list_incidents(service: InjectedService) -> list[Incident]` | `@app.get('/incidents')` | L46 |
+| `get_incident` | `get_incident(incident_id: str, service: InjectedService) -> Incident` | `@app.get('/incidents/{incident_id}')` | L51 |
+| `resolve_incident` | `resolve_incident(incident_id: str, service: InjectedService) -> Incident` | `@app.post('/incidents/{incident_id}/resolve')` | L59 |

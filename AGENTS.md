@@ -7,6 +7,8 @@ Instructions for AI coding agents working in this repository.
 **AI Incident & Bug Triage** — FastAPI backend. Capstone project for the
 Edge of Tomorrow course (5 weeks). Week 1 scope: HTTP API skeleton,
 pydantic models, in-memory store, rule-based triage stub.
+Week 2: layers (domain / application / infrastructure) with ports for the AI triager
+and the incident repository.
 
 ## Codebase context
 
@@ -30,9 +32,12 @@ Module roles come from module docstrings.
 | File | Role | Type |
 | --- | --- | --- |
 | `src/triage/main.py` | HTTP layer: FastAPI app and routes | Entrypoint |
-| `src/triage/models.py` | Domain entities and DTOs (pydantic) | Core hub |
-| `src/triage/store.py` | In-memory incident store and lifecycle transitions | Persistence |
-| `src/triage/service.py` | Rule-based triage | Domain logic |
+| `src/triage/application/service.py` | `IncidentService`: create with triage, get, list, resolve | Use cases |
+| `src/triage/domain/models.py` | Domain entities and DTOs (pydantic) | Core hub |
+| `src/triage/domain/lifecycle.py` | Lifecycle transitions `new → triaging → triaged → resolved` | Domain logic |
+| `src/triage/domain/ports.py` | Ports: `Triager` (AI), `IncidentRepository` | Domain contracts |
+| `src/triage/infrastructure/memory.py` | In-memory `IncidentRepository` adapter | Persistence |
+| `src/triage/infrastructure/heuristic.py` | Rule-based `Triager` adapter | Adapter |
 
 ### Deferred review items
 
@@ -42,7 +47,7 @@ Read it before writing the spec for a new week; remove an item in the PR that do
 ## Environment
 
 - Python managed by `uv` (`uv sync`, `uv run <cmd>`). Do not use pip directly.
-- Config: `.env` (copied from `.env.example`), `TRIAGE_`-prefixed vars in `src/triage/config.py`.
+- Config: `.env` (copied from `.env.example`), `TRIAGE_`-prefixed vars in `src/triage/infrastructure/config.py`.
 
 ## Commands
 
