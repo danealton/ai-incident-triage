@@ -104,11 +104,12 @@
 
 ### Классы
 
-- **`class Settings(BaseSettings)`** (L6)
+- **`class Settings(BaseSettings)`** (L7)
   - `model_config = SettingsConfigDict(env_prefix='TRIAGE_', env_file='.env')`
   - `app_name: str = 'ai-incident-triage'`
   - `env: str = 'dev'`
   - `log_level: str = 'info'`
+  - `llm_api_key: SecretStr | None = Field(default=None, min_length=20)`
 
 ## `triage.infrastructure.heuristic` — [src/triage/infrastructure/heuristic.py](../src/triage/infrastructure/heuristic.py)
 

@@ -47,7 +47,7 @@ graph LR
 | Пакет | Группа | Ограничение | Версия | Где используется |
 | :--- | :--- | :--- | :--- | :--- |
 | `fastapi` | runtime | `>=0.165.0` | 0.165.0 | `src/triage/main.py`, `tests/test_api.py`, `tests/test_body_limit.py`, `tests/test_properties.py`, `tests/test_validation.py` |
-| `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/domain/models.py`, `src/triage/main.py` |
+| `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/domain/models.py`, `src/triage/infrastructure/config.py`, `src/triage/main.py`, `tests/test_config.py` |
 | `pydantic-settings` | runtime | `>=2.16.3` | 2.16.3 | `src/triage/infrastructure/config.py` |
 | `uvicorn` | runtime | `>=0.54.0` | 0.54.0 | `src/triage/__init__.py` |
 | `cosmic-ray` | dev | `>=8.9.0` | 8.9.0 | CLI в `Makefile` |
@@ -57,7 +57,7 @@ graph LR
 | `import-linter` | dev | `>=2.17` | 2.17 | напрямую не импортируется |
 | `mutmut` | dev | `>=3.9.0` | 3.9.0 | CLI в `Makefile` |
 | `mypy` | dev | `>=2.4.1` | 2.4.1 | CLI в `Makefile` |
-| `pytest` | dev | `>=9.2.0` | 9.2.0 | `tests/conftest.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_body_limit.py`, `tests/test_lifecycle.py`, `tests/test_properties.py`, `tests/test_service.py`, `tests/test_validation.py` |
+| `pytest` | dev | `>=9.2.0` | 9.2.0 | `tests/conftest.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_body_limit.py`, `tests/test_config.py`, `tests/test_lifecycle.py`, `tests/test_properties.py`, `tests/test_service.py`, `tests/test_validation.py` |
 | `ruff` | dev | `>=0.17.6` | 0.17.6 | CLI в `Makefile` |
 | `schemathesis` | dev | `==4.34.4` | 4.34.4 | `tests/test_api_fuzz.py` |
 
