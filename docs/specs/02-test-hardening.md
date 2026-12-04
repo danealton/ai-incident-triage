@@ -1,6 +1,6 @@
 # Спека: укрепление тестов (test hardening)
 
-Статус: реализовано в `feature/test-hardening`.
+Статус: реализовано, в `main`.
 Источники: ДЗ №3 (`homework/week-2/03-assignment.md` в репо курса),
 сценарий созвона 3, `docs/backlog.md`.
 
