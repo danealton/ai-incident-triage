@@ -84,6 +84,9 @@ Practices:
 - **Work via Pull Requests only.** Never push to `main` directly:
   `git checkout -b <branch>` → commit → `gh pr create`.
 - One meaningful commit per work block; commit messages in Russian.
+- Git hooks (`make install` sets `core.hooksPath=.githooks`) enforce the gates: `commit-msg` runs
+  `make check` (only lint + typecheck for a commit marked «(красный)»), `pre-push` runs
+  `make check-full`. Never bypass them with `--no-verify`.
 - TDD red → green: a red commit may contain only new failing tests plus the
   signature stubs they import (lint and typecheck stay green); the next commit
   must make them pass. PRs are squash-merged, so `main` never sees a red commit.

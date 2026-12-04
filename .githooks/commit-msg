@@ -1,0 +1,8 @@
+#!/bin/sh
+# Гейт коммита из AGENTS.md. commit-msg, а не pre-commit: только он видит
+# сообщение, а красный TDD-коммит («(красный)» в сообщении) законно падает
+# на тестах — для него только lint и typecheck. Проверяется рабочее дерево.
+if grep -q '(красный)' "$1"; then
+    exec make lint typecheck
+fi
+exec make check

@@ -2,6 +2,7 @@
 
 install:
 	uv sync
+	git config core.hooksPath .githooks
 
 lint:
 	uv run ruff check src tests scripts

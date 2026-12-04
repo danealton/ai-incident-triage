@@ -24,7 +24,7 @@
 ## Быстрый старт
 
 ```bash
-uv sync                 # зависимости + .venv
+make install            # зависимости + .venv, git-хуки из .githooks/
 cp .env.example .env    # конфиг
 make check              # быстрый гейт перед коммитом: ruff, mypy, pytest с покрытием, context/
 make check-full         # + мутации (mutmut, cosmic-ray) — перед пушем в PR, его же гоняет CI
