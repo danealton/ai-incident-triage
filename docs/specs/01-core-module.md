@@ -19,8 +19,8 @@
   (1..10 000 симв.), `source` (до 100 симв., default `"manual"`), `severity` (`low|medium|high|critical`,
   default `medium`). Нарушение → `422` с телом `{"detail": [...]}` как у
   FastAPI; у ошибки, чей `input` не кодируется в UTF-8 (одиночный
-  суррогат), поля `input` нет. Тело запроса больше 128 KiB → `413`
-  `{"detail": "request body too large"}` до разбора JSON.
+  суррогат), поля `input` нет. Тело запроса больше 128 KiB → `413` до
+  разбора JSON (формат тела ответа — за фреймворком).
 - **`TriageResult`**: `incident_id`, `tags[]`, `assignee` (str|null),
   `suggested_fix`, `confidence` (0..1).
 - **`IncidentStatus`**: `new → triaging → triaged → resolved`;

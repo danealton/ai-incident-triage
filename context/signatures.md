@@ -146,25 +146,23 @@
 ### Объекты модуля
 
 - `MAX_BODY_BYTES = 128 * 1024`
-- `app = FastAPI(title=settings.app_name, version='0.1.0')`
+- `app = FastAPI(title=settings.app_name, version='0.1.0', max_body_size=MAX_BODY_BYTES)`
 - `InjectedService = Annotated[IncidentService, Depends(get_service)]`
 - `NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {'model': ErrorMessage, 'description': 'Incident not found'}}`
 
 ### Классы
 
-- **`class BodySizeLimit`** (L24) — Тело больше лимита — 413 до разбора JSON; читается не дальше лимита + 1 байт.
-- **`class ErrorMessage(BaseModel)`** (L75) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
+- **`class ErrorMessage(BaseModel)`** (L35) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
   - `detail: str`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `get_service` | `get_service() -> IncidentService` | — | L68 |
-| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | `@app.exception_handler(RequestValidationError)` | L88 |
-| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L94 |
-| `create_incident` | `create_incident(payload: IncidentIn, service: InjectedService) -> Incident` | `@app.post('/incidents', status_code=201, responses={400: {'model': ErrorMessage, 'description': 'Body cannot be decoded'}, 413: {'description': 'Request body larger than 128 KiB'}})` | L106 |
-| `list_incidents` | `list_incidents(service: InjectedService) -> list[Incident]` | `@app.get('/incidents')` | L111 |
-| `get_incident` | `get_incident(incident_id: str, service: InjectedService) -> Incident` | `@app.get('/incidents/{incident_id}', responses=NOT_FOUND)` | L116 |
-| `resolve_incident` | `resolve_incident(incident_id: str, service: InjectedService) -> Incident` | `@app.post('/incidents/{incident_id}/resolve', responses={**NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L130 |
-| `BodySizeLimit.__init__` | `__init__(self, app: ASGIApp, max_bytes: int) -> None` | — | L30 |
+| `get_service` | `get_service() -> IncidentService` | — | L28 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | `@app.exception_handler(RequestValidationError)` | L48 |
+| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L54 |
+| `create_incident` | `create_incident(payload: IncidentIn, service: InjectedService) -> Incident` | `@app.post('/incidents', status_code=201, responses={400: {'model': ErrorMessage, 'description': 'Body cannot be decoded'}, 413: {'description': 'Request body larger than 128 KiB'}})` | L66 |
+| `list_incidents` | `list_incidents(service: InjectedService) -> list[Incident]` | `@app.get('/incidents')` | L71 |
+| `get_incident` | `get_incident(incident_id: str, service: InjectedService) -> Incident` | `@app.get('/incidents/{incident_id}', responses=NOT_FOUND)` | L76 |
+| `resolve_incident` | `resolve_incident(incident_id: str, service: InjectedService) -> Incident` | `@app.post('/incidents/{incident_id}/resolve', responses={**NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L90 |

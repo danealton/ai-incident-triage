@@ -90,10 +90,10 @@ def test_answers_201_413_or_422_never_5xx(title: str, description: str) -> None:
     )
 
     assert response.status_code == expected
+    if expected == 413:  # формат тела 413 — за фреймворком
+        return
     body = response.json()
     if expected == 201:
         assert (body["title"], body["description"]) == (title, description)
     elif expected == 422:
         assert isinstance(body["detail"], list)
-    else:
-        assert body == {"detail": "request body too large"}

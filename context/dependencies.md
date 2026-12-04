@@ -49,7 +49,6 @@ graph LR
 | `fastapi` | runtime | `>=0.165.0` | 0.165.0 | `src/triage/main.py`, `tests/test_api.py`, `tests/test_body_limit.py`, `tests/test_properties.py`, `tests/test_validation.py` |
 | `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/domain/models.py`, `src/triage/main.py` |
 | `pydantic-settings` | runtime | `>=2.16.3` | 2.16.3 | `src/triage/infrastructure/config.py` |
-| `starlette` | runtime | `>=1.10.0` | 1.10.0 | `src/triage/main.py`, `tests/test_body_limit.py` |
 | `uvicorn` | runtime | `>=0.54.0` | 0.54.0 | `src/triage/__init__.py` |
 | `cosmic-ray` | dev | `>=8.9.0` | 8.9.0 | CLI в `Makefile` |
 | `coverage` | dev | `>=7.18.0` | 7.18.0 | CLI в `Makefile` |

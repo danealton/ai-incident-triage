@@ -8,7 +8,6 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
-from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from triage.application.service import IncidentService
 from triage.domain.errors import IncidentNotFoundError, InvalidTransitionError
@@ -20,48 +19,9 @@ from triage.infrastructure.memory import InMemoryIncidentRepository
 # Самый тяжёлый валидный инцидент в JSON — около 121 KiB (спека ДЗ №4, раздел 4.1).
 MAX_BODY_BYTES = 128 * 1024
 
-
-class BodySizeLimit:
-    """Тело больше лимита — 413 до разбора JSON; читается не дальше лимита + 1 байт.
-
-    Обрыв соединения посреди тела — приложение не вызывается: отвечать некому.
-    """
-
-    def __init__(self, app: ASGIApp, max_bytes: int) -> None:
-        self.app = app
-        self.max_bytes = max_bytes
-
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":  # pragma: no mutate — <, >, is на типах ASGI; пропуск lifespan — тест
-            await self.app(scope, receive, send)
-            return
-        body = b""
-        more_body = True
-        while more_body:
-            message = await receive()
-            if message["type"] == "http.disconnect":  # pragma: no mutate — <=, is на типах ASGI
-                return
-            body += message.get("body", b"")
-            more_body = bool(message.get("more_body"))
-            if len(body) > self.max_bytes:
-                response = JSONResponse({"detail": "request body too large"}, status_code=413)
-                await response(scope, receive, send)  # pragma: no mutate — Response не читает receive
-                return
-        await self.app(scope, _replay(body, receive), send)
-
-
-def _replay(body: bytes, receive: Receive) -> Receive:
-    """Отдаёт приложению уже прочитанное тело, дальше — исходный канал (disconnect)."""
-    pending: list[Message] = [{"type": "http.request", "body": body, "more_body": False}]
-
-    async def replayed() -> Message:
-        return pending.pop() if pending else await receive()
-
-    return replayed
-
-
-app = FastAPI(title=settings.app_name, version="0.1.0")
-app.add_middleware(BodySizeLimit, max_bytes=MAX_BODY_BYTES)
+# Тело больше лимита — 413 до разбора JSON, обработчик не вызывается (Starlette
+# RequestBodyLimitMiddleware): по Content-Length и по подсчёту байт chunked-тела.
+app = FastAPI(title=settings.app_name, version="0.1.0", max_body_size=MAX_BODY_BYTES)
 _service = IncidentService(InMemoryIncidentRepository(), HeuristicTriager())
 
 
