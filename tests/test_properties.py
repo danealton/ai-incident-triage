@@ -24,8 +24,8 @@ encodable_text = st.characters(exclude_categories=["Cs"])
 valid_incident = st.fixed_dictionaries(
     {
         "title": st.text(encodable_text, min_size=1, max_size=200),
-        "description": st.text(encodable_text, min_size=1),
-        "source": st.text(encodable_text),
+        "description": st.text(encodable_text, min_size=1, max_size=10_000),
+        "source": st.text(encodable_text, max_size=100),
         "severity": st.sampled_from(Severity),
     }
 )
@@ -63,7 +63,10 @@ def is_encodable(text: str) -> bool:
 # символа, чтобы не генерировать мегабайт посимвольно; длины у лимитов IncidentIn —
 # отдельно: случайная длина до 10^6 в них почти не попадает.
 any_char = st.one_of(st.characters(), st.characters(categories=["Cs", "Cc", "Cf"]))
-any_length = st.one_of(st.integers(0, 10**6), st.sampled_from([0, 1, 199, 200, 201, 202]))
+any_length = st.one_of(
+    st.integers(0, 10**6),
+    st.sampled_from([0, 1, 199, 200, 201, 202, 9_999, 10_000, 10_001]),
+)
 any_text = st.one_of(
     st.text(any_char, max_size=300),
     st.builds(lambda char, length: char * length, any_char, any_length),
@@ -72,23 +75,25 @@ any_text = st.one_of(
 
 @shared_service
 @given(title=any_text, description=any_text)
-def test_answers_201_or_422_never_5xx(title: str, description: str) -> None:
+def test_answers_201_413_or_422_never_5xx(title: str, description: str) -> None:
+    content = json.dumps({"title": title, "description": description}).encode()
     valid = (
         1 <= len(title) <= 200
-        and len(description) >= 1
+        and 1 <= len(description) <= 10_000
         and is_encodable(title)
         and is_encodable(description)
     )
+    expected = 413 if len(content) > 128 * 1024 else 201 if valid else 422
 
     response = client.post(
-        "/incidents",
-        content=json.dumps({"title": title, "description": description}),
-        headers={"content-type": "application/json"},
+        "/incidents", content=content, headers={"content-type": "application/json"}
     )
 
-    assert response.status_code == (201 if valid else 422)
+    assert response.status_code == expected
     body = response.json()
-    if valid:
+    if expected == 201:
         assert (body["title"], body["description"]) == (title, description)
-    else:
+    elif expected == 422:
         assert isinstance(body["detail"], list)
+    else:
+        assert body == {"detail": "request body too large"}
