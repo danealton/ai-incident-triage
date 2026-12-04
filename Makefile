@@ -1,4 +1,4 @@
-.PHONY: install check lint typecheck test cov mutants docs docs-check dev
+.PHONY: install check check-full lint typecheck test cov mutants docs docs-check dev
 
 install:
 	uv sync
@@ -42,7 +42,10 @@ docs:
 docs-check:
 	PYTHONPATH=scripts uv run python -m context_gen --check
 
-check: lint typecheck cov docs-check mutants
+# Быстрый гейт — перед каждым коммитом; мутации (~1,5 мин) — в check-full перед PR и в CI.
+check: lint typecheck cov docs-check
+
+check-full: check mutants
 
 dev:
 	uv run uvicorn triage.main:app --reload

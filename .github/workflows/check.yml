@@ -1,4 +1,4 @@
-# make check на каждый PR и пуш в main: lint, typecheck, тесты с покрытием,
+# make check-full на каждый PR и пуш в main: lint, typecheck, тесты с покрытием,
 # context/, мутации. Python — из .python-version, его ставит uv.
 name: check
 
@@ -16,4 +16,4 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
-      - run: make check
+      - run: make check-full

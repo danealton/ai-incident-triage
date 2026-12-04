@@ -98,7 +98,7 @@
 ## 5. CI
 
 `.github/workflows/check.yml`: на `pull_request` и `push` в `main` —
-`astral-sh/setup-uv`, `uv sync`, `make check`. Python 3.15 — из
+`astral-sh/setup-uv`, `uv sync`, `make check-full`. Python 3.15 — из
 `.python-version`. Статус проверки виден в PR.
 
 ## 6. Правила для агента
@@ -148,5 +148,7 @@
   только примерным тестом; в генератор добавлены длины у лимитов
   (0, 1, 199, 200, 201, 202) — свойство убивает её само.
 - 2026-12-04. Время `make check`: 37 с до Hypothesis → 114 с (cosmic-ray
-  прогоняет property-тесты на каждого мутанта). Решение — по пункту
-  `docs/backlog.md` о разделении гейта.
+  прогоняет property-тесты на каждого мутанта). Решено разделить гейт
+  в этом же PR: `make check` — без мутаций, перед каждым коммитом;
+  `make check-full` — с мутациями, перед пушем в PR и в CI. Пункт
+  бэклога закрыт.

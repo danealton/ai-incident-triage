@@ -46,8 +46,10 @@ Read it before writing the spec for a new week; remove an item in the PR that do
 
 ## Commands
 
-- `make check` — lint + typecheck + tests under coverage (incl. Hypothesis properties) + docs-check + mutation testing; CI runs it on every PR (`.github/workflows/check.yml`). **Must pass before every commit**
+- `make check` — fast gate: lint + typecheck + tests under coverage (incl. Hypothesis properties) + docs-check. **Must pass before every commit**
   (the only exception is a TDD red commit, see Git workflow).
+- `make check-full` — `make check` + mutation testing (~1.5 min). **Must pass before every push to a PR**;
+  CI runs it on every PR and push to `main` (`.github/workflows/check.yml`).
 - `make lint` / `make typecheck` / `make test` / `make docs-check` / `make dev` — individual steps.
 - `make cov` — tests under coverage (branches); fails below 100% for `src/triage` and `scripts/context_gen`.
 - `make mutants` — mutation testing (`mutmut`, plus `cosmic-ray` for endpoints and model fields); fails on any surviving mutant.

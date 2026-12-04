@@ -26,7 +26,8 @@
 ```bash
 uv sync                 # зависимости + .venv
 cp .env.example .env    # конфиг
-make check              # ruff, mypy, pytest с покрытием, context/, мутации — должно быть зелёным
+make check              # быстрый гейт перед коммитом: ruff, mypy, pytest с покрытием, context/
+make check-full         # + мутации (mutmut, cosmic-ray) — перед пушем в PR, его же гоняет CI
 make dev                # uvicorn --reload на :8000
 ```
 
@@ -46,4 +47,4 @@ curl -X POST localhost:8000/incidents \
 
 - Coding-агент: **Claude Code** + `rtk` (см. `AGENTS.md`)
 - Работа — **только через Pull Request**, прямых пушей в `main` нет
-- Проверочная команда: `make check`; в CI (GitHub Actions) — на каждый PR и пуш в `main`
+- Проверочные команды: `make check` перед коммитом, `make check-full` перед PR; CI (GitHub Actions) гоняет `make check-full` на каждый PR и пуш в `main`

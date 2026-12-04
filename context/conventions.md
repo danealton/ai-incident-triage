@@ -24,7 +24,8 @@
 - `tests/`, pytest; HTTP — через `fastapi.testclient.TestClient`.
 - Швы: HTTP (`TestClient`), публичные методы `IncidentStore`, функция
   `service.triage`; внутренности модулей тесты не трогают.
-- Запуск: `make test`; полная проверка перед коммитом — `make check`.
+- Запуск: `make test`; перед коммитом — `make check` (без мутаций), перед пушем
+  в PR — `make check-full` (с мутациями, его же гоняет CI).
 - Тесты тулинга лежат рядом с его кодом (`scripts/context_gen/`, файлы `test_*.py`);
   `scripts/` в `pythonpath`, `testpaths` и путях ruff/mypy.
 - Гейты качества (скилл `refactoring`): цикломатическая сложность функции < 10
