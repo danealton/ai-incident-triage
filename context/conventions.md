@@ -5,6 +5,10 @@
 ## Код
 
 - Python 3.15, `mypy --strict`, `ruff`; новых зависимостей без обсуждения не добавлять.
+- Слои и направление импортов — в [architecture.md](architecture.md); их
+  проверяет `make boundaries` (`import-linter`, контракты в `pyproject.toml`),
+  часть `make check`. Нарушение границы не обходится `ignore_imports` без
+  решения в ADR.
 - Модели — pydantic v2; ограничения входа — через `Field(...)`, а не ручные проверки.
 - У каждого модуля `src/triage` — docstring в одну строку о его назначении:
   из неё генерируется [modules.md](modules.md).

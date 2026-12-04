@@ -1,4 +1,4 @@
-.PHONY: install check check-full lint typecheck test cov mutants docs docs-check dev
+.PHONY: install check check-full lint typecheck boundaries test cov mutants docs docs-check dev
 
 install:
 	uv sync
@@ -7,8 +7,13 @@ install:
 lint:
 	uv run ruff check src tests scripts
 
+# tests — чтобы fake-адаптеры сверялись с портами домена.
 typecheck:
-	uv run mypy src scripts
+	uv run mypy src scripts tests
+
+# Границы слоёв: контракты import-linter в pyproject.toml.
+boundaries:
+	uv run lint-imports
 
 test:
 	uv run pytest
@@ -44,7 +49,7 @@ docs-check:
 	PYTHONPATH=scripts uv run python -m context_gen --check
 
 # Быстрый гейт — перед каждым коммитом; мутации (~1,5 мин) — в check-full перед PR и в CI.
-check: lint typecheck cov docs-check
+check: lint typecheck boundaries cov docs-check
 
 check-full: check mutants
 

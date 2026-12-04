@@ -69,13 +69,22 @@ Alternatives — (1) плоский пакет с запретами тольк�
 (`include_external_packages = true`), команда `make boundaries`
 (`lint-imports`) — в `make check`. Контракты:
 
-1. `layers`: `triage.main` → `triage.infrastructure` →
-   `triage.application` → `triage.domain`.
+1. `layers` с контейнером `triage`: `main` → `infrastructure` →
+   `application` → `domain`; `exhaustive` — новый модуль в `triage`
+   обязан попасть в слой.
 2. `forbidden`: `triage.domain` и `triage.application` не импортируют
-   `fastapi`, `starlette`, `pydantic_settings`, `uvicorn`.
+   веб-фреймворк и настройки (`fastapi`, `starlette`,
+   `pydantic_settings`, `uvicorn`), LLM SDK (`openai`, `anthropic`,
+   `ollama`), HTTP-клиенты (`httpx`, `requests`) и БД (`sqlite3`,
+   `sqlalchemy`).
 
-Самопроверка для PR: временный `import fastapi` в `domain/models.py` →
-`make check` падает с понятным сообщением; вывод — в описание PR.
+`make typecheck` проверяет и `tests/`: fake-адаптеры сверяются с
+портами домена.
+
+Самопроверка для PR — временные нарушения, каждое валит `make check` с
+понятным сообщением; вывод — в описание PR: `import fastapi` в домене,
+импорт инфраструктуры и `httpx` в приложении, модуль `triage/llm.py` вне
+слоёв, `FakeTriager` с сигнатурой не по порту.
 
 ## 4. Guardrails
 
@@ -212,3 +221,7 @@ Alternatives — (1) плоский пакет с запретами тольк�
 - 2026-12-04. Генератор `context/` не связывал `from пакет import модуль`
   с подмодулем: у `triage.domain.lifecycle` не было ни потребителей, ни
   тестов. Исправлено, тест в `scripts/context_gen/test_extract.py`.
+- 2026-12-04. Контроль границ усилен после ревью подключения: контракт
+  слоёв — `exhaustive` (модуль вне слоёв обходил контракт), в запрете —
+  LLM SDK, HTTP-клиенты и БД (главный риск ADR), `mypy` — и по `tests/`
+  (fake-адаптеры могли разойтись с портами).

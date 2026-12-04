@@ -54,6 +54,7 @@ graph LR
 | `coverage` | dev | `>=7.18.0` | 7.18.0 | CLI в `Makefile` |
 | `httpx2` | dev | `>=2.16.2` | 2.16.2 | напрямую не импортируется |
 | `hypothesis` | dev | `>=6.170.28` | 6.170.28 | `tests/conftest.py`, `tests/test_properties.py` |
+| `import-linter` | dev | `>=2.17` | 2.17 | напрямую не импортируется |
 | `mutmut` | dev | `>=3.9.0` | 3.9.0 | CLI в `Makefile` |
 | `mypy` | dev | `>=2.4.1` | 2.4.1 | CLI в `Makefile` |
 | `pytest` | dev | `>=9.2.0` | 9.2.0 | `tests/conftest.py`, `tests/test_lifecycle.py`, `tests/test_properties.py`, `tests/test_service.py`, `tests/test_validation.py` |
