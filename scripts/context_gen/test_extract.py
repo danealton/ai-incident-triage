@@ -45,6 +45,21 @@ class TestModules:
         assert facts.importers("triage.store") == ("triage.main",)
         assert facts.tests_importing("triage.store") == ("test_store.py",)
 
+    def test_links_module_imported_from_its_package(self, make_repo: RepoFactory) -> None:
+        root = make_repo(
+            {
+                "src/triage/domain/__init__.py": "",
+                "src/triage/domain/lifecycle.py": "import uuid\n",
+                "src/triage/service.py": "from triage.domain import lifecycle\n",
+                "tests/test_lifecycle.py": "from triage.domain import lifecycle\n",
+            }
+        )
+
+        facts = extract_project(root)
+
+        assert facts.importers("triage.domain.lifecycle") == ("triage.service",)
+        assert facts.tests_importing("triage.domain.lifecycle") == ("test_lifecycle.py",)
+
     def test_names_nested_package_by_its_directory(self, make_repo: RepoFactory) -> None:
         root = make_repo({"src/triage/api/__init__.py": ""})
 
