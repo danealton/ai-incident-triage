@@ -1,5 +1,7 @@
 """Property-based тесты ядра через HTTP-шов: инварианты для произвольного входа."""
 
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from hypothesis import HealthCheck, given, settings
@@ -46,3 +48,45 @@ def test_incident_survives_json_roundtrip(sent: dict[str, str]) -> None:
     incident = Incident.model_validate(client.post("/incidents", json=sent).json())
 
     assert Incident.model_validate_json(incident.model_dump_json()) == incident
+
+
+def is_encodable(text: str) -> bool:
+    try:
+        text.encode()
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+# Любой Unicode; суррогаты, управляющие и форматные символы (Cs, Cc, Cf) — с
+# заметным весом: в общем потоке их доля около 1%. Длинные строки — повтором
+# символа, чтобы не генерировать мегабайт посимвольно.
+any_char = st.one_of(st.characters(), st.characters(categories=["Cs", "Cc", "Cf"]))
+any_text = st.one_of(
+    st.text(any_char, max_size=300),
+    st.builds(lambda char, length: char * length, any_char, st.integers(0, 10**6)),
+)
+
+
+@shared_store
+@given(title=any_text, description=any_text)
+def test_answers_201_or_422_never_5xx(title: str, description: str) -> None:
+    valid = (
+        1 <= len(title) <= 200
+        and len(description) >= 1
+        and is_encodable(title)
+        and is_encodable(description)
+    )
+
+    response = client.post(
+        "/incidents",
+        content=json.dumps({"title": title, "description": description}),
+        headers={"content-type": "application/json"},
+    )
+
+    assert response.status_code == (201 if valid else 422)
+    body = response.json()
+    if valid:
+        assert (body["title"], body["description"]) == (title, description)
+    else:
+        assert isinstance(body["detail"], list)
