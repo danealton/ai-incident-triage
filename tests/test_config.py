@@ -57,3 +57,26 @@ def test_key_is_optional_until_llm_arrives(monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.delenv("TRIAGE_LLM_API_KEY", raising=False)
 
     assert load().llm_api_key is None
+
+
+def test_env_example_loads(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Копия .env.example в .env должна запускать сервис: пустой ключ не прошёл бы min_length.
+    monkeypatch.delenv("TRIAGE_LLM_API_KEY", raising=False)
+
+    settings = Settings(_env_file=".env.example")  # type: ignore[call-arg]
+
+    assert settings.llm_api_key is None
+
+
+@pytest.mark.parametrize(("length", "valid"), [(19, False), (20, True)])
+def test_requires_key_of_at_least_20_chars(length: int, valid: bool) -> None:
+    key = "sk-test-" + "x" * (length - len("sk-test-"))
+
+    try:
+        load(llm_api_key=key)
+    except ValidationError:
+        accepted = False
+    else:
+        accepted = True
+
+    assert accepted is valid

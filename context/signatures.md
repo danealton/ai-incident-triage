@@ -105,7 +105,7 @@
 ### Классы
 
 - **`class Settings(BaseSettings)`** (L7)
-  - `model_config = SettingsConfigDict(env_prefix='TRIAGE_', env_file='.env')`
+  - `model_config = …`
   - `app_name: str = 'ai-incident-triage'`
   - `env: str = 'dev'`
   - `log_level: str = 'info'`

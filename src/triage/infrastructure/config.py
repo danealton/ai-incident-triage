@@ -5,7 +5,11 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="TRIAGE_", env_file=".env")
+    # hide_input_in_errors: ошибка валидации не повторяет входное значение — ключ
+    # не попадёт в текст исключения и в лог при старте (LLM02).
+    model_config = SettingsConfigDict(
+        env_prefix="TRIAGE_", env_file=".env", hide_input_in_errors=True
+    )
 
     app_name: str = "ai-incident-triage"
     env: str = "dev"
