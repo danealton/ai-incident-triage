@@ -21,7 +21,7 @@ graph TD
 
 | Слой | Модули | Ответственность |
 | --- | --- | --- |
-| Вход | `src/triage/main.py` | маршруты, коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); сборка зависимостей (`get_service`) |
+| Вход | `src/triage/main.py` | маршруты, коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `BodySizeLimit` (`413`); сборка зависимостей (`get_service`) |
 | Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
 | Приложение | `src/triage/application/service.py` | `IncidentService`: сценарии `create`, `get`, `list`, `resolve` |
 | Домен | `src/triage/domain/` | сущности и DTO (`models.py`), правила переходов (`lifecycle.py`), порты (`ports.py`), ошибки (`errors.py`) |
@@ -52,14 +52,16 @@ graph TD
 
 ## Путь запроса `POST /incidents`
 
-1. FastAPI валидирует тело как `IncidentIn`; ошибка → `422`.
-2. `IncidentService.create` создаёт `Incident`: `id`, `created_at` (UTC),
+1. `BodySizeLimit` читает тело не дальше 128 KiB + 1 байт; больше →
+   `413`, приложение не вызывается.
+2. FastAPI валидирует тело как `IncidentIn`; ошибка → `422`.
+3. `IncidentService.create` создаёт `Incident`: `id`, `created_at` (UTC),
    статус `new`.
-3. `lifecycle.start_triage` → `triaging`; сервис сохраняет инцидент.
-4. `Triager.triage` подбирает теги и ответственного.
-5. `lifecycle.complete_triage` → `triaged` с `TriageResult`; сервис
+4. `lifecycle.start_triage` → `triaging`; сервис сохраняет инцидент.
+5. `Triager.triage` подбирает теги и ответственного.
+6. `lifecycle.complete_triage` → `triaged` с `TriageResult`; сервис
    сохраняет инцидент.
-6. Ответ — `201 Incident`.
+7. Ответ — `201 Incident`.
 
 ## Ограничения текущего состояния
 

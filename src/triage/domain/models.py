@@ -15,8 +15,8 @@ class Severity(StrEnum):
 
 class IncidentIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    description: str = Field(min_length=1)
-    source: str = "manual"
+    description: str = Field(min_length=1, max_length=10_000)
+    source: str = Field(default="manual", max_length=100)
     severity: Severity = Severity.MEDIUM
 
 

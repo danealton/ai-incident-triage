@@ -58,8 +58,8 @@
   - `CRITICAL = 'critical'`
 - **`class IncidentIn(BaseModel)`** (L16)
   - `title: str = Field(min_length=1, max_length=200)`
-  - `description: str = Field(min_length=1)`
-  - `source: str = 'manual'`
+  - `description: str = Field(min_length=1, max_length=10000)`
+  - `source: str = Field(default='manual', max_length=100)`
   - `severity: Severity = Severity.MEDIUM`
 - **`class TriageResult(BaseModel)`** (L23)
   - `incident_id: str`
@@ -145,17 +145,23 @@
 
 ### Объекты модуля
 
+- `MAX_BODY_BYTES = 128 * 1024`
 - `app = FastAPI(title=settings.app_name, version='0.1.0')`
 - `InjectedService = Annotated[IncidentService, Depends(get_service)]`
+
+### Классы
+
+- **`class BodySizeLimit`** (L23) — Тело больше лимита — 413 до разбора JSON; читается не дальше лимита + 1 байт.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `get_service` | `get_service() -> IncidentService` | — | L22 |
-| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | `@app.exception_handler(RequestValidationError)` | L30 |
-| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L36 |
-| `create_incident` | `create_incident(payload: IncidentIn, service: InjectedService) -> Incident` | `@app.post('/incidents', status_code=201)` | L41 |
-| `list_incidents` | `list_incidents(service: InjectedService) -> list[Incident]` | `@app.get('/incidents')` | L46 |
-| `get_incident` | `get_incident(incident_id: str, service: InjectedService) -> Incident` | `@app.get('/incidents/{incident_id}')` | L51 |
-| `resolve_incident` | `resolve_incident(incident_id: str, service: InjectedService) -> Incident` | `@app.post('/incidents/{incident_id}/resolve')` | L59 |
+| `get_service` | `get_service() -> IncidentService` | — | L67 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | `@app.exception_handler(RequestValidationError)` | L75 |
+| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L81 |
+| `create_incident` | `create_incident(payload: IncidentIn, service: InjectedService) -> Incident` | `@app.post('/incidents', status_code=201)` | L86 |
+| `list_incidents` | `list_incidents(service: InjectedService) -> list[Incident]` | `@app.get('/incidents')` | L91 |
+| `get_incident` | `get_incident(incident_id: str, service: InjectedService) -> Incident` | `@app.get('/incidents/{incident_id}')` | L96 |
+| `resolve_incident` | `resolve_incident(incident_id: str, service: InjectedService) -> Incident` | `@app.post('/incidents/{incident_id}/resolve')` | L104 |
+| `BodySizeLimit.__init__` | `__init__(self, app: ASGIApp, max_bytes: int) -> None` | — | L29 |

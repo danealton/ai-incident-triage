@@ -15,11 +15,12 @@
 
 ## DTO / контракты
 
-- **`IncidentIn`** (вход): `title` (1..200 симв.), `description` (>=1),
-  `source` (default `"manual"`), `severity` (`low|medium|high|critical`,
+- **`IncidentIn`** (вход): `title` (1..200 симв.), `description`
+  (1..10 000 симв.), `source` (до 100 симв., default `"manual"`), `severity` (`low|medium|high|critical`,
   default `medium`). Нарушение → `422` с телом `{"detail": [...]}` как у
   FastAPI; у ошибки, чей `input` не кодируется в UTF-8 (одиночный
-  суррогат), поля `input` нет.
+  суррогат), поля `input` нет. Тело запроса больше 128 KiB → `413`
+  `{"detail": "request body too large"}` до разбора JSON.
 - **`TriageResult`**: `incident_id`, `tags[]`, `assignee` (str|null),
   `suggested_fix`, `confidence` (0..1).
 - **`IncidentStatus`**: `new → triaging → triaged → resolved`;
@@ -34,7 +35,7 @@
 | Метод | Путь | Ответ | Ошибки |
 | --- | --- | --- | --- |
 | GET | `/health` | `{"status": "ok"}` | — |
-| POST | `/incidents` | `201 Incident` (`status=triaged`, `triage` заполнен) | `422` |
+| POST | `/incidents` | `201 Incident` (`status=triaged`, `triage` заполнен) | `413`, `422` |
 | GET | `/incidents` | `200 list[Incident]` | — |
 | GET | `/incidents/{id}` | `200 Incident` | `404` |
 | POST | `/incidents/{id}/resolve` | `200 Incident` (`status=resolved`) | `404`, `409` если уже `resolved` |
@@ -104,3 +105,6 @@
 - 2026-12-04, ДЗ №3: ответ `422` без поля `input` у ошибки, чей вход не
   кодируется в UTF-8 — раньше такой запрос давал `500` (найдено
   property-based тестом).
+- 2026-12-04, ДЗ №4: лимиты `description` (10 000) и `source` (100) —
+  `422`; тело больше 128 KiB — `413` (guardrail LLM10, спека
+  [03-architecture-security.md](03-architecture-security.md), раздел 4.1).

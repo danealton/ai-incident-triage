@@ -1,11 +1,13 @@
+import asyncio
 import json
 from collections.abc import Iterator
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.types import Message, Receive, Scope, Send
 
 from triage.application.service import IncidentService
-from triage.main import app
+from triage.main import BodySizeLimit, app
 
 client = TestClient(app)
 
@@ -72,6 +74,84 @@ def test_accepts_small_body_in_any_number_of_chunks(service: IncidentService, ch
     assert status_code == 201
 
 
-def test_passes_lifespan_through() -> None:
-    with TestClient(app) as started:
-        assert started.get("/health").json() == {"status": "ok"}
+
+
+def test_hands_original_channel_to_app_after_replayed_body() -> None:
+    # Повторный receive (Starlette так ждёт disconnect) — исходный канал, а не тело ещё раз.
+    incoming: list[Message] = [
+        {"type": "http.request", "body": b"ab", "more_body": True},
+        {"type": "http.request", "body": b"c", "more_body": False},
+        {"type": "http.disconnect"},
+    ]
+    seen: list[Message] = []
+
+    async def receive() -> Message:
+        return incoming.pop(0)
+
+    async def inner(scope: Scope, receive: Receive, send: Send) -> None:
+        seen.extend([await receive(), await receive()])
+
+    async def send(message: Message) -> None:
+        raise AssertionError(message)
+
+    asyncio.run(BodySizeLimit(inner, max_bytes=10)({"type": "http"}, receive, send))
+
+    assert seen == [
+        {"type": "http.request", "body": b"abc", "more_body": False},
+        {"type": "http.disconnect"},
+    ]
+
+
+def run_limit(incoming: list[Message], max_bytes: int = 10) -> list[Message]:
+    """Прогоняет сообщения через BodySizeLimit; возвращает, что получило приложение."""
+    seen: list[Message] = []
+
+    async def receive() -> Message:
+        return incoming.pop(0)
+
+    async def inner(scope: Scope, receive: Receive, send: Send) -> None:
+        seen.append(await receive())
+
+    async def send(message: Message) -> None:
+        raise AssertionError(message)
+
+    asyncio.run(BodySizeLimit(inner, max_bytes=max_bytes)({"type": "http"}, receive, send))
+    return seen
+
+
+def test_does_not_call_app_when_client_disconnects_mid_body() -> None:
+    seen = run_limit(
+        [{"type": "http.request", "body": b"ab", "more_body": True}, {"type": "http.disconnect"}]
+    )
+
+    assert seen == []
+
+
+def test_reads_asgi_defaults_for_missing_body_and_more_body() -> None:
+    # ASGI: body по умолчанию b"", more_body — False.
+    seen = run_limit([{"type": "http.request"}])
+
+    assert seen == [{"type": "http.request", "body": b"", "more_body": False}]
+
+
+def test_passes_lifespan_through_untouched() -> None:
+    scope: Scope = {"type": "lifespan"}
+    seen: list[object] = []
+    sent: list[Message] = []
+
+    async def receive() -> Message:
+        return {"type": "lifespan.startup"}
+
+    async def inner(app_scope: Scope, receive: Receive, send: Send) -> None:
+        seen.extend([app_scope, await receive()])
+        await send({"type": "lifespan.startup.complete"})
+
+    async def send(message: Message) -> None:
+        sent.append(message)
+
+    asyncio.run(BodySizeLimit(inner, max_bytes=10)(scope, receive, send))
+
+    assert (seen, sent) == (
+        [scope, {"type": "lifespan.startup"}],
+        [{"type": "lifespan.startup.complete"}],
+    )
