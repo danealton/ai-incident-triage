@@ -1,0 +1,195 @@
+# Спека: архитектурные границы и контур безопасности
+
+Статус: черновик, на согласовании.
+Источники: ДЗ №4 (`homework/week-2/04-assignment.md` в репо курса),
+сценарий созвона 4, `docs/backlog.md`.
+
+Спека фиксирует план **до кода** (SDD): реализация и тесты обязаны ей
+соответствовать, расхождение = баг реализации.
+
+## Назначение
+
+Перед неделей 3 (LLM + RAG) развести код по слоям так, чтобы LLM
+подключался через порт и не тянул SDK в домен; сделать границы слоёв
+автоматической проверкой; описать угрозы и закрыть первые из них в коде:
+лимиты входа (LLM10) и маскирование секретов (LLM02).
+
+## 1. Слои и порты (решение 2026-12-04: полное разделение)
+
+| Слой | Модули | Что внутри | Может импортировать |
+| --- | --- | --- | --- |
+| Вход | `triage.main` | FastAPI: маршруты, коды ответов, обработчик 422, лимит тела; сборка зависимостей (`get_service`) | все слои ниже |
+| Инфраструктура | `triage.infrastructure.{memory,heuristic,config}` | `InMemoryIncidentRepository`, `HeuristicTriager` (правила из `service.py`), `Settings` | приложение, домен |
+| Приложение | `triage.application.service` | `IncidentService`: сценарии `create`, `get`, `list`, `resolve` | домен |
+| Домен | `triage.domain.{models,lifecycle,ports,errors}` | сущности и DTO (pydantic), правила переходов, порты (`Protocol`), доменные ошибки | только stdlib и `pydantic` |
+
+- **Порты** (`domain/ports.py`):
+  - `Triager.triage(incident: Incident) -> TriageResult` — AI-порт;
+    `HeuristicTriager` — первый адаптер, LLM-адаптер недели 3 — второй.
+  - `IncidentRepository`: `add`, `get`, `list`, `save` — хранение без
+    правил жизненного цикла; `InMemoryIncidentRepository` — первый
+    адаптер, БД — позже.
+- **Жизненный цикл** (`domain/lifecycle.py`): чистые функции
+  `start_triage(incident)`, `complete_triage(incident, result)` (бывший
+  `IncidentStore.save_triage`), `resolve(incident)` — возвращают копию
+  или бросают `InvalidTransitionError`. Правила переходов и тексты
+  ошибок прежние.
+- **Сервис**:
+  - `create` — новый `Incident` (`id`, `created_at`) → `add` →
+    `start_triage` → `triager.triage` → `complete_triage` → `save`;
+  - `get` по неизвестному `id` → `None`, эндпоинт отдаёт `404`, как
+    сейчас;
+  - `resolve` по неизвестному `id` → `IncidentNotFoundError` (бросает
+    сервис, а не репозиторий); эндпоинт отдаёт `404`, на
+    `InvalidTransitionError` — `409`, как сейчас.
+- **DI**: эндпоинты получают `IncidentService` через
+  `Depends(get_service)`; тесты подменяют его сервисом со свежим
+  репозиторием.
+- **Fake для тестов**: `tests/fakes.py` — `FakeTriager` с заданным
+  результатом; тесты сервиса не зависят от эвристик, эвристики
+  тестируются через `HeuristicTriager`.
+
+`triage.service`, `triage.store`, `triage.models`, `triage.config`
+удаляются. Контракт HTTP не меняется, кроме лимитов из раздела 4.1.
+Сбой триажёра между `start_triage` и `complete_triage` (бэклог) здесь
+не решается: ADR фиксирует, что его закроет спека недели 3 на уровне
+сервиса.
+
+## 2. ADR
+
+`docs/adr/0001-architecture-and-ai-boundary.md`, 30–60 строк: Status
+(`Accepted`), Context, Decision (раздел 1), Consequences, Rejected
+Alternatives — (1) плоский пакет с запретами только в `AGENTS.md`;
+(2) вызов LLM SDK прямо из сервиса без порта; (3) правила жизненного
+цикла внутри стора, как в `IncidentStore`.
+
+## 3. Контроль границ
+
+`import-linter` (dev), конфиг в `pyproject.toml`
+(`include_external_packages = true`), команда `make boundaries`
+(`lint-imports`) — в `make check`. Контракты:
+
+1. `layers`: `triage.main` → `triage.infrastructure` →
+   `triage.application` → `triage.domain`.
+2. `forbidden`: `triage.domain` и `triage.application` не импортируют
+   `fastapi`, `starlette`, `pydantic_settings`, `uvicorn`.
+
+Самопроверка для PR: временный `import fastapi` в `domain/models.py` →
+`make check` падает с понятным сообщением; вывод — в описание PR.
+
+## 4. Guardrails
+
+### 4.1. Лимиты входа, LLM10 (решение 2026-12-04)
+
+- `IncidentIn.description`: `max_length=10_000`; `IncidentIn.source`:
+  `max_length=100` (сейчас лимита нет у обоих). Превышение → `422`.
+- Тело запроса — не больше 128 KiB, проверка до разбора JSON: ASGI-
+  middleware в `main.py` отклоняет запрос по `Content-Length`, а без
+  него читает тело не дальше лимита + 1 байт. Превышение → `413`
+  `{"detail": "request body too large"}`, приложение не вызывается.
+- Почему 128 KiB: лимит тела не должен отклонять валидный инцидент.
+  JSON с `\uXXXX`-экранированием тратит на символ вне BMP 12 байт
+  (суррогатная пара), и валидный инцидент весит до
+  (200 + 10 000 + 100) × 12 байт ≈ 121 KiB.
+- **Негативные тесты**: `description` в 10 001 символ и `source` в 101
+  символ → `422`; тело больше лимита с `Content-Length` и без него
+  (chunked) → `413`, инцидент не создан. Граничные: `description` в
+  10 000 символов и `source` в 100 → `201`.
+- **Оракул свойства 1** (property-тест из ДЗ №3) меняется вместе с
+  лимитами: тело больше 128 KiB → `413`; иначе `201` по правилам
+  `IncidentIn` с новыми лимитами; иначе `422`; никогда `5xx`. Длины у
+  лимитов в генераторе дополняются значениями 9 999, 10 000, 10 001.
+
+### 4.2. Секреты в конфиге, LLM02
+
+- `Settings`: поле `llm_api_key: SecretStr | None = None` с
+  `min_length=20` (под неделю 3); `hide_input_in_errors=True`.
+- `.env.example`: `TRIAGE_LLM_API_KEY=` с пустым значением.
+- **Негативные тесты**: ключ короче 20 символов → `ValidationError`, в
+  тексте которой нет значения ключа; `repr` и `str` настроек и
+  строковое представление `model_dump()` не содержат ключ.
+- Красный коммит: поле есть, `hide_input_in_errors` нет — тест текста
+  ошибки падает (проверено 2026-12-04: без настройки ключ попадает в
+  текст `ValidationError`).
+
+**Запрещено (defensive masking):** перехват `ValidationError` с заменой
+текста; лимиты через обрезку входа; `except Exception` в middleware.
+
+## 5. Модель угроз
+
+`docs/security/threat-model.md`, 15–30 строк:
+
+- 4 угрозы OWASP Top 10 for LLM Applications (2025): LLM01 Prompt
+  Injection через текст инцидента; LLM02 Sensitive Information
+  Disclosure — секреты и данные инцидентов; LLM05 Improper Output
+  Handling — ответ модели в `TriageResult`; LLM10 Unbounded
+  Consumption. Для каждой — чем закрыта сейчас или на какой неделе.
+- Границы доверия: клиент → HTTP, сервис → LLM-провайдер, репозиторий.
+- Lethal Trifecta: разорвана вершина внешней коммуникации — у модели
+  нет инструментов и своих каналов наружу, её ответ — только
+  `TriageResult` с проверкой схемы.
+
+## 6. SAST и сканеры (решение 2026-12-04)
+
+- `ruff`: правила `S` (bandit) в `make lint`; в тестах (`tests/`,
+  `scripts/**/test_*.py`) исключение только для `S101` (`assert`).
+- `pip-audit` (dev) по зависимостям из `uv.lock` — `make audit`, в
+  `make check-full` и CI: ходит в сеть, поэтому не на коммит.
+- `gitleaks` (Homebrew, установка — с согласия):
+  - хук `commit-msg` — проверка staged-изменений; без установленного
+    `gitleaks` хук падает с подсказкой `brew install gitleaks`;
+  - `make secrets` — проверка всей истории, в `make check-full`;
+  - CI — шаг через action, закреплённый по SHA, как `setup-uv`;
+  - разовый прогон по истории обоих репозиториев (проекта и курса) —
+    результат в описании PR.
+
+## 7. AGENTS.md и агент
+
+- Команда проверки: что входит в `make check` и `make check-full`
+  (тесты, границы, SAST, аудит зависимостей, скан секретов).
+- Ссылки на `docs/adr/` и `docs/security/threat-model.md`.
+- Запреты:
+  - ставить пакеты без проверки (slopsquatting): имя, автор, возраст,
+    загрузки — и согласие человека;
+  - читать и коммитить `.env`, хардкодить секреты;
+  - `shell=True`, `eval`/`exec`, `pickle`, `yaml.load` без `SafeLoader`;
+  - подавлять находки безопасности (`# noqa: S…`, `# nosec`) без
+    пояснения в той же строке.
+- `.claude/settings.json` проекта: `deny` на чтение `.env` и `.env.*`.
+- `context/architecture.md` и `context/conventions.md` — под новые
+  слои; `make docs`.
+
+## Шаги реализации
+
+1. Слои и порты: перенос модулей, `IncidentService`, репозиторий,
+   `HeuristicTriager`, `FakeTriager`; тесты переезжают на швы сервиса и
+   HTTP, поведение не меняется. Пути в mutmut и cosmic-ray, `context/`,
+   `AGENTS.md`.
+2. `import-linter` и контракты в `make check`; самопроверка.
+3. ADR.
+4. Лимиты входа: красный → зелёный; оракул свойства 1.
+5. Секреты в конфиге: красный → зелёный; `.env.example`.
+6. Модель угроз; `ruff S`, `pip-audit`, `gitleaks`, CI.
+7. `AGENTS.md`, `.claude/settings.json`, `make check-full`, PR.
+
+## Negative Constraints
+
+- Новые зависимости — только `import-linter` и `pip-audit` (dev);
+  `gitleaks` — системный, через Homebrew.
+- Без LLM SDK и LLM-адаптера — это неделя 3.
+- Без БД: репозиторий остаётся in-memory.
+- Контракт HTTP — прежний, кроме лимитов из раздела 4.1.
+- Без тестов приватных функций и моков внутренностей; fake — только
+  реализация порта.
+
+## Допущения и ограничения
+
+- `triage.main` остаётся точкой входа (`uvicorn triage.main:app`) и
+  стоит выше инфраструктуры: HTTP-слой и сборка зависимостей вместе,
+  пока HTTP-адаптер один.
+- Pydantic в домене допустим: модели — контракт данных, а не
+  инфраструктура.
+- Генератор `context/` пока не проверялся на подпакетах; если он их не
+  видит — правка генератора входит в шаг 1.
+- Сдача — PR `feature/architecture-security` → `main`; первые коммиты
+  ветки — бэклог по ревью PR #5 и статус спеки ДЗ №3.
