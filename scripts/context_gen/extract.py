@@ -124,7 +124,10 @@ def _imported_names(tree: ast.Module) -> frozenset[str]:
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            # `from пакет import модуль`: имя может быть подмодулем. Лишние имена
+            # (классы, функции) отсеиваются сверкой со списком модулей пакета.
             names.add(node.module)
+            names.update(f"{node.module}.{alias.name}" for alias in node.names)
     return frozenset(names)
 
 
