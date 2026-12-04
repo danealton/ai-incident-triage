@@ -13,16 +13,19 @@
 ## Ошибки
 
 - HTTP-ошибки поднимаются только в `src/triage/main.py` через `HTTPException`.
-- Доменные ошибки (`InvalidTransitionError`) поднимает стор; HTTP-слой
-  переводит их в коды ответа (`409`).
+- Доменные ошибки (`IncidentNotFoundError`, `InvalidTransitionError`)
+  поднимает стор; HTTP-слой переводит их в коды ответа (`404`, `409`).
 - Невалидный вход отдаёт pydantic/FastAPI (`422`), руками не дублируем.
+  Свой обработчик `RequestValidationError` в `main.py` только убирает
+  `input`, который нельзя закодировать в UTF-8.
 
 ## Тесты
 
 - `tests/`, pytest; HTTP — через `fastapi.testclient.TestClient`.
 - Швы: HTTP (`TestClient`), публичные методы `IncidentStore`, функция
   `service.triage`; внутренности модулей тесты не трогают.
-- Запуск: `make test`; полная проверка перед коммитом — `make check`.
+- Запуск: `make test`; перед коммитом — `make check` (без мутаций), перед пушем
+  в PR — `make check-full` (с мутациями, его же гоняет CI).
 - Тесты тулинга лежат рядом с его кодом (`scripts/context_gen/`, файлы `test_*.py`);
   `scripts/` в `pythonpath`, `testpaths` и путях ruff/mypy.
 - Гейты качества (скилл `refactoring`): цикломатическая сложность функции < 10

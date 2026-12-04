@@ -31,8 +31,13 @@ Module roles come from module docstrings.
 | --- | --- | --- |
 | `src/triage/main.py` | HTTP layer: FastAPI app and routes | Entrypoint |
 | `src/triage/models.py` | Domain entities and DTOs (pydantic) | Core hub |
-| `src/triage/store.py` | In-memory incident store | Persistence |
+| `src/triage/store.py` | In-memory incident store and lifecycle transitions | Persistence |
 | `src/triage/service.py` | Rule-based triage | Domain logic |
+
+### Deferred review items
+
+[`docs/backlog.md`](docs/backlog.md) — mentor recommendations postponed on purpose.
+Read it before writing the spec for a new week; remove an item in the PR that does it.
 
 ## Environment
 
@@ -41,8 +46,10 @@ Module roles come from module docstrings.
 
 ## Commands
 
-- `make check` — lint + typecheck + tests under coverage + docs-check + mutation testing. **Must pass before every commit**
+- `make check` — fast gate: lint + typecheck + tests under coverage (incl. Hypothesis properties) + docs-check. **Must pass before every commit**
   (the only exception is a TDD red commit, see Git workflow).
+- `make check-full` — `make check` + mutation testing (~1.5 min). **Must pass before every push to a PR**;
+  CI runs it on every PR and push to `main` (`.github/workflows/check.yml`).
 - `make lint` / `make typecheck` / `make test` / `make docs-check` / `make dev` — individual steps.
 - `make cov` — tests under coverage (branches); fails below 100% for `src/triage` and `scripts/context_gen`.
 - `make mutants` — mutation testing (`mutmut`, plus `cosmic-ray` for endpoints and model fields); fails on any surviving mutant.
@@ -58,6 +65,14 @@ Adapted from the course guidelines (`GEMINI.md`):
 3. **Surgical Changes** — every changed line traces to the request; match existing style.
 4. **Goal-Driven Execution** — turn tasks into verifiable goals, loop until `make check` is green.
 
+Debugging (no defensive masking):
+
+- A guard that only hides the crash is not a fix: find and fix the root cause.
+- No silent exception handlers — no `except: pass`, no broad `except` that returns
+  a default, no catch-all handler that turns a crash into a 4xx.
+- Pin first: a bug is fixed only after a failing test reproduces it on the
+  current code; the minimal counterexample from Hypothesis becomes its own test.
+
 Practices:
 
 - Use `rg`/grep for searching the project; use scripts for data/file processing.
@@ -69,6 +84,9 @@ Practices:
 - **Work via Pull Requests only.** Never push to `main` directly:
   `git checkout -b <branch>` → commit → `gh pr create`.
 - One meaningful commit per work block; commit messages in Russian.
+- Git hooks (`make install` sets `core.hooksPath=.githooks`) enforce the gates: `commit-msg` runs
+  `make check` (only lint + typecheck for a commit whose subject has «(красный)»), `pre-push` runs
+  `make check-full`. Never bypass them with `--no-verify`.
 - TDD red → green: a red commit may contain only new failing tests plus the
   signature stubs they import (lint and typecheck stay green); the next commit
   must make them pass. PRs are squash-merged, so `main` never sees a red commit.

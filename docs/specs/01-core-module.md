@@ -1,6 +1,6 @@
 # Спека: ядро триажа (core module)
 
-Статус: реализовано в `feature/core-module` (stacked поверх PR #3, мержится в `main`).
+Статус: реализовано, в `main`.
 Источники: ДЗ №2 (`homework/week-1/02-assignment.md` в репо курса),
 задел из ревью ДЗ №1 (@larchanka): DI для стора, персистентность
 `TriageResult`, статусы жизненного цикла.
@@ -17,7 +17,9 @@
 
 - **`IncidentIn`** (вход): `title` (1..200 симв.), `description` (>=1),
   `source` (default `"manual"`), `severity` (`low|medium|high|critical`,
-  default `medium`). Нарушение → `422`.
+  default `medium`). Нарушение → `422` с телом `{"detail": [...]}` как у
+  FastAPI; у ошибки, чей `input` не кодируется в UTF-8 (одиночный
+  суррогат), поля `input` нет.
 - **`TriageResult`**: `incident_id`, `tags[]`, `assignee` (str|null),
   `suggested_fix`, `confidence` (0..1).
 - **`IncidentStatus`**: `new → triaging → triaged → resolved`;
@@ -49,6 +51,9 @@
 - Переход из недопустимого статуса → `InvalidTransitionError`, статус
   не меняется. Проверка — в сторе (единый источник правил жизненного
   цикла); эндпоинт `resolve` переводит ошибку в `409`.
+- Переход по неизвестному `id` → `IncidentNotFoundError`; эндпоинт
+  `resolve` переводит её в `404` — одним вызовом стора, без
+  предварительного `get`.
 - В рамках одного `POST /incidents` инцидент проходит
   `new → triaging → triaged` синхронно.
 
@@ -90,3 +95,12 @@
 - In-memory: данные теряются при рестарте; один процесс uvicorn,
   без требований к конкурентности.
 - `GET /incidents` без пагинации.
+
+## Изменения после ревью
+
+- 2026-12-03, ревью ДЗ №2: переход по неизвестному `id` бросает
+  доменную `IncidentNotFoundError` вместо `KeyError`; `resolve` отдаёт
+  `404` одним вызовом стора (без `get` перед переходом).
+- 2026-12-04, ДЗ №3: ответ `422` без поля `input` у ошибки, чей вход не
+  кодируется в UTF-8 — раньше такой запрос давал `500` (найдено
+  property-based тестом).

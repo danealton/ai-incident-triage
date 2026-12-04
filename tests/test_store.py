@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from triage.models import Incident, IncidentIn, TriageResult
-from triage.store import IncidentStore, InvalidTransitionError
+from triage.store import IncidentNotFoundError, IncidentStore, InvalidTransitionError
 
 LOGIN_FAILS = IncidentIn(title="Login fails", description="401")
 
@@ -157,3 +157,21 @@ class TestResolve:
             store.resolve(incident.id)
 
         assert store.get(incident.id) == incident
+
+
+def triage_unknown(store: IncidentStore) -> Incident:
+    unknown = Incident(id="nope", **LOGIN_FAILS.model_dump())
+    return store.save_triage(auth_triage(unknown))
+
+
+@pytest.mark.parametrize(
+    "transition",
+    [lambda store: store.start_triage("nope"), triage_unknown, lambda store: store.resolve("nope")],
+    ids=["start_triage", "save_triage", "resolve"],
+)
+def test_transition_rejects_unknown_id(transition: Callable[[IncidentStore], Incident]) -> None:
+    store = IncidentStore()
+    add_new(store)
+
+    with pytest.raises(IncidentNotFoundError, match="nope"):
+        transition(store)

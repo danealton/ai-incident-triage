@@ -1,0 +1,10 @@
+# Бэклог: отложенные рекомендации ревью
+
+Рекомендации ментора, которые осознанно не взяты в работу сразу. Перед
+спекой новой недели — пройти список; взятый пункт удаляется отсюда в
+том же PR, где он сделан.
+
+| Что | Когда | Откуда |
+| --- | --- | --- |
+| Сбой триажа между `start_triage` и `save_triage` (таймаут, 429, невалидный JSON от LLM) оставит инцидент в `triaging` без легального пути повторить триаж. Заложить в спеку: гарантированный fallback на эвристики внутри триажера или переход отката (`fail_triage` / retry) | Спека недели 3 | [ревью PR #4](https://github.com/danealton/ai-incident-triage/pull/4), п. 2 |
+| `scripts/context_gen/extract.py` видит только `ast.FunctionDef`: `async def` молча выпадет из `context/signatures.md`. Добавить `ast.AsyncFunctionDef` и префикс `async ` в сигнатуре | С первым `async def` в `src/` | [ревью PR #3](https://github.com/danealton/ai-incident-triage/pull/3), п. 1 |

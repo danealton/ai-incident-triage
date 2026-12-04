@@ -35,12 +35,13 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `get_store` | `get_store() -> IncidentStore` | — | L16 |
-| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L24 |
-| `create_incident` | `create_incident(payload: IncidentIn, store: InjectedStore) -> Incident` | `@app.post('/incidents', status_code=201)` | L29 |
-| `list_incidents` | `list_incidents(store: InjectedStore) -> list[Incident]` | `@app.get('/incidents')` | L37 |
-| `get_incident` | `get_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.get('/incidents/{incident_id}')` | L42 |
-| `resolve_incident` | `resolve_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.post('/incidents/{incident_id}/resolve')` | L47 |
+| `get_store` | `get_store() -> IncidentStore` | — | L20 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | `@app.exception_handler(RequestValidationError)` | L28 |
+| `health` | `health() -> dict[str, str]` | `@app.get('/health')` | L34 |
+| `create_incident` | `create_incident(payload: IncidentIn, store: InjectedStore) -> Incident` | `@app.post('/incidents', status_code=201)` | L39 |
+| `list_incidents` | `list_incidents(store: InjectedStore) -> list[Incident]` | `@app.get('/incidents')` | L47 |
+| `get_incident` | `get_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.get('/incidents/{incident_id}')` | L52 |
+| `resolve_incident` | `resolve_incident(incident_id: str, store: InjectedStore) -> Incident` | `@app.post('/incidents/{incident_id}/resolve')` | L57 |
 
 ## `triage.models` — [src/triage/models.py](../src/triage/models.py)
 
@@ -90,16 +91,17 @@
 ### Классы
 
 - **`class InvalidTransitionError(Exception)`** (L8) — Переход запрещён из текущего статуса; инцидент остаётся как был.
-- **`class IncidentStore`** (L12) — In-memory хранилище инцидентов. БД подключим позже по программе курса.
+- **`class IncidentNotFoundError(Exception)`** (L12) — Инцидента с таким id в сторе нет.
+- **`class IncidentStore`** (L16) — In-memory хранилище инцидентов. БД подключим позже по программе курса.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `IncidentStore.__init__` | `__init__(self) -> None` | — | L15 |
-| `IncidentStore.add` | `add(self, data: IncidentIn) -> Incident` | — | L18 |
-| `IncidentStore.list` | `list(self) -> list[Incident]` | — | L23 |
-| `IncidentStore.get` | `get(self, incident_id: str) -> Incident \| None` | — | L26 |
-| `IncidentStore.start_triage` | `start_triage(self, incident_id: str) -> Incident` | — | L29 |
-| `IncidentStore.save_triage` | `save_triage(self, result: TriageResult) -> Incident` | — | L32 |
-| `IncidentStore.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L37 |
+| `IncidentStore.__init__` | `__init__(self) -> None` | — | L19 |
+| `IncidentStore.add` | `add(self, data: IncidentIn) -> Incident` | — | L22 |
+| `IncidentStore.list` | `list(self) -> list[Incident]` | — | L27 |
+| `IncidentStore.get` | `get(self, incident_id: str) -> Incident \| None` | — | L30 |
+| `IncidentStore.start_triage` | `start_triage(self, incident_id: str) -> Incident` | — | L33 |
+| `IncidentStore.save_triage` | `save_triage(self, result: TriageResult) -> Incident` | — | L36 |
+| `IncidentStore.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L41 |

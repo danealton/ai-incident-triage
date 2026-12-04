@@ -78,7 +78,12 @@ class TestGetIncident:
         assert response.json() == incident.model_dump(mode="json")
 
     def test_returns_404_for_unknown_id(self, store: IncidentStore) -> None:
-        assert client.get("/incidents/nope").status_code == 404
+        response = client.get("/incidents/nope")
+
+        assert (response.status_code, response.json()) == (
+            404,
+            {"detail": "incident not found"},
+        )
 
 
 class TestResolveIncident:
