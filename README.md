@@ -46,4 +46,4 @@ curl -X POST localhost:8000/incidents \
 
 - Coding-агент: **Claude Code** + `rtk` (см. `AGENTS.md`)
 - Работа — **только через Pull Request**, прямых пушей в `main` нет
-- Проверочная команда: `make check`
+- Проверочная команда: `make check`; в CI (GitHub Actions) — на каждый PR и пуш в `main`

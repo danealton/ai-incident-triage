@@ -1,0 +1,19 @@
+# make check на каждый PR и пуш в main: lint, typecheck, тесты с покрытием,
+# context/, мутации. Python — из .python-version, его ставит uv.
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: make check
