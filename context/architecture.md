@@ -8,7 +8,7 @@
 
 Монолит на FastAPI, всё в одном процессе. Слои — подпакеты `triage`;
 зависимости идут только вниз, к домену. Решение и отвергнутые
-альтернативы — [спека ДЗ №4](../docs/specs/03-architecture-security.md).
+альтернативы — [ADR-0001](../docs/adr/0001-architecture-and-ai-boundary.md).
 
 ```mermaid
 graph TD

@@ -39,6 +39,12 @@ Module roles come from module docstrings.
 | `src/triage/infrastructure/memory.py` | In-memory `IncidentRepository` adapter | Persistence |
 | `src/triage/infrastructure/heuristic.py` | Rule-based `Triager` adapter | Adapter |
 
+### Architecture decisions
+
+[`docs/adr/`](docs/adr/0001-architecture-and-ai-boundary.md) — ADRs. ADR-0001: layers, the AI port
+(`Triager`) and boundary checks. Read before changing layers, ports or `import-linter` contracts;
+a decision that contradicts an ADR needs a new ADR.
+
 ### Deferred review items
 
 [`docs/backlog.md`](docs/backlog.md) — mentor recommendations postponed on purpose.
@@ -57,7 +63,7 @@ Read it before writing the spec for a new week; remove an item in the PR that do
   CI runs it on every PR and push to `main` (`.github/workflows/check.yml`).
 - `make boundaries` — `lint-imports`: layer contracts from `pyproject.toml`. Layers `main` → `infrastructure` →
   `application` → `domain`, exhaustive: every new module in `triage` must belong to a layer. Domain and
-  application never import web frameworks, LLM SDKs, HTTP clients or DB drivers (list in `pyproject.toml`).
+  application never import web frameworks, LLM SDKs, HTTP clients or DB libraries (list in `pyproject.toml`).
 - `make lint` / `make typecheck` / `make test` / `make docs-check` / `make dev` — individual steps.
 - `make cov` — tests under coverage (branches); fails below 100% for `src/triage` and `scripts/context_gen`.
 - `make mutants` — mutation testing (`mutmut`, plus `cosmic-ray` for endpoints and model fields); fails on any surviving mutant.
