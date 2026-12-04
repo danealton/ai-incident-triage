@@ -46,7 +46,7 @@ Read it before writing the spec for a new week; remove an item in the PR that do
 
 ## Commands
 
-- `make check` — lint + typecheck + tests under coverage + docs-check + mutation testing. **Must pass before every commit**
+- `make check` — lint + typecheck + tests under coverage (incl. Hypothesis properties) + docs-check + mutation testing; CI runs it on every PR (`.github/workflows/check.yml`). **Must pass before every commit**
   (the only exception is a TDD red commit, see Git workflow).
 - `make lint` / `make typecheck` / `make test` / `make docs-check` / `make dev` — individual steps.
 - `make cov` — tests under coverage (branches); fails below 100% for `src/triage` and `scripts/context_gen`.
@@ -62,6 +62,14 @@ Adapted from the course guidelines (`GEMINI.md`):
 2. **Simplicity First** — minimum code that solves the problem; no speculative features or abstractions.
 3. **Surgical Changes** — every changed line traces to the request; match existing style.
 4. **Goal-Driven Execution** — turn tasks into verifiable goals, loop until `make check` is green.
+
+Debugging (no defensive masking):
+
+- A guard that only hides the crash is not a fix: find and fix the root cause.
+- No silent exception handlers — no `except: pass`, no broad `except` that returns
+  a default, no catch-all handler that turns a crash into a 4xx.
+- Pin first: a bug is fixed only after a failing test reproduces it on the
+  current code; the minimal counterexample from Hypothesis becomes its own test.
 
 Practices:
 
