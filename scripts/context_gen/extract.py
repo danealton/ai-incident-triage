@@ -105,13 +105,14 @@ def _functions(body: list[ast.stmt]) -> tuple[FunctionFacts, ...]:
             line=node.lineno,
         )
         for node in body
-        if isinstance(node, ast.FunctionDef) and _is_public(node.name)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and _is_public(node.name)
     )
 
 
-def _signature(node: ast.FunctionDef) -> str:
+def _signature(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+    prefix = "async " if isinstance(node, ast.AsyncFunctionDef) else ""
     returns = f" -> {ast.unparse(node.returns)}" if node.returns else ""
-    return f"{node.name}({ast.unparse(node.args)}){returns}"
+    return f"{prefix}{node.name}({ast.unparse(node.args)}){returns}"
 
 
 def _is_public(name: str) -> bool:

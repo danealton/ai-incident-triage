@@ -28,9 +28,7 @@ PROJECT_FILES = {
 
 
 class TestModules:
-    def test_links_modules_and_tests_through_imports(
-        self, make_repo: RepoFactory
-    ) -> None:
+    def test_links_modules_and_tests_through_imports(self, make_repo: RepoFactory) -> None:
         root = make_repo(
             {
                 "src/triage/__init__.py": "",
@@ -47,9 +45,7 @@ class TestModules:
         assert facts.importers("triage.store") == ("triage.main",)
         assert facts.tests_importing("triage.store") == ("test_store.py",)
 
-    def test_links_module_imported_from_its_package(
-        self, make_repo: RepoFactory
-    ) -> None:
+    def test_links_module_imported_from_its_package(self, make_repo: RepoFactory) -> None:
         root = make_repo(
             {
                 "src/triage/domain/__init__.py": "",
@@ -62,22 +58,16 @@ class TestModules:
         facts = extract_project(root)
 
         assert facts.importers("triage.domain.lifecycle") == ("triage.service",)
-        assert facts.tests_importing("triage.domain.lifecycle") == (
-            "test_lifecycle.py",
-        )
+        assert facts.tests_importing("triage.domain.lifecycle") == ("test_lifecycle.py",)
 
-    def test_names_nested_package_by_its_directory(
-        self, make_repo: RepoFactory
-    ) -> None:
+    def test_names_nested_package_by_its_directory(self, make_repo: RepoFactory) -> None:
         root = make_repo({"src/triage/api/__init__.py": ""})
 
         (api,) = extract_project(root).modules
 
         assert api.name == "triage.api"
 
-    def test_marks_module_without_docstring_with_dash(
-        self, make_repo: RepoFactory
-    ) -> None:
+    def test_marks_module_without_docstring_with_dash(self, make_repo: RepoFactory) -> None:
         root = make_repo({"src/triage/store.py": "import uuid\n"})
 
         (store,) = extract_project(root).modules
@@ -86,9 +76,7 @@ class TestModules:
 
 
 class TestSymbols:
-    def test_collects_public_functions_methods_and_routes(
-        self, make_repo: RepoFactory
-    ) -> None:
+    def test_collects_public_functions_methods_and_routes(self, make_repo: RepoFactory) -> None:
         root = make_repo(
             {
                 "src/triage/main.py": (
@@ -131,9 +119,7 @@ class TestSymbols:
         (store,) = main.classes
         assert [method.name for method in store.methods] == ["__init__", "add"]
 
-    def test_collects_async_functions_and_methods_with_prefix(
-        self, make_repo: RepoFactory
-    ) -> None:
+    def test_collects_async_functions_and_methods_with_prefix(self, make_repo: RepoFactory) -> None:
         root = make_repo(
             {
                 "src/triage/llm.py": (
@@ -208,9 +194,7 @@ class TestSymbols:
         assert incident_in.summary == "Вход API."
         assert incident_in.members == ("id: str", "title: str = Field(min_length=1)")
 
-    def test_renders_class_without_bases_as_bare_header(
-        self, make_repo: RepoFactory
-    ) -> None:
+    def test_renders_class_without_bases_as_bare_header(self, make_repo: RepoFactory) -> None:
         root = make_repo({"src/triage/store.py": "class IncidentStore:\n    pass\n"})
 
         (store,) = extract_project(root).modules[0].classes
@@ -224,16 +208,10 @@ class TestPyproject:
 
         assert extract_project(root).packages == (
             PackageFacts(
-                name="fastapi",
-                group="runtime",
-                constraint=">=0.165.0",
-                version="0.165.2",
+                name="fastapi", group="runtime", constraint=">=0.165.0", version="0.165.2"
             ),
             PackageFacts(
-                name="pydantic-settings",
-                group="runtime",
-                constraint=">=2.16",
-                version="2.16.3",
+                name="pydantic-settings", group="runtime", constraint=">=2.16", version="2.16.3"
             ),
             PackageFacts(name="ruff", group="dev", constraint=">=0.17", version="—"),
             PackageFacts(name="httpx2", group="dev", constraint="—", version="—"),
@@ -243,16 +221,11 @@ class TestPyproject:
     def test_maps_packages_to_importing_files(self, make_repo: RepoFactory) -> None:
         facts = extract_project(make_repo(PROJECT_FILES))
 
-        assert facts.package_users("fastapi") == (
-            "src/triage/main.py",
-            "tests/test_api.py",
-        )
+        assert facts.package_users("fastapi") == ("src/triage/main.py", "tests/test_api.py")
         assert facts.package_users("pydantic-settings") == ("src/triage/config.py",)
 
     def test_collects_tools_run_by_makefile(self, make_repo: RepoFactory) -> None:
-        assert extract_project(make_repo(PROJECT_FILES)).makefile_tools == frozenset(
-            {"ruff"}
-        )
+        assert extract_project(make_repo(PROJECT_FILES)).makefile_tools == frozenset({"ruff"})
 
     def test_reports_third_party_imports_missing_from_pyproject(
         self, make_repo: RepoFactory
@@ -276,12 +249,8 @@ class TestPyproject:
     def test_reports_package_directory(self, make_repo: RepoFactory) -> None:
         assert extract_project(make_repo({})).package_dir == "src/triage"
 
-    def test_rejects_requirement_without_package_name(
-        self, make_repo: RepoFactory
-    ) -> None:
-        root = make_repo(
-            {"pyproject.toml": '[project]\ndependencies = ["@ file:///wheel.whl"]\n'}
-        )
+    def test_rejects_requirement_without_package_name(self, make_repo: RepoFactory) -> None:
+        root = make_repo({"pyproject.toml": '[project]\ndependencies = ["@ file:///wheel.whl"]\n'})
 
         with pytest.raises(ValueError, match="@ file:///wheel.whl"):
             extract_project(root)
