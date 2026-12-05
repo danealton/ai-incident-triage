@@ -65,7 +65,7 @@ Read it before writing the spec for a new week; remove an item in the PR that do
   `application` → `domain`, exhaustive: every new module in `triage` must belong to a layer. Domain and
   application never import web frameworks, LLM SDKs, HTTP clients or DB libraries (list in `pyproject.toml`).
 - `make lint` / `make typecheck` / `make test` / `make docs-check` / `make dev` — individual steps.
-- `make cov` — tests under coverage (branches); fails below 100% for `src/triage` and `scripts/context_gen`.
+- `make cov` — tests under coverage (branches); fails below 100% for `src/triage`, `scripts/context_gen` and `scripts/commit_msg`.
 - `make mutants` — mutation testing (`mutmut`, plus `cosmic-ray` for endpoints and model fields); fails on any surviving mutant.
 - `make docs` — regenerate `context/` after code changes.
 - Prefer `rtk`-wrapped commands to save tokens: `rtk pytest`, `rtk mypy`, `rtk git`, `rtk gh`.
@@ -98,6 +98,10 @@ Practices:
 - **Work via Pull Requests only.** Never push to `main` directly:
   `git checkout -b <branch>` → commit → `gh pr create`.
 - One meaningful commit per work block; commit messages in Russian.
+- Commit message format (checked by the `commit-msg` hook, `scripts/commit_msg`):
+  subject ≤ 72 chars; then a blank line and a body of `- ` bullets, one change per
+  bullet with its reason; continuation and nested bullets indented by two spaces;
+  body lines ≤ 72 chars. A subject-only message is fine.
 - Git hooks (`make install` sets `core.hooksPath=.githooks`) enforce the gates: `commit-msg` runs
   `make check` (only lint + typecheck for a commit whose subject has «(красный)»), `pre-push` runs
   `make check-full`. Never bypass them with `--no-verify`.

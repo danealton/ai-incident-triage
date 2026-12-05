@@ -66,8 +66,8 @@ addopts = "-q --ignore=mutants --ignore=scripts/mutants"
 
 [tool.coverage.run]
 branch = true
-source = ["src/triage", "scripts/context_gen"]
-omit = ["*/test_*.py", "*/conftest.py", "scripts/context_gen/__main__.py"]
+source = ["src/triage", "scripts/context_gen", "scripts/commit_msg"]
+omit = ["*/test_*.py", "*/conftest.py", "*/__main__.py"]
 
 [tool.coverage.report]
 fail_under = 100

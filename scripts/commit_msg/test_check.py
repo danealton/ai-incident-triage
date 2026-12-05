@@ -3,6 +3,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+
 from commit_msg.check import main, problems
 
 SUBJECT = "ДЗ №4: формат сообщения коммита"
@@ -48,17 +49,17 @@ def test_subject_boundary(length: int, count: int) -> None:
 
 
 def test_rejects_empty_subject() -> None:
-    found = problems("\n\n- пункт\n")
+    assert problems("\n\n- пункт\n") == ["строка 1: пустой заголовок"]
 
-    assert len(found) == 1
-    assert "заголовок" in found[0]
+
+def test_rejects_empty_message() -> None:
+    assert problems("") == ["строка 1: пустой заголовок"]
 
 
 def test_requires_blank_second_line() -> None:
     found = problems(f"{SUBJECT}\n- пункт сразу под заголовком\n")
 
-    assert len(found) == 1
-    assert "строка 2" in found[0]
+    assert found == ["строка 2: после заголовка нужна пустая строка"]
 
 
 def test_rejects_prose_line() -> None:
@@ -66,6 +67,13 @@ def test_rejects_prose_line() -> None:
 
     assert len(found) == 1
     assert "строка 4" in found[0]
+
+
+def test_checks_lines_after_blank_line() -> None:
+    found = problems(f"{SUBJECT}\n\n- пункт\n\nабзац после пустой строки\n")
+
+    assert len(found) == 1
+    assert "строка 5" in found[0]
 
 
 def test_rejects_continuation_before_first_bullet() -> None:
