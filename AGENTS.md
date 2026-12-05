@@ -45,6 +45,12 @@ Module roles come from module docstrings.
 (`Triager`) and boundary checks. Read before changing layers, ports or `import-linter` contracts;
 a decision that contradicts an ADR needs a new ADR.
 
+### Security
+
+[`docs/security/threat-model.md`](docs/security/threat-model.md) — trust boundaries, OWASP LLM threats
+(LLM01, LLM02, LLM05, LLM10) and what closes each. Read before touching input handling, config and
+secrets, or the LLM adapter; update it when a new external channel or data store appears.
+
 ### Deferred review items
 
 [`docs/backlog.md`](docs/backlog.md) — mentor recommendations postponed on purpose.
@@ -115,6 +121,18 @@ Practices:
 - Never commit secrets. `.env` and `*.key`/`*.pem` are gitignored — keep it that way.
 
 ## Safety
+
+Security rules (the threat model explains why):
+
+- New packages only after a check against slopsquatting: exact name on PyPI, author and
+  repository, release age, downloads — and the human's consent. Install with `uv add` only.
+- Never read, print or commit `.env` / `.env.*` (`.env.example` is fine); never hardcode secrets —
+  config goes through `Settings`, keys as `SecretStr`. `.claude/settings.json` denies `Read`/`Edit`
+  of these files; this is one layer, not a boundary — shell commands bypass it (the `rtk` hook
+  rewrites `cat`, `grep -r` never names the file), so the rule above still applies.
+- No `shell=True`, `eval`/`exec`, `pickle`, `yaml.load` without `SafeLoader`.
+- Never suppress a security finding (`# noqa: S…`, `# nosec`, `--ignore-vuln`, a gitleaks allowlist)
+  without a reason on the same line and the human's consent.
 
 - Destructive commands (`rm -rf`, `git push --force`, `DROP TABLE`, `git reset --hard`)
   require explicit user confirmation — the global Claude Code settings enforce an `ask` prompt.
