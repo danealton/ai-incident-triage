@@ -1,4 +1,4 @@
-.PHONY: install check check-full lint typecheck boundaries test cov mutants audit docs docs-check dev
+.PHONY: install check check-full lint typecheck boundaries test cov mutants audit secrets docs docs-check dev
 
 install:
 	uv sync
@@ -48,16 +48,20 @@ audit:
 	uv run pip-audit -r .audit-requirements.txt --disable-pip --require-hashes; \
 	status=$$?; rm -f .audit-requirements.txt; exit $$status
 
+# Секреты во всей истории git (gitleaks — системный, brew install gitleaks).
+secrets:
+	gitleaks git --redact --no-banner
+
 docs:
 	PYTHONPATH=scripts uv run python -m context_gen
 
 docs-check:
 	PYTHONPATH=scripts uv run python -m context_gen --check
 
-# Быстрый гейт — перед каждым коммитом; аудит и мутации (~1,5 мин) — в check-full перед PR и в CI.
+# Быстрый гейт — перед каждым коммитом; аудит, секреты по истории и мутации — в check-full перед PR и в CI.
 check: lint typecheck boundaries cov docs-check
 
-check-full: check audit mutants
+check-full: check audit secrets mutants
 
 dev:
 	uv run uvicorn triage.main:app --reload

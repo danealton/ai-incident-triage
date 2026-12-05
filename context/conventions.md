@@ -42,7 +42,9 @@
   первые два гейта дают CRAP < 10.
 - Гейты безопасности: SAST — правила `S` (bandit) в `ruff` (`make lint`; в
   тестах разрешён только `S101`), уязвимости зависимостей из `uv.lock` —
-  `pip-audit` (`make audit`, в `check-full`: ходит в сеть).
+  `pip-audit` (`make audit`, в `check-full`: ходит в сеть), секреты — `gitleaks`
+  (staged-изменения в хуке `commit-msg`, вся история — `make secrets`, в
+  `check-full`).
 - Мутации — два инструмента, у каждого своя зона (`make mutants`):
   - `mutmut` — тела функций без декораторов: `src/triage`, генератор, проверка
     сообщения коммита;

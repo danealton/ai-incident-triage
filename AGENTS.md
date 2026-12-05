@@ -57,9 +57,10 @@ Read it before writing the spec for a new week; remove an item in the PR that do
 
 ## Commands
 
-- `make check` — fast gate: lint + typecheck + layer boundaries + tests under coverage (incl. Hypothesis properties) + docs-check. **Must pass before every commit**
+- `make check` — fast gate: lint (incl. `ruff` `S` security rules) + typecheck + layer boundaries + tests under coverage (incl. Hypothesis properties) + docs-check. **Must pass before every commit**
   (the only exception is a TDD red commit, see Git workflow).
-- `make check-full` — `make check` + mutation testing (~1.5 min). **Must pass before every push to a PR**;
+- `make check-full` — `make check` + dependency audit + secrets scan of git history + mutation testing
+  (~4.5 min). **Must pass before every push to a PR**;
   CI runs it on every PR and push to `main` (`.github/workflows/check.yml`).
 - `make boundaries` — `lint-imports`: layer contracts from `pyproject.toml`. Layers `main` → `infrastructure` →
   `application` → `domain`, exhaustive: every new module in `triage` must belong to a layer. Domain and
@@ -67,6 +68,8 @@ Read it before writing the spec for a new week; remove an item in the PR that do
 - `make lint` / `make typecheck` / `make test` / `make docs-check` / `make dev` — individual steps.
 - `make cov` — tests under coverage (branches); fails below 100% for `src/triage`, `scripts/context_gen` and `scripts/commit_msg`.
 - `make mutants` — mutation testing (`mutmut`, plus `cosmic-ray` for endpoints and model fields); fails on any surviving mutant.
+- `make audit` — `pip-audit` over `uv.lock` (needs network). `make secrets` — `gitleaks` over the whole
+  git history (`brew install gitleaks`).
 - `make docs` — regenerate `context/` after code changes.
 - Prefer `rtk`-wrapped commands to save tokens: `rtk pytest`, `rtk mypy`, `rtk git`, `rtk gh`.
 
@@ -102,8 +105,9 @@ Practices:
   subject ≤ 72 chars; then a blank line and a body of `- ` bullets, one change per
   bullet with its reason; continuation and nested bullets indented by two spaces;
   body lines ≤ 72 chars. A subject-only message is fine.
-- Git hooks (`make install` sets `core.hooksPath=.githooks`) enforce the gates: `commit-msg` runs
-  `make check` (only lint + typecheck for a commit whose subject has «(красный)»), `pre-push` runs
+- Git hooks (`make install` sets `core.hooksPath=.githooks`) enforce the gates: `commit-msg` checks
+  the message format, scans staged changes with `gitleaks`, then runs `make check` (only lint +
+  typecheck for a commit whose subject has «(красный)»), `pre-push` runs
   `make check-full`. Never bypass them with `--no-verify`.
 - TDD red → green: a red commit may contain only new failing tests plus the
   signature stubs they import (lint and typecheck stay green); the next commit
