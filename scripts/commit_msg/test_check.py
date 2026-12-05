@@ -40,12 +40,12 @@ def test_accepts_bullets_with_continuation_and_nesting() -> None:
     assert problems(VALID) == []
 
 
-@pytest.mark.parametrize(("length", "count"), [(72, 0), (73, 1)])
-def test_subject_boundary(length: int, count: int) -> None:
-    found = problems("з" * length + "\n")
-
-    assert len(found) == count
-    assert all("73" in problem for problem in found)
+@pytest.mark.parametrize(
+    ("length", "expected"),
+    [(72, []), (73, ["строка 1: длина заголовка 73, максимум 72"])],
+)
+def test_subject_boundary(length: int, expected: list[str]) -> None:
+    assert problems("з" * length + "\n") == expected
 
 
 def test_rejects_empty_subject() -> None:
@@ -83,13 +83,13 @@ def test_rejects_continuation_before_first_bullet() -> None:
     assert "строка 3" in found[0]
 
 
-@pytest.mark.parametrize(("length", "count"), [(72, 0), (73, 1)])
-def test_body_line_boundary(length: int, count: int) -> None:
+@pytest.mark.parametrize(
+    ("length", "expected"), [(72, []), (73, ["строка 3: длина 73, максимум 72"])]
+)
+def test_body_line_boundary(length: int, expected: list[str]) -> None:
     line = "- " + "т" * (length - 2)
-    found = problems(f"{SUBJECT}\n\n{line}\n")
 
-    assert len(found) == count
-    assert all("строка 3" in problem and "73" in problem for problem in found)
+    assert problems(f"{SUBJECT}\n\n{line}\n") == expected
 
 
 def test_ignores_git_comments_and_scissors() -> None:
