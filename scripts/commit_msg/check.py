@@ -22,7 +22,7 @@ def _subject_problems(subject: str) -> list[str]:
     if not subject.strip():
         return ["строка 1: пустой заголовок"]
     if len(subject) > MAX_LINE:
-        return [f"строка 1: заголовок {len(subject)} символов, максимум {MAX_LINE}"]
+        return [f"строка 1: длина заголовка {len(subject)}, максимум {MAX_LINE}"]
     return []
 
 
@@ -39,7 +39,7 @@ def _body_problems(lines: list[str]) -> list[str]:
                 f"строка {number}: тело — пункты «{BULLET}» и продолжения с отступом"
             )
         if len(line) > MAX_LINE:
-            found.append(f"строка {number}: {len(line)} символов, максимум {MAX_LINE}")
+            found.append(f"строка {number}: длина {len(line)}, максимум {MAX_LINE}")
     return found
 
 
