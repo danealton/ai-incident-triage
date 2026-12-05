@@ -201,8 +201,9 @@ Alternatives — (1) плоский пакет с запретами тольк�
 
 ## Negative Constraints
 
-- Новые зависимости — только `import-linter` и `pip-audit` (dev);
-  `gitleaks` — системный, через Homebrew.
+- Новые зависимости — только `import-linter`, `pip-audit` и
+  `schemathesis` (dev; добавлен решением раздела 4.3); `gitleaks` —
+  системный, через Homebrew.
 - Без LLM SDK и LLM-адаптера — это неделя 3.
 - Без БД: репозиторий остаётся in-memory.
 - Контракт HTTP — прежний, кроме лимитов из раздела 4.1.

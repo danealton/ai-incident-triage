@@ -17,3 +17,4 @@ dist/
 # Tooling output
 .coverage
 mutants/
+.audit-requirements.txt
