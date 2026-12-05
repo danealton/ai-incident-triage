@@ -1,4 +1,4 @@
-.PHONY: install check check-full lint typecheck boundaries test cov mutants docs docs-check dev
+.PHONY: install check check-full lint typecheck boundaries test cov mutants audit docs docs-check dev
 
 install:
 	uv sync
@@ -42,16 +42,22 @@ mutants:
 	@uv run cr-report mutants/cosmic-ray.sqlite | grep -q "^surviving mutants: 0 " \
 		|| { uv run cr-report --surviving-only --show-diff mutants/cosmic-ray.sqlite; exit 1; }
 
+# Уязвимости зависимостей из uv.lock (с хешами); ходит в сеть — не на коммит.
+audit:
+	uv export --format requirements-txt --no-emit-project --quiet -o .audit-requirements.txt
+	uv run pip-audit -r .audit-requirements.txt --disable-pip --require-hashes; \
+	status=$$?; rm -f .audit-requirements.txt; exit $$status
+
 docs:
 	PYTHONPATH=scripts uv run python -m context_gen
 
 docs-check:
 	PYTHONPATH=scripts uv run python -m context_gen --check
 
-# Быстрый гейт — перед каждым коммитом; мутации (~1,5 мин) — в check-full перед PR и в CI.
+# Быстрый гейт — перед каждым коммитом; аудит и мутации (~1,5 мин) — в check-full перед PR и в CI.
 check: lint typecheck boundaries cov docs-check
 
-check-full: check mutants
+check-full: check audit mutants
 
 dev:
 	uv run uvicorn triage.main:app --reload

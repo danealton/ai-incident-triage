@@ -30,6 +30,7 @@ dev = [
     "import-linter>=2.17",
     "mutmut>=3.9.0",
     "mypy>=2.4.1",
+    "pip-audit>=2.10.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
     "schemathesis==4.34.4",
@@ -40,7 +41,14 @@ src = ["src"]
 extend-exclude = ["mutants", "scripts/mutants"]
 
 [tool.ruff.lint]
-extend-select = ["C901"]
+# S — правила bandit (SAST).
+extend-select = ["C901", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# В тестах assert — механизм pytest, а не проверка в рантайме.
+"tests/**" = ["S101"]
+"scripts/**/test_*.py" = ["S101"]
+"scripts/**/conftest.py" = ["S101"]
 
 [tool.ruff.lint.mccabe]
 # risk-gate: CC < 10; при 100% покрытии CRAP = CC, порог CRAP < 10 выполняется.
