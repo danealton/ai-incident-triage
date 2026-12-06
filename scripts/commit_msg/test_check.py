@@ -128,6 +128,17 @@ def test_accepts_final_trailer_paragraph() -> None:
     assert problems(message) == []
 
 
+def test_accepts_trailers_followed_by_editor_comments() -> None:
+    message = (
+        f"{VALID}\n"
+        "Co-authored-by: Имя Фамилия <name@example.com>\n"
+        "\n"
+        "# Please enter the commit message for your changes.\n"
+    )
+
+    assert problems(message) == []
+
+
 def test_rejects_trailer_among_bullets() -> None:
     found = problems(f"{SUBJECT}\n\n- пункт\nCo-authored-by: Имя <name@example.com>\n")
 
