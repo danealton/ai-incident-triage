@@ -104,6 +104,48 @@ def test_ignores_git_comments_and_scissors() -> None:
     assert problems(message) == []
 
 
+SHA = "4f16c80" + "0" * 33
+PROSE = "тело — пункты «- » и продолжения с отступом"
+
+
+def test_accepts_revert_body_generated_by_git() -> None:
+    assert problems(f'Revert "{SUBJECT}"\n\nThis reverts commit {SHA}.\n') == []
+
+
+def test_rejects_revert_line_without_full_sha() -> None:
+    found = problems(f'Revert "{SUBJECT}"\n\nThis reverts commit 4f16c80.\n')
+
+    assert found == [f"строка 3: {PROSE}"]
+
+
+def test_accepts_final_trailer_paragraph() -> None:
+    message = (
+        f"{VALID}\n"
+        "Co-authored-by: Имя Фамилия <name@example.com>\n"
+        "Signed-off-by: Daniil <d@example.com>\n"
+    )
+
+    assert problems(message) == []
+
+
+def test_rejects_trailer_among_bullets() -> None:
+    found = problems(f"{SUBJECT}\n\n- пункт\nCo-authored-by: Имя <name@example.com>\n")
+
+    assert found == [f"строка 4: {PROSE}"]
+
+
+def test_rejects_trailer_paragraph_before_bullets() -> None:
+    found = problems(f"{SUBJECT}\n\nCo-authored-by: Имя <name@example.com>\n\n- пункт\n")
+
+    assert found == [f"строка 3: {PROSE}"]
+
+
+def test_rejects_final_paragraph_mixing_trailer_and_prose() -> None:
+    found = problems(f"{SUBJECT}\n\n- пункт\n\nCo-authored-by: Имя <n@e.com>\nи ещё текст\n")
+
+    assert found == [f"строка 5: {PROSE}", f"строка 6: {PROSE}"]
+
+
 def test_main_reports_to_stderr_with_exit_1(
     message_file: MessageFile, capsys: pytest.CaptureFixture[str]
 ) -> None:
