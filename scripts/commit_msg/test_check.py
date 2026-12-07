@@ -118,6 +118,57 @@ def test_rejects_revert_line_without_full_sha() -> None:
     assert found == [f"строка 3: {PROSE}"]
 
 
+LONG = "з" * 70
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [
+        "Merge remote-tracking branch 'origin/main' into feature/architecture-security",
+        f'Revert "{LONG}"',
+        f"fixup! {LONG}",
+        f"squash! {LONG}",
+        f"amend! {LONG}",
+    ],
+    ids=["merge", "revert", "fixup", "squash", "amend"],
+)
+def test_accepts_long_subject_written_by_git(subject: str) -> None:
+    assert problems(subject + "\n") == []
+
+
+@pytest.mark.parametrize(
+    "subject",
+    [f"Revert {LONG}", f"Merged {LONG}", f"fixup {LONG}"],
+    ids=["revert-without-quote", "merged", "fixup-without-bang"],
+)
+def test_checks_length_of_subject_only_resembling_git(subject: str) -> None:
+    assert problems(subject + "\n") == [
+        f"строка 1: длина заголовка {len(subject)}, максимум 72"
+    ]
+
+
+def test_checks_body_under_subject_written_by_git() -> None:
+    found = problems(f"fixup! {SUBJECT}\n\nабзац без маркера\n")
+
+    assert found == [f"строка 3: {PROSE}"]
+
+
+def test_accepts_revert_of_merge_body_generated_by_git() -> None:
+    message = (
+        f'Revert "{SUBJECT}"\n\n'
+        f"This reverts commit {SHA}, reversing\n"
+        f"changes made to {'1' * 40}.\n"
+    )
+
+    assert problems(message) == []
+
+
+def test_rejects_merge_revert_line_without_full_sha() -> None:
+    message = f'Revert "{SUBJECT}"\n\nThis reverts commit {SHA}, reversing\nchanges made to 1.\n'
+
+    assert problems(message) == [f"строка 4: {PROSE}"]
+
+
 def test_accepts_final_trailer_paragraph() -> None:
     message = (
         f"{VALID}\n"
