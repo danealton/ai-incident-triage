@@ -126,6 +126,8 @@ Practices:
   signature stubs they import (lint and typecheck stay green); the next commit
   must make them pass. PRs are squash-merged, so `main` never sees a red commit.
 - Never commit secrets. `.env` and `*.key`/`*.pem` are gitignored — keep it that way.
+- Dependabot (`.github/dependabot.yml`) opens weekly grouped PRs for action SHAs and `uv.lock`
+  (7-day cooldown); CI gates them like any PR. The `gitleaks` version in CI is updated by hand.
 
 ## Safety
 
