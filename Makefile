@@ -44,7 +44,7 @@ mutants:
 
 # Уязвимости зависимостей из uv.lock (с хешами); ходит в сеть — не на коммит.
 audit:
-	uv export --format requirements-txt --no-emit-project --quiet -o .audit-requirements.txt
+	uv export --locked --format requirements-txt --no-emit-project --quiet -o .audit-requirements.txt
 	ignore=$$(PYTHONPATH=scripts uv run python -m audit_ignore .pip-audit-ignore) && \
 	uv run pip-audit -r .audit-requirements.txt --disable-pip --require-hashes $$ignore; \
 	status=$$?; rm -f .audit-requirements.txt; exit $$status
@@ -54,9 +54,11 @@ secrets:
 	gitleaks git --redact --no-banner
 
 # Ночной прогон: свежие CVE для неизменного uv.lock и Hypothesis со случайным seed.
+# Тесты идут и после упавшего аудита, как в CI: одна поломка не скрывает другую.
 nightly:
-	$(MAKE) audit
-	uv run pytest --hypothesis-profile=nightly
+	$(MAKE) audit; audit=$$?; \
+	uv run pytest --hypothesis-profile=nightly; tests=$$?; \
+	exit $$((audit | tests))
 
 docs:
 	PYTHONPATH=scripts uv run python -m context_gen
