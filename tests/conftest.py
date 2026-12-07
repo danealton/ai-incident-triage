@@ -13,6 +13,9 @@ from triage.main import app, get_service
 settings.register_profile(
     "gate", max_examples=200, derandomize=True, database=None, deadline=None
 )
+# Ночной прогон CI (--hypothesis-profile=nightly): случайный seed и больше примеров
+# находят то, чего не видит фиксированная выборка гейта.
+settings.register_profile("nightly", max_examples=1000, database=None, deadline=None)
 settings.load_profile("gate")
 
 

@@ -78,6 +78,9 @@ Read it before writing the spec for a new week; remove an item in the PR that do
 - `make audit` — `pip-audit` over `uv.lock` (needs network); exceptions come from
   `.pip-audit-ignore` (`scripts/audit_ignore`). `make secrets` — `gitleaks` over the whole
   git history (`brew install gitleaks`).
+- `make nightly` — `make audit` + all tests with the Hypothesis profile `nightly` (random seed,
+  1000 examples; the gate's profile is fixed). `.github/workflows/nightly.yml` runs the same
+  steps daily on `main`; a failure there is a bug: pin its counterexample as a test.
 - `make docs` — regenerate `context/` after code changes.
 - Prefer `rtk`-wrapped commands to save tokens: `rtk pytest`, `rtk mypy`, `rtk git`, `rtk gh`.
 

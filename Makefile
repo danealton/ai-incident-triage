@@ -1,4 +1,4 @@
-.PHONY: install check check-full lint typecheck boundaries test cov mutants audit secrets docs docs-check dev
+.PHONY: install check check-full lint typecheck boundaries test cov mutants audit secrets nightly docs docs-check dev
 
 install:
 	uv sync
@@ -52,6 +52,11 @@ audit:
 # Секреты во всей истории git (gitleaks — системный, brew install gitleaks).
 secrets:
 	gitleaks git --redact --no-banner
+
+# Ночной прогон: свежие CVE для неизменного uv.lock и Hypothesis со случайным seed.
+nightly:
+	$(MAKE) audit
+	uv run pytest --hypothesis-profile=nightly
 
 docs:
 	PYTHONPATH=scripts uv run python -m context_gen

@@ -46,6 +46,9 @@
   в `.pip-audit-ignore`, с причиной и сроком пересмотра), секреты — `gitleaks`
   (staged-изменения в хуке `commit-msg`, вся история — `make secrets`, в
   `check-full`).
+- Hypothesis: гейт — профиль `gate` (фиксированная выборка, 200 примеров);
+  ночной прогон (`make nightly`, `.github/workflows/nightly.yml`) — профиль
+  `nightly` со случайным seed и `make audit` по `main`.
 - Мутации — два инструмента, у каждого своя зона (`make mutants`):
   - `mutmut` — тела функций без декораторов: `src/triage`, генератор, проверка
     сообщения коммита, разбор исключений `pip-audit`;
