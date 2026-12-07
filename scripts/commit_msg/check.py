@@ -10,8 +10,12 @@ BULLET = "- "
 CONTINUATION = "  "
 # Строка, после которой git (commit -v) дописывает дифф; ниже не проверяем.
 SCISSORS = "# ------------------------ >8 ------------------------"
-# Строки, которые пишет сам git: тело git revert и трейлеры (Co-authored-by: …).
-REVERT = re.compile(r"This reverts commit [0-9a-f]{40}\.")
+# Строки, которые пишет сам git: заголовки merge, revert, fixup; тело git revert
+# (у merge-коммита — две строки) и трейлеры (Co-authored-by: …).
+GIT_SUBJECTS = ("Merge ", 'Revert "', "fixup! ", "squash! ", "amend! ")
+REVERT = re.compile(
+    r"This reverts commit [0-9a-f]{40}(\.|, reversing)|changes made to [0-9a-f]{40}\."
+)
 TRAILER = re.compile(r"[A-Za-z0-9-]+: \S")
 
 
@@ -26,7 +30,7 @@ def problems(message: str) -> list[str]:
 def _subject_problems(subject: str) -> list[str]:
     if not subject.strip():
         return ["строка 1: пустой заголовок"]
-    if len(subject) > MAX_LINE:
+    if len(subject) > MAX_LINE and not subject.startswith(GIT_SUBJECTS):
         return [f"строка 1: длина заголовка {len(subject)}, максимум {MAX_LINE}"]
     return []
 

@@ -116,6 +116,7 @@ Practices:
   subject ≤ 72 chars; then a blank line and a body of `- ` bullets, one change per
   bullet with its reason; continuation and nested bullets indented by two spaces;
   body lines ≤ 72 chars. A subject-only message is fine. Lines git writes itself pass:
+  subjects starting with `Merge `, `Revert "`, `fixup! `, `squash! `, `amend! ` (any length),
   `This reverts commit <sha>.` and a final paragraph of trailers (`Co-authored-by: …`).
   With `git commit -F` lines starting with `#` stay in the commit unchecked — don't write them.
 - Git hooks (`make install` sets `core.hooksPath=.githooks`) enforce the gates: `commit-msg` checks
