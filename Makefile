@@ -45,7 +45,8 @@ mutants:
 # Уязвимости зависимостей из uv.lock (с хешами); ходит в сеть — не на коммит.
 audit:
 	uv export --format requirements-txt --no-emit-project --quiet -o .audit-requirements.txt
-	uv run pip-audit -r .audit-requirements.txt --disable-pip --require-hashes; \
+	ignore=$$(PYTHONPATH=scripts uv run python -m audit_ignore .pip-audit-ignore) && \
+	uv run pip-audit -r .audit-requirements.txt --disable-pip --require-hashes $$ignore; \
 	status=$$?; rm -f .audit-requirements.txt; exit $$status
 
 # Секреты во всей истории git (gitleaks — системный, brew install gitleaks).

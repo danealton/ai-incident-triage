@@ -72,9 +72,11 @@ Read it before writing the spec for a new week; remove an item in the PR that do
   `application` → `domain`, exhaustive: every new module in `triage` must belong to a layer. Domain and
   application never import web frameworks, LLM SDKs, HTTP clients or DB libraries (list in `pyproject.toml`).
 - `make lint` / `make typecheck` / `make test` / `make docs-check` / `make dev` — individual steps.
-- `make cov` — tests under coverage (branches); fails below 100% for `src/triage`, `scripts/context_gen` and `scripts/commit_msg`.
+- `make cov` — tests under coverage (branches); fails below 100% for `src/triage`, `scripts/context_gen`,
+  `scripts/commit_msg` and `scripts/audit_ignore`.
 - `make mutants` — mutation testing (`mutmut`, plus `cosmic-ray` for endpoints and model fields); fails on any surviving mutant.
-- `make audit` — `pip-audit` over `uv.lock` (needs network). `make secrets` — `gitleaks` over the whole
+- `make audit` — `pip-audit` over `uv.lock` (needs network); exceptions come from
+  `.pip-audit-ignore` (`scripts/audit_ignore`). `make secrets` — `gitleaks` over the whole
   git history (`brew install gitleaks`).
 - `make docs` — regenerate `context/` after code changes.
 - Prefer `rtk`-wrapped commands to save tokens: `rtk pytest`, `rtk mypy`, `rtk git`, `rtk gh`.
@@ -134,7 +136,9 @@ Security rules (the threat model explains why):
   rewrites `cat`, `grep -r` never names the file), so the rule above still applies.
 - No `shell=True`, `eval`/`exec`, `pickle`, `yaml.load` without `SafeLoader`.
 - Never suppress a security finding (`# noqa: S…`, `# nosec`, `--ignore-vuln`, a gitleaks allowlist)
-  without a reason on the same line and the human's consent.
+  without a reason on the same line and the human's consent. A vulnerability exception goes
+  only into `.pip-audit-ignore` as `ID  # reason; пересмотр до YYYY-MM-DD`; after that date
+  `make audit` fails until someone reviews it.
 
 - Destructive commands (`rm -rf`, `git push --force`, `DROP TABLE`, `git reset --hard`)
   require explicit user confirmation — the global Claude Code settings enforce an `ask` prompt.

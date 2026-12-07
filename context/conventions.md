@@ -34,7 +34,7 @@
 - Запуск: `make test`; перед коммитом — `make check` (без мутаций), перед пушем
   в PR — `make check-full` (с мутациями, его же гоняет CI).
 - Тесты тулинга лежат рядом с его кодом (`scripts/context_gen/`, `scripts/commit_msg/`,
-  файлы `test_*.py`);
+  `scripts/audit_ignore/`, файлы `test_*.py`);
   `scripts/` в `pythonpath`, `testpaths` и путях ruff/mypy.
 - Гейты качества (скилл `refactoring`): цикломатическая сложность функции < 10
   (`ruff`, правило `C901`), покрытие строк и веток 100% (`make cov`), ни одного
@@ -42,12 +42,13 @@
   первые два гейта дают CRAP < 10.
 - Гейты безопасности: SAST — правила `S` (bandit) в `ruff` (`make lint`; в
   тестах разрешён только `S101`), уязвимости зависимостей из `uv.lock` —
-  `pip-audit` (`make audit`, в `check-full`: ходит в сеть), секреты — `gitleaks`
+  `pip-audit` (`make audit`, в `check-full`: ходит в сеть; исключения — только
+  в `.pip-audit-ignore`, с причиной и сроком пересмотра), секреты — `gitleaks`
   (staged-изменения в хуке `commit-msg`, вся история — `make secrets`, в
   `check-full`).
 - Мутации — два инструмента, у каждого своя зона (`make mutants`):
   - `mutmut` — тела функций без декораторов: `src/triage`, генератор, проверка
-    сообщения коммита;
+    сообщения коммита, разбор исключений `pip-audit`;
   - `cosmic-ray` — то, чего `mutmut` не видит: эндпоинты (функции с
     декораторами) и поля моделей на уровне класса — `src/triage/main.py`,
     `src/triage/domain/models.py` (конфиг — `cosmic-ray.toml`). Он пишет мутантов
