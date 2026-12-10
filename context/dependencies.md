@@ -7,21 +7,38 @@
 ```mermaid
 graph LR
     triage["triage"]
-    triage_config["triage.config"]
+    triage_application["triage.application"]
+    triage_application_service["triage.application.service"]
+    triage_domain["triage.domain"]
+    triage_domain_errors["triage.domain.errors"]
+    triage_domain_lifecycle["triage.domain.lifecycle"]
+    triage_domain_models["triage.domain.models"]
+    triage_domain_ports["triage.domain.ports"]
+    triage_infrastructure["triage.infrastructure"]
+    triage_infrastructure_config["triage.infrastructure.config"]
+    triage_infrastructure_heuristic["triage.infrastructure.heuristic"]
+    triage_infrastructure_memory["triage.infrastructure.memory"]
     triage_main["triage.main"]
-    triage_models["triage.models"]
-    triage_service["triage.service"]
-    triage_store["triage.store"]
-    triage_main --> triage_config
-    triage_main --> triage_models
-    triage_main --> triage_service
-    triage_main --> triage_store
-    triage_service --> triage_models
-    triage_store --> triage_models
+    triage_application_service --> triage_domain
+    triage_application_service --> triage_domain_errors
+    triage_application_service --> triage_domain_lifecycle
+    triage_application_service --> triage_domain_models
+    triage_application_service --> triage_domain_ports
+    triage_domain_lifecycle --> triage_domain_errors
+    triage_domain_lifecycle --> triage_domain_models
+    triage_domain_ports --> triage_domain_models
+    triage_infrastructure_heuristic --> triage_domain_models
+    triage_infrastructure_memory --> triage_domain_models
+    triage_main --> triage_application_service
+    triage_main --> triage_domain_errors
+    triage_main --> triage_domain_models
+    triage_main --> triage_infrastructure_config
+    triage_main --> triage_infrastructure_heuristic
+    triage_main --> triage_infrastructure_memory
 ```
 
-- **Точки входа** (не импортируются внутри пакета): `triage`, `triage.main`
-- **Хабы** (импортируются ≥ 2 модулями): `triage.models` (3)
+- **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.main`
+- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (6), `triage.domain.errors` (3)
 
 ## Сторонние пакеты
 
@@ -29,19 +46,22 @@ graph LR
 
 | Пакет | Группа | Ограничение | Версия | Где используется |
 | :--- | :--- | :--- | :--- | :--- |
-| `fastapi` | runtime | `>=0.165.0` | 0.165.0 | `src/triage/main.py`, `tests/test_api.py`, `tests/test_properties.py`, `tests/test_validation.py` |
-| `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/models.py` |
-| `pydantic-settings` | runtime | `>=2.16.3` | 2.16.3 | `src/triage/config.py` |
+| `fastapi` | runtime | `>=0.165.0` | 0.165.0 | `src/triage/main.py`, `tests/test_api.py`, `tests/test_body_limit.py`, `tests/test_properties.py`, `tests/test_validation.py` |
+| `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/domain/models.py`, `src/triage/infrastructure/config.py`, `src/triage/main.py`, `tests/test_config.py` |
+| `pydantic-settings` | runtime | `>=2.16.3` | 2.16.3 | `src/triage/infrastructure/config.py` |
 | `uvicorn` | runtime | `>=0.54.0` | 0.54.0 | `src/triage/__init__.py` |
 | `cosmic-ray` | dev | `>=8.9.0` | 8.9.0 | CLI в `Makefile` |
 | `coverage` | dev | `>=7.18.0` | 7.18.0 | CLI в `Makefile` |
 | `httpx2` | dev | `>=2.16.2` | 2.16.2 | напрямую не импортируется |
-| `hypothesis` | dev | `>=6.170.28` | 6.170.28 | `tests/conftest.py`, `tests/test_properties.py` |
+| `hypothesis` | dev | `>=6.170.28` | 6.170.28 | `tests/conftest.py`, `tests/test_api_fuzz.py`, `tests/test_properties.py` |
+| `import-linter` | dev | `>=2.17` | 2.17 | напрямую не импортируется |
 | `mutmut` | dev | `>=3.9.0` | 3.9.0 | CLI в `Makefile` |
 | `mypy` | dev | `>=2.4.1` | 2.4.1 | CLI в `Makefile` |
-| `pytest` | dev | `>=9.2.0` | 9.2.0 | `tests/conftest.py`, `tests/test_properties.py`, `tests/test_store.py`, `tests/test_validation.py` |
+| `pip-audit` | dev | `>=2.10.1` | 2.10.1 | CLI в `Makefile` |
+| `pytest` | dev | `>=9.2.0` | 9.2.0 | `tests/conftest.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_body_limit.py`, `tests/test_config.py`, `tests/test_lifecycle.py`, `tests/test_properties.py`, `tests/test_service.py`, `tests/test_validation.py` |
 | `ruff` | dev | `>=0.17.6` | 0.17.6 | CLI в `Makefile` |
+| `schemathesis` | dev | `==4.34.4` | 4.34.4 | `tests/test_api_fuzz.py` |
 
 ## Импортируются, но не объявлены в `pyproject.toml`
 
-Нет.
+- `fakes` — в `tests/test_service.py`

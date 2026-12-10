@@ -1,8 +1,8 @@
 from fastapi.testclient import TestClient
 
+from triage.application.service import IncidentService
+from triage.domain.models import IncidentIn
 from triage.main import app
-from triage.models import IncidentIn
-from triage.store import IncidentStore
 
 client = TestClient(app)
 
@@ -23,9 +23,9 @@ def test_keeps_incidents_between_requests_without_override() -> None:
     assert response.json()["title"] == "DB timeout"
 
 
-def test_lists_incidents_from_injected_store(store: IncidentStore) -> None:
-    first = store.add(LOGIN_FAILS)
-    second = store.add(IncidentIn(title="DB timeout", description="deadlock"))
+def test_lists_incidents_from_injected_service(service: IncidentService) -> None:
+    first = service.create(LOGIN_FAILS)
+    second = service.create(IncidentIn(title="DB timeout", description="deadlock"))
 
     listed = client.get("/incidents").json()
 
@@ -33,7 +33,7 @@ def test_lists_incidents_from_injected_store(store: IncidentStore) -> None:
 
 
 class TestCreateIncident:
-    def test_returns_triaged_incident_with_triage(self, store: IncidentStore) -> None:
+    def test_returns_triaged_incident_with_triage(self, service: IncidentService) -> None:
         response = client.post(
             "/incidents", json={"title": "Login fails", "description": "401 on token refresh"}
         )
@@ -47,7 +47,7 @@ class TestCreateIncident:
         )
         assert body["triage"]["incident_id"] == body["id"]
 
-    def test_persists_triage_for_later_reads(self, store: IncidentStore) -> None:
+    def test_persists_triage_for_later_reads(self, service: IncidentService) -> None:
         created = client.post(
             "/incidents", json={"title": "Login fails", "description": "401"}
         ).json()
@@ -56,12 +56,12 @@ class TestCreateIncident:
 
         assert response.json() == created
 
-    def test_saves_incident_to_injected_store(self, store: IncidentStore) -> None:
+    def test_saves_incident_to_injected_service(self, service: IncidentService) -> None:
         client.post("/incidents", json={"title": "Login fails", "description": "401"})
 
-        assert [incident.title for incident in store.list()] == ["Login fails"]
+        assert [incident.title for incident in service.list()] == ["Login fails"]
 
-    def test_defaults_source_and_severity(self, store: IncidentStore) -> None:
+    def test_defaults_source_and_severity(self, service: IncidentService) -> None:
         body = client.post(
             "/incidents", json={"title": "Login fails", "description": "401"}
         ).json()
@@ -70,14 +70,14 @@ class TestCreateIncident:
 
 
 class TestGetIncident:
-    def test_returns_incident_from_injected_store(self, store: IncidentStore) -> None:
-        incident = store.add(LOGIN_FAILS)
+    def test_returns_incident_from_injected_service(self, service: IncidentService) -> None:
+        incident = service.create(LOGIN_FAILS)
 
         response = client.get(f"/incidents/{incident.id}")
 
         assert response.json() == incident.model_dump(mode="json")
 
-    def test_returns_404_for_unknown_id(self, store: IncidentStore) -> None:
+    def test_returns_404_for_unknown_id(self, service: IncidentService) -> None:
         response = client.get("/incidents/nope")
 
         assert (response.status_code, response.json()) == (
@@ -87,8 +87,8 @@ class TestGetIncident:
 
 
 class TestResolveIncident:
-    def test_returns_resolved_incident(self, store: IncidentStore) -> None:
-        incident = store.add(LOGIN_FAILS)
+    def test_returns_resolved_incident(self, service: IncidentService) -> None:
+        incident = service.create(LOGIN_FAILS)
 
         response = client.post(f"/incidents/{incident.id}/resolve")
 
@@ -96,7 +96,7 @@ class TestResolveIncident:
         body = response.json()
         assert (body["id"], body["status"]) == (incident.id, "resolved")
 
-    def test_returns_404_for_unknown_id(self, store: IncidentStore) -> None:
+    def test_returns_404_for_unknown_id(self, service: IncidentService) -> None:
         response = client.post("/incidents/nope/resolve")
 
         assert (response.status_code, response.json()) == (
@@ -104,9 +104,9 @@ class TestResolveIncident:
             {"detail": "incident not found"},
         )
 
-    def test_returns_409_for_resolved_incident(self, store: IncidentStore) -> None:
-        incident = store.add(LOGIN_FAILS)
-        store.resolve(incident.id)
+    def test_returns_409_for_resolved_incident(self, service: IncidentService) -> None:
+        incident = service.create(LOGIN_FAILS)
+        service.resolve(incident.id)
 
         response = client.post(f"/incidents/{incident.id}/resolve")
 

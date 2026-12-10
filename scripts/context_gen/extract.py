@@ -105,13 +105,14 @@ def _functions(body: list[ast.stmt]) -> tuple[FunctionFacts, ...]:
             line=node.lineno,
         )
         for node in body
-        if isinstance(node, ast.FunctionDef) and _is_public(node.name)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef) and _is_public(node.name)
     )
 
 
-def _signature(node: ast.FunctionDef) -> str:
+def _signature(node: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
+    prefix = "async " if isinstance(node, ast.AsyncFunctionDef) else ""
     returns = f" -> {ast.unparse(node.returns)}" if node.returns else ""
-    return f"{node.name}({ast.unparse(node.args)}){returns}"
+    return f"{prefix}{node.name}({ast.unparse(node.args)}){returns}"
 
 
 def _is_public(name: str) -> bool:
@@ -124,7 +125,10 @@ def _imported_names(tree: ast.Module) -> frozenset[str]:
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            # `from пакет import модуль`: имя может быть подмодулем. Лишние имена
+            # (классы, функции) отсеиваются сверкой со списком модулей пакета.
             names.add(node.module)
+            names.update(f"{node.module}.{alias.name}" for alias in node.names)
     return frozenset(names)
 
 

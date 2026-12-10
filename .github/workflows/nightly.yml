@@ -1,0 +1,27 @@
+# Ночной прогон по main: новые CVE в зависимостях при неизменном uv.lock и
+# Hypothesis со случайным seed (профиль nightly в tests/conftest.py). Гейт на PR
+# этого не ловит: аудит идёт только на изменения, выборка гейта фиксирована.
+# Расписание GitHub запускает только из ветки по умолчанию.
+name: nightly
+
+on:
+  schedule:
+    - cron: "0 3 * * *" # 03:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: make audit
+      # Падение аудита не должно скрывать результат Hypothesis, и наоборот.
+      - if: ${{ !cancelled() }}
+        run: uv run pytest --hypothesis-profile=nightly

@@ -1,12 +1,13 @@
 # Мутанты для мест, которые mutmut не видит: функции с декораторами (эндпоинты)
 # и поля моделей на уровне класса. Запуск — make mutants.
 [cosmic-ray]
-module-path = ["src/triage/main.py", "src/triage/models.py"]
+module-path = ["src/triage/main.py", "src/triage/domain/models.py"]
 timeout = 30.0
 excluded-modules = []
 # Без чтения и записи .pyc: мутант той же длины в ту же секунду иначе
-# подхватил бы устаревший байткод и «выжил».
-test-command = "env PYTHONDONTWRITEBYTECODE=1 PYTHONPYCACHEPREFIX=mutants/pycache uv run pytest -q -x -p no:cacheprovider tests"
+# подхватил бы устаревший байткод и «выжил». Фаззер Schemathesis — вне мутаций,
+# как и в mutmut (pyproject.toml).
+test-command = "env PYTHONDONTWRITEBYTECODE=1 PYTHONPYCACHEPREFIX=mutants/pycache uv run pytest -q -x -p no:cacheprovider --ignore=tests/test_api_fuzz.py tests"
 
 [cosmic-ray.distributor]
 name = "local"

@@ -5,6 +5,10 @@
 ## Код
 
 - Python 3.15, `mypy --strict`, `ruff`; новых зависимостей без обсуждения не добавлять.
+- Слои и направление импортов — в [architecture.md](architecture.md); их
+  проверяет `make boundaries` (`import-linter`, контракты в `pyproject.toml`),
+  часть `make check`. Нарушение границы не обходится `ignore_imports` без
+  решения в ADR.
 - Модели — pydantic v2; ограничения входа — через `Field(...)`, а не ручные проверки.
 - У каждого модуля `src/triage` — docstring в одну строку о его назначении:
   из неё генерируется [modules.md](modules.md).
@@ -13,8 +17,9 @@
 ## Ошибки
 
 - HTTP-ошибки поднимаются только в `src/triage/main.py` через `HTTPException`.
-- Доменные ошибки (`IncidentNotFoundError`, `InvalidTransitionError`)
-  поднимает стор; HTTP-слой переводит их в коды ответа (`404`, `409`).
+- Доменные ошибки (`IncidentNotFoundError`, `InvalidTransitionError`) —
+  в `triage.domain.errors`; поднимают правила переходов и сервис, HTTP-слой
+  переводит их в коды ответа (`404`, `409`).
 - Невалидный вход отдаёт pydantic/FastAPI (`422`), руками не дублируем.
   Свой обработчик `RequestValidationError` в `main.py` только убирает
   `input`, который нельзя закодировать в UTF-8.
@@ -22,22 +27,38 @@
 ## Тесты
 
 - `tests/`, pytest; HTTP — через `fastapi.testclient.TestClient`.
-- Швы: HTTP (`TestClient`), публичные методы `IncidentStore`, функция
-  `service.triage`; внутренности модулей тесты не трогают.
+- Швы: HTTP (`TestClient`), публичные методы `IncidentService`, функции
+  `triage.domain.lifecycle`, адаптеры портов (`HeuristicTriager`);
+  внутренности модулей тесты не трогают. Вместо моков — fake-реализации
+  портов из `tests/fakes.py`.
 - Запуск: `make test`; перед коммитом — `make check` (без мутаций), перед пушем
   в PR — `make check-full` (с мутациями, его же гоняет CI).
-- Тесты тулинга лежат рядом с его кодом (`scripts/context_gen/`, файлы `test_*.py`);
+- Тесты тулинга лежат рядом с его кодом (`scripts/context_gen/`, `scripts/commit_msg/`,
+  `scripts/audit_ignore/`, файлы `test_*.py`);
   `scripts/` в `pythonpath`, `testpaths` и путях ruff/mypy.
 - Гейты качества (скилл `refactoring`): цикломатическая сложность функции < 10
   (`ruff`, правило `C901`), покрытие строк и веток 100% (`make cov`), ни одного
   выжившего мутанта (`make mutants`). При 100% покрытии CRAP = CC, поэтому
   первые два гейта дают CRAP < 10.
+- Гейты безопасности: SAST — правила `S` (bandit) в `ruff` (`make lint`; в
+  тестах разрешён только `S101`), уязвимости зависимостей из `uv.lock` —
+  `pip-audit` (`make audit`, в `check-full`: ходит в сеть; исключения — только
+  в `.pip-audit-ignore`, с причиной и сроком пересмотра), секреты — `gitleaks`
+  (staged-изменения в хуке `commit-msg`, вся история — `make secrets`, в
+  `check-full`).
+- Hypothesis: гейт — профиль `gate` (фиксированная выборка, 200 примеров);
+  ночной прогон (`make nightly`, `.github/workflows/nightly.yml`) — профиль
+  `nightly` со случайным seed и `make audit` по `main`.
 - Мутации — два инструмента, у каждого своя зона (`make mutants`):
-  - `mutmut` — тела функций без декораторов: `src/triage`, генератор;
+  - `mutmut` — тела функций без декораторов: `src/triage`, генератор, проверка
+    сообщения коммита, разбор исключений `pip-audit`;
   - `cosmic-ray` — то, чего `mutmut` не видит: эндпоинты (функции с
     декораторами) и поля моделей на уровне класса — `src/triage/main.py`,
-    `src/triage/models.py` (конфиг — `cosmic-ray.toml`). Он пишет мутантов
+    `src/triage/domain/models.py` (конфиг — `cosmic-ray.toml`). Он пишет мутантов
     прямо в `src/` и восстанавливает их; `make mutants` сверяет контрольные суммы.
+- Фаззер API (`tests/test_api_fuzz.py`, Schemathesis) в прогоны мутантов не
+  входит: медленный, а под fork mutmut падает. Мутанты в кодах ответов
+  убивает `tests/test_api_contract.py`.
 - Не мутирует ни один инструмент — защищено только тестами на точные значения:
   строковые литералы в эндпоинтах и полях моделей (пути маршрутов, значения
   `Enum`, строковые умолчания) и подмены имён (HTTP-метод в декораторе,

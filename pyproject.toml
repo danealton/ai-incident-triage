@@ -27,10 +27,13 @@ dev = [
     "coverage>=7.18.0",
     "httpx2>=2.16.2",
     "hypothesis>=6.170.28",
+    "import-linter>=2.17",
     "mutmut>=3.9.0",
     "mypy>=2.4.1",
+    "pip-audit>=2.10.1",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
+    "schemathesis==4.34.4",
 ]
 
 [tool.ruff]
@@ -38,7 +41,14 @@ src = ["src"]
 extend-exclude = ["mutants", "scripts/mutants"]
 
 [tool.ruff.lint]
-extend-select = ["C901"]
+# S — правила bandit (SAST).
+extend-select = ["C901", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+# В тестах assert — механизм pytest, а не проверка в рантайме.
+"tests/**" = ["S101"]
+"scripts/**/test_*.py" = ["S101"]
+"scripts/**/conftest.py" = ["S101"]
 
 [tool.ruff.lint.mccabe]
 # risk-gate: CC < 10; при 100% покрытии CRAP = CC, порог CRAP < 10 выполняется.
@@ -56,8 +66,8 @@ addopts = "-q --ignore=mutants --ignore=scripts/mutants"
 
 [tool.coverage.run]
 branch = true
-source = ["src/triage", "scripts/context_gen"]
-omit = ["*/test_*.py", "*/conftest.py", "scripts/context_gen/__main__.py"]
+source = ["src/triage", "scripts/context_gen", "scripts/commit_msg", "scripts/audit_ignore"]
+omit = ["*/test_*.py", "*/conftest.py", "*/__main__.py"]
 
 [tool.coverage.report]
 fail_under = 100
@@ -69,3 +79,45 @@ skip_covered = true
 source_paths = ["src/triage"]
 do_not_mutate = ["src/triage/__init__.py"]
 pytest_add_cli_args_test_selection = ["tests/"]
+# Фаззер Schemathesis — вне мутаций: медленный и падает под fork mutmut.
+pytest_add_cli_args = ["--ignore=tests/test_api_fuzz.py"]
+
+# Границы слоёв (docs/specs/03-architecture-security.md, раздел 3). Запуск — make boundaries.
+[tool.importlinter]
+root_package = "triage"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+name = "Слои: вход → инфраструктура → приложение → домен"
+type = "layers"
+containers = ["triage"]
+layers = [
+    "main",
+    "infrastructure",
+    "application",
+    "domain",
+]
+# Новый модуль в triage обязан попасть в слой: иначе он обходит контракт.
+exhaustive = true
+
+[[tool.importlinter.contracts]]
+name = "Домен и приложение не зависят от фреймворков, LLM SDK, HTTP-клиентов и БД"
+type = "forbidden"
+source_modules = [
+    "triage.domain",
+    "triage.application",
+]
+# Пакеты, которых нет в окружении, тоже запрещены: import-linter их принимает.
+forbidden_modules = [
+    "fastapi",
+    "starlette",
+    "pydantic_settings",
+    "uvicorn",
+    "openai",
+    "anthropic",
+    "ollama",
+    "httpx",
+    "requests",
+    "sqlite3",
+    "sqlalchemy",
+]

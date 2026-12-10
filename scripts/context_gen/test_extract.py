@@ -45,6 +45,21 @@ class TestModules:
         assert facts.importers("triage.store") == ("triage.main",)
         assert facts.tests_importing("triage.store") == ("test_store.py",)
 
+    def test_links_module_imported_from_its_package(self, make_repo: RepoFactory) -> None:
+        root = make_repo(
+            {
+                "src/triage/domain/__init__.py": "",
+                "src/triage/domain/lifecycle.py": "import uuid\n",
+                "src/triage/service.py": "from triage.domain import lifecycle\n",
+                "tests/test_lifecycle.py": "from triage.domain import lifecycle\n",
+            }
+        )
+
+        facts = extract_project(root)
+
+        assert facts.importers("triage.domain.lifecycle") == ("triage.service",)
+        assert facts.tests_importing("triage.domain.lifecycle") == ("test_lifecycle.py",)
+
     def test_names_nested_package_by_its_directory(self, make_repo: RepoFactory) -> None:
         root = make_repo({"src/triage/api/__init__.py": ""})
 
@@ -103,6 +118,39 @@ class TestSymbols:
         )
         (store,) = main.classes
         assert [method.name for method in store.methods] == ["__init__", "add"]
+
+    def test_collects_async_functions_and_methods_with_prefix(self, make_repo: RepoFactory) -> None:
+        root = make_repo(
+            {
+                "src/triage/llm.py": (
+                    "@app.post('/triage')\n"
+                    "async def triage(text: str) -> str:\n"
+                    "    pass\n"
+                    "\n"
+                    "async def _call() -> None:\n"
+                    "    pass\n"
+                    "\n"
+                    "class Client:\n"
+                    "    async def send(self, prompt: str) -> str:\n"
+                    "        pass\n"
+                ),
+            }
+        )
+
+        (llm,) = extract_project(root).modules
+
+        assert llm.functions == (
+            FunctionFacts(
+                name="triage",
+                signature="async triage(text: str) -> str",
+                decorators=("app.post('/triage')",),
+                line=2,
+            ),
+        )
+        (client,) = llm.classes
+        assert [method.signature for method in client.methods] == [
+            "async send(self, prompt: str) -> str"
+        ]
 
     def test_collects_public_fields_and_objects_folding_long_values(
         self, make_repo: RepoFactory

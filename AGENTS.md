@@ -7,6 +7,8 @@ Instructions for AI coding agents working in this repository.
 **AI Incident & Bug Triage** — FastAPI backend. Capstone project for the
 Edge of Tomorrow course (5 weeks). Week 1 scope: HTTP API skeleton,
 pydantic models, in-memory store, rule-based triage stub.
+Week 2: layers (domain / application / infrastructure) with ports for the AI triager
+and the incident repository.
 
 ## Codebase context
 
@@ -30,9 +32,24 @@ Module roles come from module docstrings.
 | File | Role | Type |
 | --- | --- | --- |
 | `src/triage/main.py` | HTTP layer: FastAPI app and routes | Entrypoint |
-| `src/triage/models.py` | Domain entities and DTOs (pydantic) | Core hub |
-| `src/triage/store.py` | In-memory incident store and lifecycle transitions | Persistence |
-| `src/triage/service.py` | Rule-based triage | Domain logic |
+| `src/triage/application/service.py` | `IncidentService`: create with triage, get, list, resolve | Use cases |
+| `src/triage/domain/models.py` | Domain entities and DTOs (pydantic) | Core hub |
+| `src/triage/domain/lifecycle.py` | Lifecycle transitions `new → triaging → triaged → resolved` | Domain logic |
+| `src/triage/domain/ports.py` | Ports: `Triager` (AI), `IncidentRepository` | Domain contracts |
+| `src/triage/infrastructure/memory.py` | In-memory `IncidentRepository` adapter | Persistence |
+| `src/triage/infrastructure/heuristic.py` | Rule-based `Triager` adapter | Adapter |
+
+### Architecture decisions
+
+[`docs/adr/`](docs/adr/0001-architecture-and-ai-boundary.md) — ADRs. ADR-0001: layers, the AI port
+(`Triager`) and boundary checks. Read before changing layers, ports or `import-linter` contracts;
+a decision that contradicts an ADR needs a new ADR.
+
+### Security
+
+[`docs/security/threat-model.md`](docs/security/threat-model.md) — trust boundaries, OWASP LLM threats
+(LLM01, LLM02, LLM05, LLM10) and what closes each. Read before touching input handling, config and
+secrets, or the LLM adapter; update it when a new external channel or data store appears.
 
 ### Deferred review items
 
@@ -42,17 +59,28 @@ Read it before writing the spec for a new week; remove an item in the PR that do
 ## Environment
 
 - Python managed by `uv` (`uv sync`, `uv run <cmd>`). Do not use pip directly.
-- Config: `.env` (copied from `.env.example`), `TRIAGE_`-prefixed vars in `src/triage/config.py`.
+- Config: `.env` (copied from `.env.example`), `TRIAGE_`-prefixed vars in `src/triage/infrastructure/config.py`.
 
 ## Commands
 
-- `make check` — fast gate: lint + typecheck + tests under coverage (incl. Hypothesis properties) + docs-check. **Must pass before every commit**
+- `make check` — fast gate: lint (incl. `ruff` `S` security rules) + typecheck + layer boundaries + tests under coverage (incl. Hypothesis properties) + docs-check. **Must pass before every commit**
   (the only exception is a TDD red commit, see Git workflow).
-- `make check-full` — `make check` + mutation testing (~1.5 min). **Must pass before every push to a PR**;
+- `make check-full` — `make check` + dependency audit + secrets scan of git history + mutation testing
+  (~4.5 min). **Must pass before every push to a PR**;
   CI runs it on every PR and push to `main` (`.github/workflows/check.yml`).
+- `make boundaries` — `lint-imports`: layer contracts from `pyproject.toml`. Layers `main` → `infrastructure` →
+  `application` → `domain`, exhaustive: every new module in `triage` must belong to a layer. Domain and
+  application never import web frameworks, LLM SDKs, HTTP clients or DB libraries (list in `pyproject.toml`).
 - `make lint` / `make typecheck` / `make test` / `make docs-check` / `make dev` — individual steps.
-- `make cov` — tests under coverage (branches); fails below 100% for `src/triage` and `scripts/context_gen`.
+- `make cov` — tests under coverage (branches); fails below 100% for `src/triage`, `scripts/context_gen`,
+  `scripts/commit_msg` and `scripts/audit_ignore`.
 - `make mutants` — mutation testing (`mutmut`, plus `cosmic-ray` for endpoints and model fields); fails on any surviving mutant.
+- `make audit` — `pip-audit` over `uv.lock` (needs network); exceptions come from
+  `.pip-audit-ignore` (`scripts/audit_ignore`). `make secrets` — `gitleaks` over the whole
+  git history (`brew install gitleaks`).
+- `make nightly` — `make audit` + all tests with the Hypothesis profile `nightly` (random seed,
+  1000 examples; the gate's profile is fixed). `.github/workflows/nightly.yml` runs the same
+  steps daily on `main`; a failure there is a bug: pin its counterexample as a test.
 - `make docs` — regenerate `context/` after code changes.
 - Prefer `rtk`-wrapped commands to save tokens: `rtk pytest`, `rtk mypy`, `rtk git`, `rtk gh`.
 
@@ -84,15 +112,39 @@ Practices:
 - **Work via Pull Requests only.** Never push to `main` directly:
   `git checkout -b <branch>` → commit → `gh pr create`.
 - One meaningful commit per work block; commit messages in Russian.
-- Git hooks (`make install` sets `core.hooksPath=.githooks`) enforce the gates: `commit-msg` runs
-  `make check` (only lint + typecheck for a commit whose subject has «(красный)»), `pre-push` runs
+- Commit message format (checked by the `commit-msg` hook, `scripts/commit_msg`):
+  subject ≤ 72 chars; then a blank line and a body of `- ` bullets, one change per
+  bullet with its reason; continuation and nested bullets indented by two spaces;
+  body lines ≤ 72 chars. A subject-only message is fine. Lines git writes itself pass:
+  subjects starting with `Merge `, `Revert "`, `fixup! `, `squash! `, `amend! ` (any length),
+  `This reverts commit <sha>.` and a final paragraph of trailers (`Co-authored-by: …`).
+  With `git commit -F` lines starting with `#` stay in the commit unchecked — don't write them.
+- Git hooks (`make install` sets `core.hooksPath=.githooks`) enforce the gates: `commit-msg` checks
+  the message format, scans staged changes with `gitleaks`, then runs `make check` (only lint +
+  typecheck for a commit whose subject has «(красный)»), `pre-push` runs
   `make check-full`. Never bypass them with `--no-verify`.
 - TDD red → green: a red commit may contain only new failing tests plus the
   signature stubs they import (lint and typecheck stay green); the next commit
   must make them pass. PRs are squash-merged, so `main` never sees a red commit.
 - Never commit secrets. `.env` and `*.key`/`*.pem` are gitignored — keep it that way.
+- Dependabot (`.github/dependabot.yml`) opens weekly grouped PRs for action SHAs and `uv.lock`
+  (7-day cooldown); CI gates them like any PR. The `gitleaks` version in CI is updated by hand.
 
 ## Safety
+
+Security rules (the threat model explains why):
+
+- New packages only after a check against slopsquatting: exact name on PyPI, author and
+  repository, release age, downloads — and the human's consent. Install with `uv add` only.
+- Never read, print or commit `.env` / `.env.*` (`.env.example` is fine); never hardcode secrets —
+  config goes through `Settings`, keys as `SecretStr`. `.claude/settings.json` denies `Read`/`Edit`
+  of these files; this is one layer, not a boundary — shell commands bypass it (the `rtk` hook
+  rewrites `cat`, `grep -r` never names the file), so the rule above still applies.
+- No `shell=True`, `eval`/`exec`, `pickle`, `yaml.load` without `SafeLoader`.
+- Never suppress a security finding (`# noqa: S…`, `# nosec`, `--ignore-vuln`, a gitleaks allowlist)
+  without a reason on the same line and the human's consent. A vulnerability exception goes
+  only into `.pip-audit-ignore` as `ID  # reason; пересмотр до YYYY-MM-DD`; after that date
+  `make audit` fails until someone reviews it.
 
 - Destructive commands (`rm -rf`, `git push --force`, `DROP TABLE`, `git reset --hard`)
   require explicit user confirmation — the global Claude Code settings enforce an `ask` prompt.

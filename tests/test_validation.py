@@ -5,7 +5,7 @@ from triage.main import app
 
 client = TestClient(app)
 
-pytestmark = pytest.mark.usefixtures("store")
+pytestmark = pytest.mark.usefixtures("service")
 
 
 @pytest.mark.parametrize(
@@ -21,12 +21,26 @@ def test_limits_title_to_1_200_chars(title_length: int, status_code: int) -> Non
 
 @pytest.mark.parametrize(
     ("description_length", "status_code"),
-    [(0, 422), (1, 201)],
-    ids=["empty", "1-char"],
+    [(0, 422), (1, 201), (10_000, 201), (10_001, 422)],
+    ids=["empty", "1-char", "10000-chars", "10001-chars"],
 )
-def test_requires_non_empty_description(description_length: int, status_code: int) -> None:
+def test_limits_description_to_1_10000_chars(description_length: int, status_code: int) -> None:
     response = client.post(
         "/incidents", json={"title": "Login fails", "description": "x" * description_length}
+    )
+
+    assert response.status_code == status_code
+
+
+@pytest.mark.parametrize(
+    ("source_length", "status_code"),
+    [(0, 201), (100, 201), (101, 422)],
+    ids=["empty", "100-chars", "101-chars"],
+)
+def test_limits_source_to_100_chars(source_length: int, status_code: int) -> None:
+    response = client.post(
+        "/incidents",
+        json={"title": "Login fails", "description": "401", "source": "x" * source_length},
     )
 
     assert response.status_code == status_code

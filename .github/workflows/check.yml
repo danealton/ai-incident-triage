@@ -1,5 +1,6 @@
 # make check-full на каждый PR и пуш в main: lint, typecheck, тесты с покрытием,
-# context/, мутации. Python — из .python-version, его ставит uv.
+# context/, аудит зависимостей, секреты по истории, мутации. Python — из
+# .python-version, его ставит uv.
 name: check
 
 on:
@@ -7,11 +8,28 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0 # make secrets сканирует всю историю
+      # gitleaks — бинарник релиза; контрольная сумма закреплена здесь, а не
+      # берётся из того же релиза.
+      - name: Install gitleaks
+        env:
+          VERSION: 8.30.1
+          SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          archive="gitleaks_${VERSION}_linux_x64.tar.gz"
+          curl -sSfLO "https://github.com/gitleaks/gitleaks/releases/download/v${VERSION}/${archive}"
+          echo "${SHA256}  ${archive}" | sha256sum -c -
+          tar -xzf "${archive}" gitleaks
+          sudo mv gitleaks /usr/local/bin/
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           enable-cache: true

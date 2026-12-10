@@ -17,3 +17,7 @@ dist/
 # Tooling output
 .coverage
 mutants/
+.audit-requirements.txt
+
+# Claude Code: личные настройки проекта
+.claude/settings.local.json
