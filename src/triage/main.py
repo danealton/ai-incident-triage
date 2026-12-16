@@ -12,9 +12,10 @@ from pydantic import BaseModel
 
 from triage.application.service import IncidentService
 from triage.domain.errors import IncidentNotFoundError, InvalidTransitionError
-from triage.domain.models import Incident, IncidentIn
+from triage.domain.models import Incident, IncidentIn, TriagerKind
 from triage.infrastructure.config import Settings
 from triage.infrastructure.heuristic import HeuristicTriager
+from triage.infrastructure.llm.client import LLMTriager
 from triage.infrastructure.memory import InMemoryIncidentRepository
 
 # Самый тяжёлый валидный инцидент в JSON — около 121 KiB (спека ДЗ №4, раздел 4.1).
@@ -23,7 +24,10 @@ MAX_BODY_BYTES = 128 * 1024
 router = APIRouter()
 
 
-def create_app(settings: Settings, llm_http_client: httpx2.Client | None = None) -> FastAPI:
+def create_app(
+    settings: Settings,
+    llm_http_client: httpx2.Client | None = None,  # pragma: no mutate — аннотация не вычисляется (PEP 649)
+) -> FastAPI:
     """Приложение со своим сервисом и репозиторием; окружение читает вызывающий."""
     # Тело больше лимита — 413 до разбора JSON, обработчик не вызывается (Starlette
     # RequestBodyLimitMiddleware): по Content-Length и по подсчёту байт chunked-тела.
@@ -32,10 +36,16 @@ def create_app(settings: Settings, llm_http_client: httpx2.Client | None = None)
         version="0.1.0",  # pragma: no mutate — без аргумента FastAPI ставит тот же "0.1.0"
         max_body_size=MAX_BODY_BYTES,
     )
+    triager = (
+        LLMTriager(settings, llm_http_client)
+        # pragma до цикла 1b: при str-поле `>=` равносилен `==`; 1b — тип TriagerKind и `is`.
+        if settings.triager == TriagerKind.LLM  # pragma: no mutate
+        else HeuristicTriager()
+    )
     app.state.service = IncidentService(
         InMemoryIncidentRepository(),
-        HeuristicTriager(),
-        HeuristicTriager(),  # pragma: no mutate — fallback недостижим до TRIAGER=llm (шаг 3)
+        triager,
+        HeuristicTriager(),  # pragma: no mutate — fallback недостижим, пока LLMTriager не бросает TriagerError (шаг 3, цикл 2)
     )
     app.exception_handler(RequestValidationError)(reject_invalid_request)
     app.include_router(router)

@@ -9,6 +9,8 @@ authors = [
 requires-python = ">=3.15"
 dependencies = [
     "fastapi>=0.165.0",
+    "httpx2>=2.16.2",
+    "openai==3.66.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.3",
     "uvicorn>=0.54.0",
@@ -25,7 +27,6 @@ build-backend = "uv_build"
 dev = [
     "cosmic-ray>=8.9.0",
     "coverage>=7.18.0",
-    "httpx2>=2.16.2",
     "hypothesis>=6.170.28",
     "import-linter>=2.17",
     "mutmut>=3.9.0",
@@ -117,7 +118,15 @@ forbidden_modules = [
     "anthropic",
     "ollama",
     "httpx",
+    "httpx2",
     "requests",
     "sqlite3",
     "sqlalchemy",
 ]
+
+[[tool.importlinter.contracts]]
+name = "LLM SDK импортирует только адаптер triage.infrastructure.llm"
+type = "forbidden"
+source_modules = ["triage.**"]
+forbidden_modules = ["openai"]
+ignore_imports = ["triage.infrastructure.llm.** -> openai"]

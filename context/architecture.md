@@ -22,7 +22,7 @@ graph TD
 | Слой | Модули | Ответственность |
 | --- | --- | --- |
 | Вход | `src/triage/main.py` | маршруты, коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
-| Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
+| Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
 | Приложение | `src/triage/application/service.py` | `IncidentService`: сценарии `create`, `get`, `list`, `resolve` |
 | Домен | `src/triage/domain/` | сущности и DTO (`models.py`), правила переходов (`lifecycle.py`), реестр владельцев (`owners.py`), порты (`ports.py`), ошибки (`errors.py`) |
 
@@ -31,13 +31,17 @@ graph TD
 ## Порты и DI
 
 - `Triager` — AI-порт: `triage(incident) -> TriageResult`; отказ — `TriagerError`,
-  сервис переходит на fallback. Сейчас адаптер
-  один — эвристики; LLM-адаптер недели 3 встанет рядом.
+  сервис переходит на fallback. Адаптеры — эвристики и LLM;
+  основной выбирает `TRIAGE_TRIAGER` (`heuristic` по умолчанию), fallback —
+  всегда эвристики. LLM-адаптер пока не бросает `TriagerError`: ошибка SDK —
+  `500`, инцидент в `triaging` (fallback для LLM — шаг 3, цикл 2). `openai` импортирует только `triage.infrastructure.llm`
+  (контракт `import-linter`).
 - `IncidentRepository` — `get`, `list`, `save` (вставка или замена по
   `id`), без правил жизненного цикла.
 
-Сборка — фабрика `create_app(settings)`: своё приложение, сервис и
-репозиторий на каждый вызов, сервис — в `app.state`. Импорт модулей
+Сборка — фабрика `create_app(settings, llm_http_client=None)`: своё
+приложение, сервис и репозиторий на каждый вызов, сервис — в `app.state`;
+`llm_http_client` — шов для тестов (фейк транспорта `httpx2.MockTransport`). Импорт модулей
 окружение не читает: `uvicorn --factory triage.main:app_from_env`
 собирает `Settings()` при запуске (`make dev`). Эндпоинты (`APIRouter`)
 получают сервис через `Depends(get_service)`. Тесты берут приложение из

@@ -129,6 +129,11 @@
   - `app_name: str = 'ai-incident-triage'`
   - `env: str = 'dev'`
   - `log_level: str = 'info'`
+  - `triager: str = 'heuristic'`
+  - `llm_base_url: str = 'http://localhost:11434/v1'`
+  - `llm_model: str = 'qwen3:8b'`
+  - `llm_timeout_seconds: float = 60`
+  - `llm_max_tokens: int = 1000`
   - `llm_api_key: SecretStr | None = Field(default=None, min_length=20)`
 
 ## `triage.infrastructure.heuristic` — [src/triage/infrastructure/heuristic.py](../src/triage/infrastructure/heuristic.py)
@@ -146,6 +151,38 @@
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `HeuristicTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L18 |
+
+## `triage.infrastructure.llm` — [src/triage/infrastructure/llm/__init__.py](../src/triage/infrastructure/llm/__init__.py)
+
+## `triage.infrastructure.llm.client` — [src/triage/infrastructure/llm/client.py](../src/triage/infrastructure/llm/client.py)
+
+### Объекты модуля
+
+- `NO_KEY = 'not-set'`
+- `CONNECT_TIMEOUT_SECONDS = 5`
+- `INCIDENT_FIELDS = {'title', 'description', 'source', 'severity'}`
+
+### Классы
+
+- **`class LLMTriager`** (L18) — Адаптер порта `Triager` на модели; `http_client` — шов для тестов.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None) -> None` | — | L21 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L32 |
+
+## `triage.infrastructure.llm.schemas` — [src/triage/infrastructure/llm/schemas.py](../src/triage/infrastructure/llm/schemas.py)
+
+### Классы
+
+- **`class LLMTriage(BaseModel)`** (L8) — Поля, которые выбирает модель; `incident_id`, `assignee` и `triager` ставит адаптер (LLM05).
+  - `severity: Severity`
+  - `category: Category`
+  - `summary: str`
+  - `suggested_actions: list[str]`
+  - `confidence: float`
 
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 
@@ -173,19 +210,19 @@
 
 ### Классы
 
-- **`class ErrorMessage(BaseModel)`** (L57) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
+- **`class ErrorMessage(BaseModel)`** (L68) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
   - `detail: str`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `create_app` | `create_app(settings: Settings) -> FastAPI` | — | L25 |
-| `app_from_env` | `app_from_env() -> FastAPI` | — | L44 |
-| `get_service` | `get_service(request: Request) -> IncidentService` | — | L49 |
-| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L69 |
-| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L75 |
-| `create_incident` | `create_incident(payload: IncidentIn, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses={400: {'model': ErrorMessage, 'description': 'Body cannot be decoded'}, 413: {'description': 'Request body larger than 128 KiB'}})` | L87 |
-| `list_incidents` | `list_incidents(service: InjectedService) -> list[Incident]` | `@router.get('/incidents')` | L92 |
-| `get_incident` | `get_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=NOT_FOUND)` | L97 |
-| `resolve_incident` | `resolve_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L111 |
+| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L27 |
+| `app_from_env` | `app_from_env() -> FastAPI` | — | L55 |
+| `get_service` | `get_service(request: Request) -> IncidentService` | — | L60 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L80 |
+| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L86 |
+| `create_incident` | `create_incident(payload: IncidentIn, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses={400: {'model': ErrorMessage, 'description': 'Body cannot be decoded'}, 413: {'description': 'Request body larger than 128 KiB'}})` | L98 |
+| `list_incidents` | `list_incidents(service: InjectedService) -> list[Incident]` | `@router.get('/incidents')` | L103 |
+| `get_incident` | `get_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=NOT_FOUND)` | L108 |
+| `resolve_incident` | `resolve_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L122 |

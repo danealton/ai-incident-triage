@@ -1,18 +1,49 @@
 """`LLMTriager`: запрос к модели через OpenAI-compatible SDK, ответ — `TriageResult`."""
 
 import httpx2
+import openai
 
-from triage.domain.models import Incident, TriageResult
+from triage.domain.models import Incident, TriageResult, TriagerKind
+from triage.domain.owners import OWNERS
 from triage.infrastructure.config import Settings
+from triage.infrastructure.llm.schemas import LLMTriage
+
+# Без явного ключа SDK взял бы OPENAI_API_KEY: чужой ключ ушёл бы на наш base_url.
+NO_KEY = "not-set"
+CONNECT_TIMEOUT_SECONDS = 5
+# Поля инцидента для модели; id и created_at ей не нужны.
+INCIDENT_FIELDS = {"title", "description", "source", "severity"}
 
 
 class LLMTriager:
     """Адаптер порта `Triager` на модели; `http_client` — шов для тестов."""
 
-    def __init__(
-        self, settings: Settings, http_client: httpx2.Client | None = None
-    ) -> None:
-        self._settings = settings
+    def __init__(self, settings: Settings, http_client: httpx2.Client | None = None) -> None:
+        key = settings.llm_api_key
+        self._client = openai.OpenAI(
+            base_url=settings.llm_base_url,
+            api_key=NO_KEY if key is None else key.get_secret_value(),
+            timeout=httpx2.Timeout(settings.llm_timeout_seconds, connect=CONNECT_TIMEOUT_SECONDS),
+            http_client=http_client,
+        )
+        self._model = settings.llm_model
+        self._max_tokens = settings.llm_max_tokens
 
     def triage(self, incident: Incident) -> TriageResult:
-        raise NotImplementedError
+        data = incident.model_dump_json(include=INCIDENT_FIELDS)
+        stream = self._client.chat.completions.create(
+            model=self._model,
+            messages=[{"role": "user", "content": f"<incident>{data}</incident>"}],
+            max_tokens=self._max_tokens,
+            temperature=0,
+            stream=True,
+        )
+        # Первый чанк несёт только роль, последний — только finish_reason: content у них None.
+        text = "".join(chunk.choices[0].delta.content or "" for chunk in stream)
+        answer = LLMTriage.model_validate_json(text)
+        return TriageResult(
+            incident_id=incident.id,
+            **answer.model_dump(),
+            assignee=OWNERS[answer.category],
+            triager=TriagerKind.LLM,
+        )
