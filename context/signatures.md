@@ -36,6 +36,7 @@
 
 - **`class InvalidTransitionError(Exception)`** (L4) — Переход запрещён из текущего статуса; инцидент остаётся как был.
 - **`class IncidentNotFoundError(Exception)`** (L8) — Инцидента с таким id нет.
+- **`class TriageMismatchError(Exception)`** (L12) — Результат триажа относится к другому инциденту (LLM05); инцидент остаётся как был.
 
 ## `triage.domain.lifecycle` — [src/triage/domain/lifecycle.py](../src/triage/domain/lifecycle.py)
 
@@ -45,7 +46,7 @@
 | :--- | :--- | :--- | :--- |
 | `start_triage` | `start_triage(incident: Incident) -> Incident` | — | L7 |
 | `complete_triage` | `complete_triage(incident: Incident, result: TriageResult) -> Incident` | — | L11 |
-| `resolve` | `resolve(incident: Incident) -> Incident` | — | L15 |
+| `resolve` | `resolve(incident: Incident) -> Incident` | — | L18 |
 
 ## `triage.domain.models` — [src/triage/domain/models.py](../src/triage/domain/models.py)
 

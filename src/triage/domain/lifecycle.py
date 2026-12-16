@@ -1,6 +1,6 @@
 """Правила жизненного цикла инцидента: new → triaging → triaged → resolved."""
 
-from triage.domain.errors import InvalidTransitionError
+from triage.domain.errors import InvalidTransitionError, TriageMismatchError
 from triage.domain.models import Incident, IncidentStatus, TriageResult
 
 
@@ -9,7 +9,10 @@ def start_triage(incident: Incident) -> Incident:
 
 
 def complete_triage(incident: Incident, result: TriageResult) -> Incident:
-    return _transition(incident, {IncidentStatus.TRIAGING}, IncidentStatus.TRIAGED, triage=result)
+    triaged = _transition(incident, {IncidentStatus.TRIAGING}, IncidentStatus.TRIAGED, triage=result)
+    if result.incident_id != incident.id:
+        raise TriageMismatchError(f"{result.incident_id} ≠ {incident.id}")
+    return triaged
 
 
 def resolve(incident: Incident) -> Incident:

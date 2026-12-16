@@ -54,6 +54,8 @@ graph TD
 `resolve` переводит её в `409`. `IncidentService.resolve` по неизвестному
 `id` → `IncidentNotFoundError`, эндпоинт отдаёт `404`. Переход не мутирует
 инцидент — возвращает копию, сервис сохраняет её в репозиторий.
+`complete_triage` сверяет `result.incident_id` с `id` инцидента (LLM05):
+расхождение → `TriageMismatchError`, инцидент не меняется.
 
 ## Путь запроса `POST /incidents`
 

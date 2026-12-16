@@ -20,6 +20,8 @@
 - Доменные ошибки (`IncidentNotFoundError`, `InvalidTransitionError`) —
   в `triage.domain.errors`; поднимают правила переходов и сервис, HTTP-слой
   переводит их в коды ответа (`404`, `409`).
+- `TriageMismatchError` (результат триажа чужого инцидента, LLM05) HTTP-слой
+  намеренно не переводит: это баг адаптера, ответ `500`.
 - Невалидный вход отдаёт pydantic/FastAPI (`422`), руками не дублируем.
   Свой обработчик `RequestValidationError` в `main.py` только убирает
   `input`, который нельзя закодировать в UTF-8.

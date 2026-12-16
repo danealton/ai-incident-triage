@@ -443,3 +443,10 @@ context=...)`); оценка ниже → `ValidationError` → validation retry
   закреплены ни инструментом, ни тестом: отдельные ключевые слова
   `RULES`. Условие: `summary` эвристики — заголовок, лимит
   `IncidentIn.title` не выше 200.
+- 2026-12-16. Шаг 2.2. `complete_triage` проверяет сначала статус,
+  затем `incident_id`: при двух нарушениях — `InvalidTransitionError`.
+  Спека этот случай не задаёт, тестом порядок не закреплён.
+  `TriageMismatchError` наследует `Exception`: от
+  `InvalidTransitionError` она стала бы `409`, от `TriagerError` —
+  включила бы fallback. Тест сервиса «чужой id → ошибка, `triaging`» —
+  в цикле 2.3: без fallback он зелёный сразу.
