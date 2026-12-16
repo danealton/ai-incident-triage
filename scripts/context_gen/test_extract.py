@@ -60,6 +60,22 @@ class TestModules:
         assert facts.importers("triage.domain.lifecycle") == ("triage.service",)
         assert facts.tests_importing("triage.domain.lifecycle") == ("test_lifecycle.py",)
 
+    def test_links_tests_through_helper_module(self, make_repo: RepoFactory) -> None:
+        # tests/apps.py собирает приложение, HTTP-тесты импортируют его, а не triage.main.
+        root = make_repo(
+            {
+                "src/triage/main.py": "import uuid\n",
+                "tests/apps.py": "from triage.main import create_app\n",
+                "tests/test_api.py": "from apps import app\n",
+                "tests/fakes.py": "import uuid\n",
+                "tests/test_service.py": "from fakes import FakeTriager\n",
+            }
+        )
+
+        facts = extract_project(root)
+
+        assert facts.tests_importing("triage.main") == ("apps.py", "test_api.py")
+
     def test_names_nested_package_by_its_directory(self, make_repo: RepoFactory) -> None:
         root = make_repo({"src/triage/api/__init__.py": ""})
 
