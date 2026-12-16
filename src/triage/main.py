@@ -12,12 +12,21 @@ from pydantic import BaseModel
 from triage.application.service import IncidentService
 from triage.domain.errors import IncidentNotFoundError, InvalidTransitionError
 from triage.domain.models import Incident, IncidentIn
-from triage.infrastructure.config import settings
+from triage.infrastructure.config import Settings, settings
 from triage.infrastructure.heuristic import HeuristicTriager
 from triage.infrastructure.memory import InMemoryIncidentRepository
 
 # Самый тяжёлый валидный инцидент в JSON — около 121 KiB (спека ДЗ №4, раздел 4.1).
 MAX_BODY_BYTES = 128 * 1024
+
+
+def create_app(settings: Settings) -> FastAPI:
+    raise NotImplementedError
+
+
+def app_from_env() -> FastAPI:
+    raise NotImplementedError
+
 
 # Тело больше лимита — 413 до разбора JSON, обработчик не вызывается (Starlette
 # RequestBodyLimitMiddleware): по Content-Length и по подсчёту байт chunked-тела.

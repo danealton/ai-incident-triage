@@ -1,0 +1,95 @@
+"""Сборка приложения фабрикой: состояние не общее, окружение читается при запуске, а не при импорте."""
+
+import importlib
+import os
+import sys
+from pathlib import Path
+
+import pytest
+from apps import ExplicitSettings
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+
+from triage.infrastructure.config import Settings
+from triage.main import app_from_env, create_app
+
+INCIDENT = {"title": "Login fails", "description": "401"}
+# Заведомо фейковый ключ короче 20 символов: невалиден для Settings.
+SHORT_KEY = "sk-test-short"
+
+
+@pytest.fixture
+def clean_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Каталог без `.env` и окружение без `TRIAGE_*` разработчика и CI."""
+    monkeypatch.chdir(tmp_path)
+    for name in [name for name in os.environ if name.startswith("TRIAGE_")]:
+        monkeypatch.delenv(name)
+    return tmp_path
+
+
+def test_apps_do_not_share_incidents() -> None:
+    settings = ExplicitSettings()
+    first = TestClient(create_app(settings))
+    second = TestClient(create_app(settings))
+
+    incident_id = first.post("/incidents", json=INCIDENT).json()["id"]
+
+    assert first.get(f"/incidents/{incident_id}").status_code == 200
+    assert second.get(f"/incidents/{incident_id}").status_code == 404
+
+
+def test_uses_given_settings() -> None:
+    info = create_app(ExplicitSettings(app_name="given")).openapi()["info"]
+
+    assert (info["title"], info["version"]) == ("given", "0.1.0")
+
+
+@pytest.mark.parametrize("module", ["triage.infrastructure.config", "triage.main"])
+@pytest.mark.usefixtures("clean_env")
+def test_import_does_not_read_environment(module: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIAGE_LLM_API_KEY", SHORT_KEY)
+    # Ловушка взведена: чтение окружения в этом состоянии падает.
+    with pytest.raises(ValidationError):
+        Settings()
+    # Свежий импорт всего пакета, как при старте процесса: чтение окружения в любом
+    # модуле, который тянет импорт, уронит его. monkeypatch вернёт прежние модули.
+    for name in [name for name in sys.modules if name.partition(".")[0] == "triage"]:
+        monkeypatch.delitem(sys.modules, name)
+
+    importlib.import_module(module)
+
+
+@pytest.mark.usefixtures("clean_env")
+def test_app_from_env_reads_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIAGE_APP_NAME", "from-env")
+
+    assert app_from_env().openapi()["info"]["title"] == "from-env"
+
+
+def test_app_from_env_reads_env_file(clean_env: Path) -> None:
+    (clean_env / ".env").write_text("TRIAGE_APP_NAME=from-file\n")
+
+    assert app_from_env().openapi()["info"]["title"] == "from-file"
+
+
+@pytest.mark.usefixtures("clean_env")
+def test_app_from_env_hides_invalid_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIAGE_LLM_API_KEY", SHORT_KEY)
+
+    with pytest.raises(ValidationError) as error:
+        app_from_env()
+
+    assert SHORT_KEY not in str(error.value)
+
+
+def test_explicit_settings_ignore_environment_and_env_file(
+    clean_env: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Проверяет тестовый helper, а не сервис: зелёный и в красном коммите.
+    (clean_env / ".env").write_text("TRIAGE_ENV=from-file\n")
+    monkeypatch.setenv("TRIAGE_APP_NAME", "from-env")
+    monkeypatch.setenv("TRIAGE_LLM_API_KEY", SHORT_KEY)
+
+    settings = ExplicitSettings()
+
+    assert (settings.app_name, settings.env) == ("ai-incident-triage", "dev")
