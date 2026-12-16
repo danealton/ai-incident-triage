@@ -40,12 +40,28 @@ class TestCreateIncident:
 
         assert response.status_code == 201
         body = response.json()
-        assert (body["status"], body["triage"]["tags"], body["triage"]["assignee"]) == (
+        assert (body["status"], body["triage"]["category"], body["triage"]["assignee"]) == (
             "triaged",
-            ["auth"],
+            "auth",
             "oncall-auth",
         )
         assert body["triage"]["incident_id"] == body["id"]
+
+    def test_exposes_exactly_the_triage_contract_fields(self, service: IncidentService) -> None:
+        body = client.post(
+            "/incidents", json={"title": "Login fails", "description": "401"}
+        ).json()
+
+        assert set(body["triage"]) == {
+            "incident_id",
+            "category",
+            "severity",
+            "summary",
+            "suggested_actions",
+            "assignee",
+            "confidence",
+            "triager",
+        }
 
     def test_persists_triage_for_later_reads(self, service: IncidentService) -> None:
         created = client.post(

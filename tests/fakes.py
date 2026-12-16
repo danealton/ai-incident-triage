@@ -1,10 +1,10 @@
 """Fake-адаптеры доменных портов для тестов."""
 
-from triage.domain.models import Incident, TriageResult
+from triage.domain.models import Category, Incident, TriageResult, TriagerKind
 
 
 class FakeTriager:
-    """Отдаёт фиксированный результат и запоминает, какие инциденты получил."""
+    """Отдаёт фиксированный результат, как LLM-адаптер, и запоминает, какие инциденты получил."""
 
     def __init__(self) -> None:
         self.seen: list[Incident] = []
@@ -13,10 +13,13 @@ class FakeTriager:
         self.seen.append(incident)
         return TriageResult(
             incident_id=incident.id,
-            tags=["fake"],
+            category=Category.API,
+            severity=incident.severity,
+            summary="Fake summary",
+            suggested_actions=["Fake action"],
             assignee="oncall-fake",
-            suggested_fix="Fake fix",
             confidence=0.5,
+            triager=TriagerKind.LLM,
         )
 
 

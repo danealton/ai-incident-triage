@@ -20,12 +20,28 @@ class IncidentIn(BaseModel):
     severity: Severity = Severity.MEDIUM
 
 
+class Category(StrEnum):
+    AUTH = "auth"
+    DATABASE = "database"
+    API = "api"
+    INFRASTRUCTURE = "infrastructure"
+    OTHER = "other"
+
+
+class TriagerKind(StrEnum):
+    LLM = "llm"
+    HEURISTIC = "heuristic"
+
+
 class TriageResult(BaseModel):
     incident_id: str
-    tags: list[str]
+    category: Category
+    severity: Severity
+    summary: str
+    suggested_actions: list[str]
     assignee: str | None
-    suggested_fix: str
     confidence: float = Field(ge=0, le=1)  # pragma: no mutate — сервис отдаёт 0.7 или 0.2
+    triager: TriagerKind
 
 
 class IncidentStatus(StrEnum):

@@ -2,14 +2,24 @@ import pytest
 
 from triage.domain import lifecycle
 from triage.domain.errors import InvalidTransitionError
-from triage.domain.models import Incident, IncidentStatus, TriageResult
+from triage.domain.models import (
+    Category,
+    Incident,
+    IncidentStatus,
+    Severity,
+    TriageResult,
+    TriagerKind,
+)
 
 RESULT = TriageResult(
     incident_id="inc-1",
-    tags=["auth"],
+    category=Category.AUTH,
+    severity=Severity.MEDIUM,
+    summary="Login fails",
+    suggested_actions=["Check recent deploys and logs related to: auth"],
     assignee="oncall-auth",
-    suggested_fix="Check recent deploys and logs related to: auth",
     confidence=0.7,
+    triager=TriagerKind.HEURISTIC,
 )
 
 
