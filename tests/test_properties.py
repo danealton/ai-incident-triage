@@ -3,12 +3,12 @@
 import json
 
 import pytest
+from apps import app
 from fastapi.testclient import TestClient
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from triage.domain.models import Incident, Severity
-from triage.main import app
 
 client = TestClient(app)
 

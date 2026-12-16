@@ -21,7 +21,7 @@ graph TD
 
 | Слой | Модули | Ответственность |
 | --- | --- | --- |
-| Вход | `src/triage/main.py` | маршруты, коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка зависимостей (`get_service`) |
+| Вход | `src/triage/main.py` | маршруты, коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
 | Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
 | Приложение | `src/triage/application/service.py` | `IncidentService`: сценарии `create`, `get`, `list`, `resolve` |
 | Домен | `src/triage/domain/` | сущности и DTO (`models.py`), правила переходов (`lifecycle.py`), порты (`ports.py`), ошибки (`errors.py`) |
@@ -35,10 +35,15 @@ graph TD
 - `IncidentRepository` — `get`, `list`, `save` (вставка или замена по
   `id`), без правил жизненного цикла.
 
-Эндпоинты получают сервис через `Depends(get_service)`; `get_service`
-отдаёт единственный сервис процесса. Тесты подменяют его через
-`app.dependency_overrides` — у каждого теста свежий сервис с пустым
-репозиторием. Тесты сервиса подставляют fake-триажёры из `tests/fakes.py`.
+Сборка — фабрика `create_app(settings)`: своё приложение, сервис и
+репозиторий на каждый вызов, сервис — в `app.state`. Импорт модулей
+окружение не читает: `uvicorn --factory triage.main:app_from_env`
+собирает `Settings()` при запуске (`make dev`). Эндпоинты (`APIRouter`)
+получают сервис через `Depends(get_service)`. Тесты берут приложение из
+`tests/apps.py` — настройки только из явных значений, без `.env` и
+`TRIAGE_*` — и подменяют сервис через `app.dependency_overrides`: у
+каждого теста свежий сервис с пустым репозиторием. Тесты сервиса
+подставляют fake-триажёры из `tests/fakes.py`.
 
 ## Жизненный цикл
 

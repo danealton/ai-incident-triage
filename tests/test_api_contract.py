@@ -1,8 +1,7 @@
 """Контракт API: коды ответов, описанные в OpenAPI."""
 
 import pytest
-
-from triage.main import app
+from apps import app
 
 
 # Все коды ответов — в схеме, включая те, до которых фаззер без состояния не

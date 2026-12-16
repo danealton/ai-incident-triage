@@ -16,6 +16,3 @@ class Settings(BaseSettings):
     log_level: str = "info"
     # Ключ LLM-провайдера под неделю 3; SecretStr маскирует его в repr и str.
     llm_api_key: SecretStr | None = Field(default=None, min_length=20)
-
-
-settings = Settings()

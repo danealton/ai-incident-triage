@@ -1,8 +1,9 @@
-"""Настройки для тестов: только явные значения, без `.env` и `TRIAGE_*` из окружения."""
+"""Приложение и настройки для тестов: только явные значения, без `.env` и `TRIAGE_*` из окружения."""
 
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
 
 from triage.infrastructure.config import Settings
+from triage.main import create_app
 
 
 class ExplicitSettings(Settings):
@@ -18,3 +19,7 @@ class ExplicitSettings(Settings):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         return (init_settings,)
+
+
+# Общее приложение тестов HTTP: собрано фабрикой из явных настроек.
+app = create_app(ExplicitSettings())

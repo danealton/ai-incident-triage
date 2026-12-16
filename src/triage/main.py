@@ -3,7 +3,7 @@
 import json
 from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -12,30 +12,39 @@ from pydantic import BaseModel
 from triage.application.service import IncidentService
 from triage.domain.errors import IncidentNotFoundError, InvalidTransitionError
 from triage.domain.models import Incident, IncidentIn
-from triage.infrastructure.config import Settings, settings
+from triage.infrastructure.config import Settings
 from triage.infrastructure.heuristic import HeuristicTriager
 from triage.infrastructure.memory import InMemoryIncidentRepository
 
 # Самый тяжёлый валидный инцидент в JSON — около 121 KiB (спека ДЗ №4, раздел 4.1).
 MAX_BODY_BYTES = 128 * 1024
 
+router = APIRouter()
+
 
 def create_app(settings: Settings) -> FastAPI:
-    raise NotImplementedError
+    """Приложение со своим сервисом и репозиторием; окружение читает вызывающий."""
+    # Тело больше лимита — 413 до разбора JSON, обработчик не вызывается (Starlette
+    # RequestBodyLimitMiddleware): по Content-Length и по подсчёту байт chunked-тела.
+    app = FastAPI(
+        title=settings.app_name,
+        version="0.1.0",  # pragma: no mutate — без аргумента FastAPI ставит тот же "0.1.0"
+        max_body_size=MAX_BODY_BYTES,
+    )
+    app.state.service = IncidentService(InMemoryIncidentRepository(), HeuristicTriager())
+    app.exception_handler(RequestValidationError)(reject_invalid_request)
+    app.include_router(router)
+    return app
 
 
 def app_from_env() -> FastAPI:
-    raise NotImplementedError
+    """Фабрика для `uvicorn --factory`: настройки из окружения и `.env` при запуске."""
+    return create_app(Settings())
 
 
-# Тело больше лимита — 413 до разбора JSON, обработчик не вызывается (Starlette
-# RequestBodyLimitMiddleware): по Content-Length и по подсчёту байт chunked-тела.
-app = FastAPI(title=settings.app_name, version="0.1.0", max_body_size=MAX_BODY_BYTES)
-_service = IncidentService(InMemoryIncidentRepository(), HeuristicTriager())
-
-
-def get_service() -> IncidentService:
-    return _service
+def get_service(request: Request) -> IncidentService:
+    service: IncidentService = request.app.state.service
+    return service
 
 
 InjectedService = Annotated[IncidentService, Depends(get_service)]
@@ -53,18 +62,17 @@ NOT_FOUND: dict[int | str, dict[str, Any]] = {  # pragma: no mutate — анно
 }
 
 
-@app.exception_handler(RequestValidationError)
 def reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
     details = [_encodable(detail) for detail in jsonable_encoder(error.errors())]
     return JSONResponse(status_code=422, content={"detail": details})
 
 
-@app.get("/health")
+@router.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@app.post(
+@router.post(
     "/incidents",
     status_code=201,
     responses={
@@ -76,12 +84,12 @@ def create_incident(payload: IncidentIn, service: InjectedService) -> Incident:
     return service.create(payload)
 
 
-@app.get("/incidents")
+@router.get("/incidents")
 def list_incidents(service: InjectedService) -> list[Incident]:
     return service.list()
 
 
-@app.get("/incidents/{incident_id}", responses=NOT_FOUND)
+@router.get("/incidents/{incident_id}", responses=NOT_FOUND)
 def get_incident(incident_id: str, service: InjectedService) -> Incident:
     incident = service.get(incident_id)
     if incident is None:
@@ -89,7 +97,7 @@ def get_incident(incident_id: str, service: InjectedService) -> Incident:
     return incident
 
 
-@app.post(
+@router.post(
     "/incidents/{incident_id}/resolve",
     responses={
         **NOT_FOUND,

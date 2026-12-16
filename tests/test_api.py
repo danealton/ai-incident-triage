@@ -1,8 +1,8 @@
+from apps import app
 from fastapi.testclient import TestClient
 
 from triage.application.service import IncidentService
 from triage.domain.models import IncidentIn
-from triage.main import app
 
 client = TestClient(app)
 

@@ -28,7 +28,7 @@ make install            # зависимости + .venv, git-хуки из .git
 cp .env.example .env    # конфиг
 make check              # быстрый гейт перед коммитом: ruff, mypy, pytest с покрытием, context/
 make check-full         # + мутации (mutmut, cosmic-ray) — перед пушем в PR, его же гоняет CI
-make dev                # uvicorn --reload на :8000
+make dev                # uvicorn --factory --reload на :8000, настройки из .env
 ```
 
 ## API

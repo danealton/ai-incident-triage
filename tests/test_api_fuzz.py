@@ -8,10 +8,9 @@ from typing import Any
 
 import pytest
 import schemathesis
+from apps import app
 from hypothesis import HealthCheck, settings
 from schemathesis.checks import allow_header_conformance
-
-from triage.main import app
 
 schema = schemathesis.openapi.from_asgi("/openapi.json", app)
 

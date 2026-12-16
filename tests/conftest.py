@@ -1,12 +1,13 @@
 from collections.abc import Iterator
 
 import pytest
+from apps import app
 from hypothesis import settings
 
 from triage.application.service import IncidentService
 from triage.infrastructure.heuristic import HeuristicTriager
 from triage.infrastructure.memory import InMemoryIncidentRepository
-from triage.main import app, get_service
+from triage.main import get_service
 
 # Гейт детерминирован: одни и те же входы в каждом прогоне, в том числе под mutmut,
 # иначе мутант «мигает» от случайной выборки. Без deadline: под mutmut тест медленнее.

@@ -1,6 +1,7 @@
 """Сборка приложения фабрикой: состояние не общее, окружение читается при запуске, а не при импорте."""
 
 import importlib
+import json
 import os
 import sys
 from pathlib import Path
@@ -14,6 +15,7 @@ from triage.infrastructure.config import Settings
 from triage.main import app_from_env, create_app
 
 INCIDENT = {"title": "Login fails", "description": "401"}
+JSON = {"content-type": "application/json"}
 # Заведомо фейковый ключ короче 20 символов: невалиден для Settings.
 SHORT_KEY = "sk-test-short"
 
@@ -42,6 +44,27 @@ def test_uses_given_settings() -> None:
     info = create_app(ExplicitSettings(app_name="given")).openapi()["info"]
 
     assert (info["title"], info["version"]) == ("given", "0.1.0")
+
+
+# Лимит и обработчик 422 подключает фабрика. Тесты test_body_limit и test_validation
+# идут через общее приложение из tests/apps.py, собранное при импорте: mutmut не
+# связывает их с create_app и не запускает на её мутантах.
+def test_factory_app_rejects_body_over_limit() -> None:
+    client = TestClient(create_app(ExplicitSettings()))
+    body = json.dumps(INCIDENT).encode()
+
+    response = client.post("/incidents", content=body + b" " * (128 * 1024 + 1 - len(body)), headers=JSON)
+
+    assert response.status_code == 413
+
+
+def test_factory_app_drops_unencodable_input_from_422() -> None:
+    client = TestClient(create_app(ExplicitSettings()))
+
+    response = client.post("/incidents", content=b'{"title": "\\ud800", "description": "x"}', headers=JSON)
+
+    assert response.status_code == 422
+    assert "input" not in response.json()["detail"][0]
 
 
 @pytest.mark.parametrize("module", ["triage.infrastructure.config", "triage.main"])
