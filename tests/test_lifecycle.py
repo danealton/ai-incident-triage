@@ -1,7 +1,7 @@
 import pytest
 
 from triage.domain import lifecycle
-from triage.domain.errors import InvalidTransitionError
+from triage.domain.errors import InvalidTransitionError, TriageMismatchError
 from triage.domain.models import (
     Category,
     Incident,
@@ -64,6 +64,15 @@ class TestCompleteTriage:
             lifecycle.complete_triage(incident, RESULT)
 
         assert incident.status == status
+
+    def test_rejects_result_of_another_incident(self) -> None:
+        incident = incident_in(IncidentStatus.TRIAGING)
+        foreign = RESULT.model_copy(update={"incident_id": "inc-2"})
+
+        with pytest.raises(TriageMismatchError, match="inc-2 ≠ inc-1"):
+            lifecycle.complete_triage(incident, foreign)
+
+        assert (incident.status, incident.triage) == ("triaging", None)
 
 
 class TestResolve:
