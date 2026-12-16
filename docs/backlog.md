@@ -6,7 +6,6 @@
 
 | Что | Когда | Откуда |
 | --- | --- | --- |
-| Сбой триажа между `start_triage` и `complete_triage` (таймаут, 429, невалидный JSON от LLM) оставит инцидент в `triaging` без легального пути повторить триаж. Заложить в спеку: гарантированный fallback на эвристики внутри триажёра или переход отката (`fail_triage` / retry) | Спека недели 3 | [ревью PR #4](https://github.com/danealton/ai-incident-triage/pull/4), п. 2 |
 | `_encodable` в `src/triage/main.py` при `UnicodeEncodeError` убирает только ключ `input`. Допущение верно для стандартных ошибок FastAPI/Pydantic; кастомный валидатор, кладущий входную строку в `msg` или `ctx`, снова даст 500 | С первым кастомным валидатором | [ревью PR #5](https://github.com/danealton/ai-incident-triage/pull/5), рек. 2 |
 | `405` на неподдержанный метод отдаёт `Allow` только с методами первого совпавшего маршрута (`OPTIONS /incidents` → `Allow: POST`, хотя есть и `GET`) — поведение Starlette, нарушение RFC 9110. Проверка Schemathesis `allow_header_conformance` выключена в `tests/test_api_fuzz.py`; вернуть, когда починит фреймворк или появится клиент, которому нужен `Allow` | При обновлении FastAPI/Starlette | фаззинг Schemathesis, ДЗ №4 |
 | Версия и checksum `gitleaks` в `.github/workflows/check.yml` обновляются вручную: Dependabot их не видит (SHA действий и `uv.lock` он обновляет). Вариант — Renovate с custom manager или проверка релизов в ночном прогоне | При выходе новой версии `gitleaks` | вычитка шага 6, ДЗ №4 |

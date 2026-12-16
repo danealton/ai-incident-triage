@@ -14,19 +14,23 @@
 
 ## `triage.application.service` — [src/triage/application/service.py](../src/triage/application/service.py)
 
+### Объекты модуля
+
+- `logger = logging.getLogger(__name__)`
+
 ### Классы
 
-- **`class IncidentService`** (L11) — Оркестрирует репозиторий, триажёр и правила жизненного цикла.
+- **`class IncidentService`** (L14) — Оркестрирует репозиторий, триажёр с fallback и правила жизненного цикла.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `IncidentService.__init__` | `__init__(self, repository: IncidentRepository, triager: Triager) -> None` | — | L14 |
-| `IncidentService.create` | `create(self, data: IncidentIn) -> Incident` | — | L18 |
-| `IncidentService.get` | `get(self, incident_id: str) -> Incident \| None` | — | L26 |
-| `IncidentService.list` | `list(self) -> list[Incident]` | — | L29 |
-| `IncidentService.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L32 |
+| `IncidentService.__init__` | `__init__(self, repository: IncidentRepository, triager: Triager, fallback: Triager) -> None` | — | L17 |
+| `IncidentService.create` | `create(self, data: IncidentIn) -> Incident` | — | L24 |
+| `IncidentService.get` | `get(self, incident_id: str) -> Incident \| None` | — | L38 |
+| `IncidentService.list` | `list(self) -> list[Incident]` | — | L41 |
+| `IncidentService.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L44 |
 
 ## `triage.domain` — [src/triage/domain/__init__.py](../src/triage/domain/__init__.py)
 
@@ -37,6 +41,7 @@
 - **`class InvalidTransitionError(Exception)`** (L4) — Переход запрещён из текущего статуса; инцидент остаётся как был.
 - **`class IncidentNotFoundError(Exception)`** (L8) — Инцидента с таким id нет.
 - **`class TriageMismatchError(Exception)`** (L12) — Результат триажа относится к другому инциденту (LLM05); инцидент остаётся как был.
+- **`class TriagerError(Exception)`** (L16) — Триажёр не дал результата (модель недоступна, ответ нарушил контракт); база для fallback.
 
 ## `triage.domain.lifecycle` — [src/triage/domain/lifecycle.py](../src/triage/domain/lifecycle.py)
 
@@ -168,7 +173,7 @@
 
 ### Классы
 
-- **`class ErrorMessage(BaseModel)`** (L53) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
+- **`class ErrorMessage(BaseModel)`** (L57) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
   - `detail: str`
 
 ### Функции и методы
@@ -176,11 +181,11 @@
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `create_app` | `create_app(settings: Settings) -> FastAPI` | — | L25 |
-| `app_from_env` | `app_from_env() -> FastAPI` | — | L40 |
-| `get_service` | `get_service(request: Request) -> IncidentService` | — | L45 |
-| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L65 |
-| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L71 |
-| `create_incident` | `create_incident(payload: IncidentIn, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses={400: {'model': ErrorMessage, 'description': 'Body cannot be decoded'}, 413: {'description': 'Request body larger than 128 KiB'}})` | L83 |
-| `list_incidents` | `list_incidents(service: InjectedService) -> list[Incident]` | `@router.get('/incidents')` | L88 |
-| `get_incident` | `get_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=NOT_FOUND)` | L93 |
-| `resolve_incident` | `resolve_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L107 |
+| `app_from_env` | `app_from_env() -> FastAPI` | — | L44 |
+| `get_service` | `get_service(request: Request) -> IncidentService` | — | L49 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L69 |
+| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L75 |
+| `create_incident` | `create_incident(payload: IncidentIn, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses={400: {'model': ErrorMessage, 'description': 'Body cannot be decoded'}, 413: {'description': 'Request body larger than 128 KiB'}})` | L87 |
+| `list_incidents` | `list_incidents(service: InjectedService) -> list[Incident]` | `@router.get('/incidents')` | L92 |
+| `get_incident` | `get_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=NOT_FOUND)` | L97 |
+| `resolve_incident` | `resolve_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L111 |

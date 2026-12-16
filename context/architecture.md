@@ -30,7 +30,8 @@ graph TD
 
 ## Порты и DI
 
-- `Triager` — AI-порт: `triage(incident) -> TriageResult`. Сейчас адаптер
+- `Triager` — AI-порт: `triage(incident) -> TriageResult`; отказ — `TriagerError`,
+  сервис переходит на fallback. Сейчас адаптер
   один — эвристики; LLM-адаптер недели 3 встанет рядом.
 - `IncidentRepository` — `get`, `list`, `save` (вставка или замена по
   `id`), без правил жизненного цикла.
@@ -67,6 +68,9 @@ graph TD
 4. `lifecycle.start_triage` → `triaging`; сервис сохраняет инцидент.
 5. `Triager.triage` оценивает категорию, серьёзность и действия;
    ответственного по категории даёт реестр `triage.domain.owners`.
+   Триажёр бросил `TriagerError` → `WARNING` с классом ошибки и
+   результат fallback (`HeuristicTriager`); другие исключения — баг:
+   `500`, инцидент остаётся в `triaging`.
 6. `lifecycle.complete_triage` → `triaged` с `TriageResult`; сервис
    сохраняет инцидент.
 7. Ответ — `201 Incident`.
@@ -75,5 +79,5 @@ graph TD
 
 - Репозиторий in-memory: данные живут до рестарта процесса, один процесс uvicorn.
 - Триаж синхронный внутри запроса, `triaging` снаружи не наблюдаем.
-- Сбой триажёра оставляет инцидент в `triaging` без пути повторить триаж
-  (бэклог; закроет спека недели 3).
+- Баг триажёра (исключение не `TriagerError`) или чужой `incident_id`
+  оставляют инцидент в `triaging` без пути повторить триаж.

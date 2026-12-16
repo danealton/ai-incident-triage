@@ -157,7 +157,7 @@ LLM-адаптер реализует `triage` как чтение своего 
 Логгер `triage.llm`, одна запись `INFO` на вызов модели: `incident_id`,
 `model`, `phase` (`tools` / `answer`), `round`, `attempt`,
 `finish_reason`, `latency_ms`, `input_tokens`, `output_tokens`. Fallback —
-`WARNING` с классом ошибки. Никогда: ключ, текст инцидента, ответ модели,
+`WARNING` с классом ошибки (логгер сервиса). Никогда: ключ, текст инцидента, ответ модели,
 `reasoning`, аргументы и вывод инструментов, текст `ValidationError` с
 `input`.
 
@@ -450,3 +450,14 @@ context=...)`); оценка ниже → `ValidationError` → validation retry
   `InvalidTransitionError` она стала бы `409`, от `TriagerError` —
   включила бы fallback. Тест сервиса «чужой id → ошибка, `triaging`» —
   в цикле 2.3: без fallback он зелёный сразу.
+- 2026-12-16. Шаг 2.3. Fallback-`WARNING` — логгер модуля сервиса,
+  сообщение `triager failed, using fallback: <класс>`, закреплено
+  тестом целиком (аудит: без этого выживали мутанты текста и проходил
+  лог с текстом инцидента). В `main` аргумент fallback — с
+  `# pragma: no mutate`: до `TRIAGER=llm` основной триажёр — та же
+  эвристика, fallback через HTTP недостижим. Шаг 3: тест на свежем
+  `create_app` с падающим LLM — `triager == "heuristic"` (раздел 9),
+  пометку снять; настроить логи приложения — без настройки `INFO`
+  логгера `triage.llm` не виден и лог живого прогона не собрать.
+  Падение самого fallback не обрабатывается: исключение уходит
+  наружу, инцидент в `triaging`.
