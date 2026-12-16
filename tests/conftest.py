@@ -1,3 +1,4 @@
+import os
 from collections.abc import Iterator
 
 import pytest
@@ -28,3 +29,10 @@ def service() -> Iterator[IncidentService]:
         yield injected
     finally:
         app.dependency_overrides.pop(get_service, None)
+
+
+@pytest.fixture(autouse=True)
+def no_sdk_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """SDK `openai` сам читает `OPENAI_*`: переменные разработчика не должны менять тесты."""
+    for name in [name for name in os.environ if name.startswith("OPENAI_")]:
+        monkeypatch.delenv(name)

@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from apps import ExplicitSettings
 from fastapi.testclient import TestClient
+from llm_fakes import FakeLLM
 from pydantic import ValidationError
 
 from triage.infrastructure.config import Settings
@@ -44,6 +45,28 @@ def test_uses_given_settings() -> None:
     info = create_app(ExplicitSettings(app_name="given")).openapi()["info"]
 
     assert (info["title"], info["version"]) == ("given", "0.1.0")
+
+
+def test_triages_with_heuristics_by_default() -> None:
+    # Фейк, а не сеть: мутант «всегда LLM» иначе ушёл бы в fallback и выжил (цикл 2).
+    llm = FakeLLM()
+    client = TestClient(create_app(ExplicitSettings(), llm_http_client=llm.client()))
+
+    triage = client.post("/incidents", json=INCIDENT).json()["triage"]
+
+    assert (triage["triager"], llm.requests) == ("heuristic", [])
+
+
+def test_llm_setting_hands_triage_to_model() -> None:
+    llm = FakeLLM()
+    client = TestClient(create_app(ExplicitSettings(triager="llm"), llm_http_client=llm.client()))
+
+    response = client.post("/incidents", json=INCIDENT)
+
+    assert response.status_code == 201
+    triage = response.json()["triage"]
+    assert (triage["triager"], triage["category"], triage["assignee"]) == ("llm", "database", "oncall-db")
+    assert len(llm.requests) == 1
 
 
 # Лимит и обработчик 422 подключает фабрика. Тесты test_body_limit и test_validation

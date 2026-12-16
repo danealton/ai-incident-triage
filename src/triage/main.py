@@ -3,6 +3,7 @@
 import json
 from typing import Annotated, Any
 
+import httpx2
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
@@ -22,7 +23,7 @@ MAX_BODY_BYTES = 128 * 1024
 router = APIRouter()
 
 
-def create_app(settings: Settings) -> FastAPI:
+def create_app(settings: Settings, llm_http_client: httpx2.Client | None = None) -> FastAPI:
     """Приложение со своим сервисом и репозиторием; окружение читает вызывающий."""
     # Тело больше лимита — 413 до разбора JSON, обработчик не вызывается (Starlette
     # RequestBodyLimitMiddleware): по Content-Length и по подсчёту байт chunked-тела.
