@@ -1,4 +1,4 @@
-"""Доменные ошибки жизненного цикла инцидента."""
+"""Доменные ошибки: жизненный цикл инцидента и отказ триажёра."""
 
 
 class InvalidTransitionError(Exception):
@@ -11,3 +11,7 @@ class IncidentNotFoundError(Exception):
 
 class TriageMismatchError(Exception):
     """Результат триажа относится к другому инциденту (LLM05); инцидент остаётся как был."""
+
+
+class TriagerError(Exception):
+    """Триажёр не дал результата (модель недоступна, ответ нарушил контракт); база для fallback."""

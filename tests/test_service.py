@@ -1,24 +1,34 @@
+import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from fakes import FailingTriager, FakeTriager
+from fakes import FailingTriager, FakeTriager, ModelDown
 
 from triage.application.service import IncidentService
-from triage.domain.errors import IncidentNotFoundError, InvalidTransitionError
+from triage.domain.errors import (
+    IncidentNotFoundError,
+    InvalidTransitionError,
+    TriageMismatchError,
+)
 from triage.domain.models import IncidentIn
+from triage.domain.ports import Triager
 from triage.infrastructure.memory import InMemoryIncidentRepository
 
 LOGIN_FAILS = IncidentIn(title="Login fails", description="401")
 
 
-def make_service() -> IncidentService:
-    return IncidentService(InMemoryIncidentRepository(), FakeTriager())
+def make_service(
+    triager: Triager | None = None, fallback: Triager | None = None
+) -> IncidentService:
+    return IncidentService(
+        InMemoryIncidentRepository(), triager or FakeTriager(), fallback or FakeTriager()
+    )
 
 
 class TestCreate:
     def test_returns_triaged_incident_with_triager_result(self) -> None:
         triager = FakeTriager()
-        service = IncidentService(InMemoryIncidentRepository(), triager)
+        service = make_service(triager)
 
         incident = service.create(LOGIN_FAILS)
 
@@ -29,7 +39,7 @@ class TestCreate:
 
     def test_hands_triaging_incident_to_triager(self) -> None:
         triager = FakeTriager()
-        service = IncidentService(InMemoryIncidentRepository(), triager)
+        service = make_service(triager)
 
         incident = service.create(LOGIN_FAILS)
 
@@ -59,14 +69,57 @@ class TestCreate:
         assert before <= incident.created_at <= after
         assert incident.created_at.utcoffset() == timedelta(0)
 
-    def test_keeps_incident_triaging_when_triager_fails(self) -> None:
-        # Известный пробел (docs/backlog.md): закрывает спека недели 3.
-        service = IncidentService(InMemoryIncidentRepository(), FailingTriager())
 
-        with pytest.raises(TimeoutError):
+class TestFallback:
+    def test_triages_with_fallback_when_triager_gives_no_result(self) -> None:
+        fallback = FakeTriager()
+        service = make_service(FailingTriager(ModelDown("model down")), fallback)
+
+        incident = service.create(LOGIN_FAILS)
+
+        assert [(seen.id, seen.status) for seen in fallback.seen] == [(incident.id, "triaging")]
+        assert (incident.status, incident.triage) == ("triaged", fallback.triage(incident))
+        assert service.list() == [incident]
+
+    def test_skips_fallback_when_triager_succeeds(self) -> None:
+        fallback = FakeTriager()
+
+        make_service(FakeTriager(), fallback).create(LOGIN_FAILS)
+
+        assert fallback.seen == []
+
+    def test_lets_bug_in_triager_through_and_keeps_incident_triaging(self) -> None:
+        fallback = FakeTriager()
+        service = make_service(FailingTriager(RuntimeError("bug")), fallback)
+
+        with pytest.raises(RuntimeError, match="bug"):
             service.create(LOGIN_FAILS)
 
         assert [incident.status for incident in service.list()] == ["triaging"]
+        assert fallback.seen == []
+
+    def test_lets_result_of_another_incident_through_without_fallback(self) -> None:
+        fallback = FakeTriager()
+        service = make_service(FakeTriager(incident_id="foreign"), fallback)
+
+        with pytest.raises(TriageMismatchError):
+            service.create(LOGIN_FAILS)
+
+        assert [incident.status for incident in service.list()] == ["triaging"]
+        assert fallback.seen == []
+
+    def test_warns_with_error_class_but_not_its_text(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        service = make_service(FailingTriager(ModelDown("secret detail")))
+
+        with caplog.at_level(logging.WARNING):
+            service.create(LOGIN_FAILS)
+
+        # Точное сообщение — контракт LLM02: ни текста ошибки, ни текста инцидента.
+        assert [(record.levelname, record.getMessage()) for record in caplog.records] == [
+            ("WARNING", "triager failed, using fallback: ModelDown")
+        ]
 
 
 def test_lists_incidents_in_creation_order() -> None:

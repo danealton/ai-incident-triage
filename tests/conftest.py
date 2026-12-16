@@ -22,7 +22,7 @@ settings.load_profile("gate")
 
 @pytest.fixture
 def service() -> Iterator[IncidentService]:
-    injected = IncidentService(InMemoryIncidentRepository(), HeuristicTriager())
+    injected = IncidentService(InMemoryIncidentRepository(), HeuristicTriager(), HeuristicTriager())
     app.dependency_overrides[get_service] = lambda: injected
     try:
         yield injected

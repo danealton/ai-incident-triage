@@ -31,7 +31,11 @@ def create_app(settings: Settings) -> FastAPI:
         version="0.1.0",  # pragma: no mutate — без аргумента FastAPI ставит тот же "0.1.0"
         max_body_size=MAX_BODY_BYTES,
     )
-    app.state.service = IncidentService(InMemoryIncidentRepository(), HeuristicTriager())
+    app.state.service = IncidentService(
+        InMemoryIncidentRepository(),
+        HeuristicTriager(),
+        HeuristicTriager(),  # pragma: no mutate — fallback недостижим до TRIAGER=llm (шаг 3)
+    )
     app.exception_handler(RequestValidationError)(reject_invalid_request)
     app.include_router(router)
     return app

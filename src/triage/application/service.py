@@ -11,9 +11,12 @@ from triage.domain.ports import IncidentRepository, Triager
 class IncidentService:
     """Оркестрирует репозиторий, триажёр и правила жизненного цикла."""
 
-    def __init__(self, repository: IncidentRepository, triager: Triager) -> None:
+    def __init__(
+        self, repository: IncidentRepository, triager: Triager, fallback: Triager
+    ) -> None:
         self._repository = repository
         self._triager = triager
+        self._fallback = fallback
 
     def create(self, data: IncidentIn) -> Incident:
         incident = Incident(id=uuid.uuid4().hex, **data.model_dump())
