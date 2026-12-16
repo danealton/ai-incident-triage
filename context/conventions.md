@@ -28,7 +28,7 @@
 
 - `tests/`, pytest; HTTP — через `fastapi.testclient.TestClient`.
 - Швы: HTTP (`TestClient`), публичные методы `IncidentService`, функции
-  `triage.domain.lifecycle`, адаптеры портов (`HeuristicTriager`);
+  `triage.domain.lifecycle`, реестр `triage.domain.owners`, адаптеры портов (`HeuristicTriager`);
   внутренности модулей тесты не трогают. Вместо моков — fake-реализации
   портов из `tests/fakes.py`.
 - Запуск: `make test`; перед коммитом — `make check` (без мутаций), перед пушем

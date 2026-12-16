@@ -13,6 +13,7 @@ graph LR
     triage_domain_errors["triage.domain.errors"]
     triage_domain_lifecycle["triage.domain.lifecycle"]
     triage_domain_models["triage.domain.models"]
+    triage_domain_owners["triage.domain.owners"]
     triage_domain_ports["triage.domain.ports"]
     triage_infrastructure["triage.infrastructure"]
     triage_infrastructure_config["triage.infrastructure.config"]
@@ -26,8 +27,10 @@ graph LR
     triage_application_service --> triage_domain_ports
     triage_domain_lifecycle --> triage_domain_errors
     triage_domain_lifecycle --> triage_domain_models
+    triage_domain_owners --> triage_domain_models
     triage_domain_ports --> triage_domain_models
     triage_infrastructure_heuristic --> triage_domain_models
+    triage_infrastructure_heuristic --> triage_domain_owners
     triage_infrastructure_memory --> triage_domain_models
     triage_main --> triage_application_service
     triage_main --> triage_domain_errors
@@ -38,7 +41,7 @@ graph LR
 ```
 
 - **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.main`
-- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (6), `triage.domain.errors` (3)
+- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (7), `triage.domain.errors` (3)
 
 ## Сторонние пакеты
 
@@ -47,7 +50,7 @@ graph LR
 | Пакет | Группа | Ограничение | Версия | Где используется |
 | :--- | :--- | :--- | :--- | :--- |
 | `fastapi` | runtime | `>=0.165.0` | 0.165.0 | `src/triage/main.py`, `tests/test_api.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_properties.py`, `tests/test_validation.py` |
-| `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/domain/models.py`, `src/triage/infrastructure/config.py`, `src/triage/main.py`, `tests/test_app.py`, `tests/test_config.py` |
+| `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/domain/models.py`, `src/triage/infrastructure/config.py`, `src/triage/main.py`, `tests/test_app.py`, `tests/test_config.py`, `tests/test_models.py` |
 | `pydantic-settings` | runtime | `>=2.16.3` | 2.16.3 | `src/triage/infrastructure/config.py`, `tests/apps.py` |
 | `uvicorn` | runtime | `>=0.54.0` | 0.54.0 | `src/triage/__init__.py` |
 | `cosmic-ray` | dev | `>=8.9.0` | 8.9.0 | CLI в `Makefile` |
@@ -58,7 +61,7 @@ graph LR
 | `mutmut` | dev | `>=3.9.0` | 3.9.0 | CLI в `Makefile` |
 | `mypy` | dev | `>=2.4.1` | 2.4.1 | CLI в `Makefile` |
 | `pip-audit` | dev | `>=2.10.1` | 2.10.1 | CLI в `Makefile` |
-| `pytest` | dev | `>=9.2.0` | 9.2.0 | `tests/conftest.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_config.py`, `tests/test_lifecycle.py`, `tests/test_properties.py`, `tests/test_service.py`, `tests/test_validation.py` |
+| `pytest` | dev | `>=9.2.0` | 9.2.0 | `tests/conftest.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_config.py`, `tests/test_lifecycle.py`, `tests/test_models.py`, `tests/test_properties.py`, `tests/test_service.py`, `tests/test_validation.py` |
 | `ruff` | dev | `>=0.17.6` | 0.17.6 | CLI в `Makefile` |
 | `schemathesis` | dev | `==4.34.4` | 4.34.4 | `tests/test_api_fuzz.py` |
 

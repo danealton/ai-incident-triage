@@ -6,7 +6,7 @@ from triage.domain.models import Incident, TriageResult
 
 
 class Triager(Protocol):
-    """Подбирает теги, ответственного и исправление; адаптеры — эвристики, позже LLM."""
+    """Оценивает категорию, серьёзность и действия; адаптеры — эвристики, позже LLM."""
 
     def triage(self, incident: Incident) -> TriageResult:
         """Результат триажа для инцидента в статусе `triaging`."""

@@ -51,38 +51,56 @@
 
 ### Классы
 
-- **`class Severity(StrEnum)`** (L9)
+- **`class Severity(StrEnum)`** (L10)
   - `LOW = 'low'`
   - `MEDIUM = 'medium'`
   - `HIGH = 'high'`
   - `CRITICAL = 'critical'`
-- **`class IncidentIn(BaseModel)`** (L16)
+- **`class IncidentIn(BaseModel)`** (L17)
   - `title: str = Field(min_length=1, max_length=200)`
   - `description: str = Field(min_length=1, max_length=10000)`
   - `source: str = Field(default='manual', max_length=100)`
   - `severity: Severity = Severity.MEDIUM`
-- **`class TriageResult(BaseModel)`** (L23)
+- **`class Category(StrEnum)`** (L24)
+  - `AUTH = 'auth'`
+  - `DATABASE = 'database'`
+  - `API = 'api'`
+  - `INFRASTRUCTURE = 'infrastructure'`
+  - `OTHER = 'other'`
+- **`class TriagerKind(StrEnum)`** (L32)
+  - `LLM = 'llm'`
+  - `HEURISTIC = 'heuristic'`
+- **`class TriageResult(BaseModel)`** (L37)
   - `incident_id: str`
-  - `tags: list[str]`
+  - `category: Category`
+  - `severity: Severity`
+  - `summary: str = Field(min_length=1, max_length=200)`
+  - `suggested_actions: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(min_length=1, max_length=5)`
   - `assignee: str | None`
-  - `suggested_fix: str`
   - `confidence: float = Field(ge=0, le=1)`
-- **`class IncidentStatus(StrEnum)`** (L31)
+  - `triager: TriagerKind`
+- **`class IncidentStatus(StrEnum)`** (L50)
   - `NEW = 'new'`
   - `TRIAGING = 'triaging'`
   - `TRIAGED = 'triaged'`
   - `RESOLVED = 'resolved'`
-- **`class Incident(IncidentIn)`** (L38)
+- **`class Incident(IncidentIn)`** (L57)
   - `id: str`
   - `status: IncidentStatus = IncidentStatus.NEW`
   - `created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))`
   - `triage: TriageResult | None = None`
 
+## `triage.domain.owners` — [src/triage/domain/owners.py](../src/triage/domain/owners.py)
+
+### Объекты модуля
+
+- `OWNERS: dict[Category, str | None] = …`
+
 ## `triage.domain.ports` — [src/triage/domain/ports.py](../src/triage/domain/ports.py)
 
 ### Классы
 
-- **`class Triager(Protocol)`** (L8) — Подбирает теги, ответственного и исправление; адаптеры — эвристики, позже LLM.
+- **`class Triager(Protocol)`** (L8) — Оценивает категорию, серьёзность и действия; адаптеры — эвристики, позже LLM.
 - **`class IncidentRepository(Protocol)`** (L15) — Хранение инцидентов без правил жизненного цикла.
 
 ### Функции и методы
@@ -111,17 +129,17 @@
 
 ### Объекты модуля
 
-- `RULES: dict[str, tuple[list[str], str]] = …`
+- `RULES: dict[Category, list[str]] = …`
 
 ### Классы
 
-- **`class HeuristicTriager`** (L13) — Первый адаптер порта `Triager`: правила по ключевым словам, без сети.
+- **`class HeuristicTriager`** (L15) — Первый адаптер порта `Triager`: правила по ключевым словам, без сети.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `HeuristicTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L16 |
+| `HeuristicTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L18 |
 
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 

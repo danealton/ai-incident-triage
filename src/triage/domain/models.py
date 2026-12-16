@@ -2,6 +2,7 @@
 
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Annotated
 
 from pydantic import BaseModel, Field
 
@@ -37,8 +38,10 @@ class TriageResult(BaseModel):
     incident_id: str
     category: Category
     severity: Severity
-    summary: str
-    suggested_actions: list[str]
+    summary: str = Field(min_length=1, max_length=200)
+    suggested_actions: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(
+        min_length=1, max_length=5
+    )
     assignee: str | None
     confidence: float = Field(ge=0, le=1)  # pragma: no mutate — сервис отдаёт 0.7 или 0.2
     triager: TriagerKind
