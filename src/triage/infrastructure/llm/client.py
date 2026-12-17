@@ -58,10 +58,13 @@ class LLMTriager:
                 # None ушёл бы в тело как null: облачной модели без reasoning параметр не нужен.
                 reasoning_effort=openai.omit if self._reasoning_effort is None else self._reasoning_effort,
                 stream=True,
+                # Без опции Ollama не шлёт usage в стриме; с ней — отдельным последним чанком без choices.
+                stream_options={"include_usage": True},
             )
-            # Первый чанк несёт только роль, последний — только finish_reason: content у них None.
+            # Первый чанк несёт только роль, последний с choices — только finish_reason: content у них None.
+            # Фильтр по choices, а не по usage: провайдер может прислать usage и в чанке с текстом.
             # Обрыв стрима и событие ошибки в нём SDK бросает здесь, при чтении.
-            text = "".join(chunk.choices[0].delta.content or "" for chunk in stream)
+            text = "".join(chunk.choices[0].delta.content or "" for chunk in stream if chunk.choices)
         except openai.APIError as error:
             # Базовый APIError, а не три класса спеки: событие ошибки посреди стрима — голый APIError.
             # Тело ответа — ни в сообщении, ни в напечатанном traceback (from None).
