@@ -12,13 +12,14 @@ from fastapi.testclient import TestClient
 from llm_fakes import FakeLLM
 from pydantic import ValidationError
 
+from triage.domain.models import TriagerKind
 from triage.infrastructure.config import Settings
 from triage.main import app_from_env, create_app
 
 INCIDENT = {"title": "Login fails", "description": "401"}
 JSON = {"content-type": "application/json"}
-# Заведомо фейковый ключ короче 20 символов: невалиден для Settings.
-SHORT_KEY = "sk-test-short"
+# Заведомо фейковый ключ не из ASCII: невалиден для Settings.
+INVALID_KEY = "sk-тест-секрет"
 
 
 @pytest.fixture
@@ -59,7 +60,7 @@ def test_triages_with_heuristics_by_default() -> None:
 
 def test_llm_setting_hands_triage_to_model() -> None:
     llm = FakeLLM()
-    client = TestClient(create_app(ExplicitSettings(triager="llm"), llm_http_client=llm.client()))
+    client = TestClient(create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client()))
 
     response = client.post("/incidents", json=INCIDENT)
 
@@ -93,7 +94,7 @@ def test_factory_app_drops_unencodable_input_from_422() -> None:
 @pytest.mark.parametrize("module", ["triage.infrastructure.config", "triage.main"])
 @pytest.mark.usefixtures("clean_env")
 def test_import_does_not_read_environment(module: str, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TRIAGE_LLM_API_KEY", SHORT_KEY)
+    monkeypatch.setenv("TRIAGE_LLM_API_KEY", INVALID_KEY)
     # Ловушка взведена: чтение окружения в этом состоянии падает.
     with pytest.raises(ValidationError):
         Settings()
@@ -120,12 +121,22 @@ def test_app_from_env_reads_env_file(clean_env: Path) -> None:
 
 @pytest.mark.usefixtures("clean_env")
 def test_app_from_env_hides_invalid_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TRIAGE_LLM_API_KEY", SHORT_KEY)
+    monkeypatch.setenv("TRIAGE_LLM_API_KEY", INVALID_KEY)
 
     with pytest.raises(ValidationError) as error:
         app_from_env()
 
-    assert SHORT_KEY not in str(error.value)
+    assert ("llm_api_key" in str(error.value), INVALID_KEY in str(error.value)) == (True, False)
+
+
+@pytest.mark.usefixtures("clean_env")
+def test_app_from_env_hides_base_url_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIAGE_LLM_BASE_URL", "https://user:sk-secret@h/v1")
+
+    with pytest.raises(ValidationError) as error:
+        app_from_env()
+
+    assert ("llm_base_url" in str(error.value), "sk-secret" in str(error.value)) == (True, False)
 
 
 def test_explicit_settings_ignore_environment_and_env_file(
@@ -134,7 +145,7 @@ def test_explicit_settings_ignore_environment_and_env_file(
     # Проверяет тестовый helper, а не сервис: зелёный и в красном коммите.
     (clean_env / ".env").write_text("TRIAGE_ENV=from-file\n")
     monkeypatch.setenv("TRIAGE_APP_NAME", "from-env")
-    monkeypatch.setenv("TRIAGE_LLM_API_KEY", SHORT_KEY)
+    monkeypatch.setenv("TRIAGE_LLM_API_KEY", INVALID_KEY)
 
     settings = ExplicitSettings()
 

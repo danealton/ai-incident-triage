@@ -21,7 +21,7 @@ class LLMTriager:
     def __init__(self, settings: Settings, http_client: httpx2.Client | None = None) -> None:
         key = settings.llm_api_key
         self._client = openai.OpenAI(
-            base_url=settings.llm_base_url,
+            base_url=str(settings.llm_base_url),
             api_key=NO_KEY if key is None else key.get_secret_value(),
             timeout=httpx2.Timeout(settings.llm_timeout_seconds, connect=CONNECT_TIMEOUT_SECONDS),
             http_client=http_client,

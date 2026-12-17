@@ -2,12 +2,13 @@
 
 import json
 import re
+from typing import Literal
 
 import httpx2
 import pytest
 from apps import ExplicitSettings
 from llm_fakes import FakeLLM
-from pydantic import SecretStr
+from pydantic import AnyHttpUrl, Secret
 
 from triage.domain.models import (
     Category,
@@ -90,12 +91,77 @@ def test_without_configured_key_ignores_sdk_key_from_environment(
 
 def test_sends_configured_key() -> None:
     fake = FakeLLM()
-    settings = ExplicitSettings(llm_api_key=SecretStr(CONFIGURED_KEY))
+    settings = ExplicitSettings(llm_api_key=Secret(CONFIGURED_KEY))
 
     LLMTriager(settings, http_client=fake.client()).triage(INCIDENT)
 
     [request] = fake.requests
     assert request.headers["authorization"] == f"Bearer {CONFIGURED_KEY}"
+
+
+# Характеризующие тесты (долг цикла 1a): тесты на умолчаниях прошла бы зашитая константа.
+def test_sends_request_to_configured_base_url() -> None:
+    fake = FakeLLM()
+    settings = ExplicitSettings(llm_base_url=AnyHttpUrl("https://llm.example/v1"))
+
+    LLMTriager(settings, http_client=fake.client()).triage(INCIDENT)
+
+    [request] = fake.requests
+    assert str(request.url) == "https://llm.example/v1/chat/completions"
+
+
+def test_base_url_without_path_sends_to_root_chat_completions() -> None:
+    fake = FakeLLM()
+    settings = ExplicitSettings(llm_base_url=AnyHttpUrl("http://h"))
+
+    LLMTriager(settings, http_client=fake.client()).triage(INCIDENT)
+
+    [request] = fake.requests
+    assert str(request.url) == "http://h/chat/completions"
+
+
+def test_limits_read_by_configured_timeout() -> None:
+    fake = FakeLLM()
+
+    LLMTriager(ExplicitSettings(llm_timeout_seconds=12.5), http_client=fake.client()).triage(INCIDENT)
+
+    [request] = fake.requests
+    assert httpx2.Timeout(**request.extensions["timeout"]) == httpx2.Timeout(12.5, connect=5)
+
+
+def test_sends_configured_model_and_limit() -> None:
+    fake = FakeLLM()
+    settings = ExplicitSettings(llm_model="llama3.1:8b", llm_max_tokens=8192)
+
+    LLMTriager(settings, http_client=fake.client()).triage(INCIDENT)
+
+    [request] = fake.requests
+    body = json.loads(request.content)
+    assert {key: body.get(key) for key in ("model", "max_tokens")} == {
+        "model": "llama3.1:8b",
+        "max_tokens": 8192,
+    }
+
+
+def test_omits_reasoning_effort_by_default() -> None:
+    # Наивная передача None ушла бы в тело как null; облачной модели без reasoning он не нужен.
+    fake = FakeLLM()
+
+    LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(INCIDENT)
+
+    [request] = fake.requests
+    assert "reasoning_effort" not in json.loads(request.content)
+
+
+# Строка "none" — не Python-None: Ollama ею выключает размышление.
+@pytest.mark.parametrize("effort", ["low", "none"])
+def test_sends_configured_reasoning_effort(effort: Literal["low", "none"]) -> None:
+    fake = FakeLLM()
+
+    LLMTriager(ExplicitSettings(llm_reasoning_effort=effort), http_client=fake.client()).triage(INCIDENT)
+
+    [request] = fake.requests
+    assert json.loads(request.content).get("reasoning_effort") == effort
 
 
 def test_sends_incident_fields_inside_incident_tags() -> None:
