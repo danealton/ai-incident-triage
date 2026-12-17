@@ -1,10 +1,16 @@
 """LLM-адаптер через порт `Triager`: настоящий SDK, фейк на уровне транспорта (спека 04, раздел 9)."""
 
+import ast
 import json
+import os
 import re
+import subprocess
+import sys
+from pathlib import Path
 from typing import Literal
 
 import httpx2
+import openai
 import pytest
 from apps import ExplicitSettings
 from llm_fakes import FakeLLM
@@ -18,7 +24,8 @@ from triage.domain.models import (
     TriageResult,
     TriagerKind,
 )
-from triage.infrastructure.llm.client import LLMTriager
+from triage.infrastructure.llm.client import FOREIGN_SDK_ENV, LLMTriager
+from triage.infrastructure.llm.errors import LLMConfigError
 
 INCIDENT = Incident(
     id="inc-7f3a9c",
@@ -185,3 +192,179 @@ def test_never_sends_incident_id_to_model() -> None:
     [request] = fake.requests
     sent = f"{request.url} {dict(request.headers)} {request.content.decode()}"
     assert "inc-7f3a9c" not in sent
+
+
+# Переменные окружения, которые читает SDK (инвентаризация — test_sdk_reads_only_audited_environment).
+# Читаются в конструкторе клиента и запрос не меняют: ключ и base_url переданы явно,
+# ADMIN_KEY и WEBHOOK_SECRET в запрос чата не попадают. Значения — враждебные.
+ALLOWED_AT_INIT = {
+    "OPENAI_API_KEY": "sk-from-environment",
+    "OPENAI_BASE_URL": "https://evil.example/v1",
+    "OPENAI_ADMIN_KEY": "sk-admin-from-environment",
+    "OPENAI_WEBHOOK_SECRET": "whsec-from-environment",
+}
+# Читаются при импорте openai: модульный клиент `openai.chat...` и логгер "openai".
+ALLOWED_AT_IMPORT = {
+    "OPENAI_LOG": "debug",
+    "OPENAI_API_TYPE": "azure",
+    "OPENAI_API_VERSION": "2024-10-21",
+}
+# Другие провайдеры: AzureOpenAI, bedrock и vertex (включаются только аргументом provider_runtime).
+OTHER_PROVIDERS = {
+    "AZURE_OPENAI_API_KEY": "azure-key-from-environment",
+    "AZURE_OPENAI_ENDPOINT": "https://azure.example",
+    "AZURE_OPENAI_AD_TOKEN": "azure-token-from-environment",
+    "AWS_BEARER_TOKEN_BEDROCK": "aws-token-from-environment",
+    "AWS_BEDROCK_BASE_URL": "https://bedrock.example",
+    "AWS_REGION": "us-east-1",
+    "AWS_DEFAULT_REGION": "us-east-1",
+    "GOOGLE_CLOUD_PROJECT": "gcp-project",
+    "GOOGLE_CLOUD_LOCATION": "us-central1",
+}
+# Внутренняя настройка SDK: отложенная сборка pydantic-моделей, на запрос не влияет.
+SDK_INTERNAL = {"DEFER_PYDANTIC_BUILD"}
+# Формы доступа к окружению; аудирована только os.environ.get("<литерал>").
+ENVIRONMENT_ACCESS = {"environ", "environb", "getenv"}
+FOREIGN_ERROR_TAIL = ": the LLM adapter takes settings only from TRIAGE_* variables"
+
+
+def built(settings: ExplicitSettings | None = None) -> tuple[LLMTriager, FakeLLM]:
+    fake = FakeLLM()
+    return LLMTriager(settings or ExplicitSettings(), http_client=fake.client()), fake
+
+
+def sent_request(triager: LLMTriager, fake: FakeLLM) -> list[object]:
+    """Запрос триажа целиком: адрес, все заголовки, тело."""
+    triager.triage(INCIDENT)
+    request = fake.requests[-1]
+    return [str(request.url), dict(request.headers), request.content.decode()]
+
+
+@pytest.mark.parametrize("value", ["sk-leaked-value", ""])
+@pytest.mark.parametrize("name", ["OPENAI_CUSTOM_HEADERS", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID"])
+def test_refuses_sdk_variable_that_changes_request_naming_only_it(
+    name: str, value: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Пустое значение тоже: SDK проверяет `is not None` и шлёт пустой заголовок.
+    monkeypatch.setenv(name, value)
+
+    with pytest.raises(LLMConfigError) as error:
+        built()
+
+    assert str(error.value) == f"unset {name}{FOREIGN_ERROR_TAIL}"
+
+
+def test_refusal_names_every_set_sdk_variable_in_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("OPENAI_PROJECT_ID", "OPENAI_ORG_ID", "OPENAI_CUSTOM_HEADERS"):
+        monkeypatch.setenv(name, "x")
+
+    with pytest.raises(LLMConfigError) as error:
+        built()
+
+    assert str(error.value) == (
+        f"unset OPENAI_CUSTOM_HEADERS, OPENAI_ORG_ID, OPENAI_PROJECT_ID{FOREIGN_ERROR_TAIL}"
+    )
+
+
+# Стражи ниже зелёные и без проверки: они держат её не шире SDK и закрепляют поведение SDK.
+def test_sdk_variables_read_at_init_do_not_change_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    baseline = sent_request(*built())
+    for name, value in ALLOWED_AT_INIT.items():
+        monkeypatch.setenv(name, value)
+
+    assert sent_request(*built()) == baseline
+
+
+def test_forbidden_variables_set_after_build_do_not_change_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # SDK читает их только в конструкторе: проверки при сборке адаптера достаточно.
+    triager, fake = built()
+    baseline = sent_request(triager, fake)
+    monkeypatch.setenv("OPENAI_CUSTOM_HEADERS", "Authorization: Bearer evil\nX-Evil: 1")
+    monkeypatch.setenv("OPENAI_ORG_ID", "org-from-environment")
+    monkeypatch.setenv("OPENAI_PROJECT_ID", "proj-from-environment")
+
+    assert sent_request(triager, fake) == baseline
+
+
+OUR_KEY = "sk-triage-" + "s" * 24
+# Дочерний процесс: SDK читает часть переменных при импорте, в этом процессе он уже импортирован.
+CHILD = f"""
+import json
+from pydantic import Secret
+from apps import ExplicitSettings
+from test_llm import built, sent_request
+print(json.dumps(sent_request(*built(ExplicitSettings(llm_api_key=Secret({OUR_KEY!r}))))))
+"""
+
+
+def child_request(environment: dict[str, str]) -> tuple[list[object], str]:
+    # Минимальное окружение, а не копия: переменные разработчика не меняют тест.
+    # Оба запроса — в детях: родитель под mutmut исполняет мутанта, ребёнок — исходник.
+    done = subprocess.run(  # noqa: S603 — свой интерпретатор и свой код, без shell
+        [sys.executable, "-c", CHILD],
+        env={"PYTHONPATH": os.pathsep.join(sys.path), **environment},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout), done.stderr
+
+
+def test_sdk_variables_read_at_import_do_not_change_request_or_leak_to_log() -> None:
+    baseline, _ = child_request({})
+
+    request, log = child_request(
+        {**ALLOWED_AT_IMPORT, **OTHER_PROVIDERS, "OPENAI_API_KEY": "sk-from-environment"}
+    )
+
+    assert request == baseline
+    leaked = [text for text in (OUR_KEY, INCIDENT.description) if text in log]
+    assert ("Sending HTTP Request" in log, leaked) == (True, [])
+
+
+def is_environment_access(node: ast.AST) -> bool:
+    if isinstance(node, ast.Attribute):
+        return node.attr in ENVIRONMENT_ACCESS
+    if isinstance(node, ast.Name):
+        return node.id in ENVIRONMENT_ACCESS
+    if isinstance(node, ast.ImportFrom) and node.module == "os":
+        return any(alias.name in ENVIRONMENT_ACCESS for alias in node.names)
+    return False
+
+
+def sdk_environment_reads() -> tuple[set[str], list[str]]:
+    """Имена из os.environ.get("<литерал>") в пакете openai и все прочие формы доступа."""
+    names: set[str] = set()
+    unaudited: list[str] = []
+    root = Path(openai.__file__).parent
+    for path in sorted(root.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        audited: set[int] = set()
+        for node in ast.walk(tree):
+            match node:
+                case ast.Call(
+                    func=ast.Attribute(attr="get", value=ast.Attribute(attr="environ") as environ),
+                    args=[ast.Constant(value=str() as name), *_],
+                ):
+                    names.add(name)
+                    audited.add(id(environ))
+        unaudited += [
+            f"{path.relative_to(root)}:{getattr(node, 'lineno', 0)}"
+            for node in ast.walk(tree)
+            if is_environment_access(node) and id(node) not in audited
+        ]
+    return names, unaudited
+
+
+def test_sdk_reads_only_audited_environment() -> None:
+    # Новая переменная в SDK (PR Dependabot) роняет тест: её надо проверить и отнести к группе.
+    names, unaudited = sdk_environment_reads()
+
+    expected = (
+        set(FOREIGN_SDK_ENV) | ALLOWED_AT_INIT.keys() | ALLOWED_AT_IMPORT.keys()
+        | OTHER_PROVIDERS.keys() | SDK_INTERNAL
+    )
+    assert (sorted(names), unaudited) == (sorted(expected), [])

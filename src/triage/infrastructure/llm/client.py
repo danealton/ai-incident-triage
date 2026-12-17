@@ -13,6 +13,8 @@ NO_KEY = "not-set"
 CONNECT_TIMEOUT_SECONDS = 5
 # Поля инцидента для модели; id и created_at ей не нужны.
 INCIDENT_FIELDS = {"title", "description", "source", "severity"}
+# Переменные, которыми SDK сам меняет запрос на наш base_url (журнал спеки 2026-12-16).
+FOREIGN_SDK_ENV: tuple[str, ...] = ()
 
 
 class LLMTriager:

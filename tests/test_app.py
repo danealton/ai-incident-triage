@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from triage.domain.models import TriagerKind
 from triage.infrastructure.config import Settings
+from triage.infrastructure.llm.errors import LLMConfigError
 from triage.main import app_from_env, create_app
 
 INCIDENT = {"title": "Login fails", "description": "401"}
@@ -68,6 +69,28 @@ def test_llm_setting_hands_triage_to_model() -> None:
     triage = response.json()["triage"]
     assert (triage["triager"], triage["category"], triage["assignee"]) == ("llm", "database", "oncall-db")
     assert len(llm.requests) == 1
+
+
+@pytest.mark.usefixtures("clean_env")
+def test_app_from_env_refuses_to_start_llm_with_foreign_sdk_variable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Отказ при старте процесса (uvicorn --factory), а не на первом запросе.
+    monkeypatch.setenv("TRIAGE_TRIAGER", "llm")
+    monkeypatch.setenv("OPENAI_PROJECT_ID", "")
+
+    with pytest.raises(LLMConfigError):
+        app_from_env()
+
+
+def test_foreign_sdk_variable_does_not_block_heuristics(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Страж, зелёный и без проверки: она — только при сборке LLM-адаптера.
+    monkeypatch.setenv("OPENAI_ORG_ID", "org-from-environment")
+    client = TestClient(create_app(ExplicitSettings()))
+
+    response = client.post("/incidents", json=INCIDENT)
+
+    assert (response.status_code, response.json()["triage"]["triager"]) == (201, "heuristic")
 
 
 # Лимит и обработчик 422 подключает фабрика. Тесты test_body_limit и test_validation
