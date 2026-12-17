@@ -88,6 +88,16 @@ def status_response(status: int) -> httpx2.Response:
     return httpx2.Response(status, json=ERROR_BODY)
 
 
+def error_event_response() -> httpx2.Response:
+    """Событие ошибки в стриме (так Ollama сообщает о сбое модели): отказ без ретраев SDK."""
+    return httpx2.Response(200, headers=SSE, content=sse_body([ERROR_BODY]))
+
+
+def broken_frame_response() -> httpx2.Response:
+    """Битый SSE-кадр: SDK бросает `JSONDecodeError` — не отказ провайдера, а баг (`500`) до шага 4."""
+    return httpx2.Response(200, headers=SSE, content=b"data: {broken\n\n")
+
+
 class FakeLLM:
     """Отвечает на каждый запрос текстом `text` в SSE и запоминает запросы."""
 
@@ -146,11 +156,16 @@ def timed_response(items: list[dict[str, Any]], clock: FakeClock, seconds: float
 
 
 class ReplayLLM:
-    """Отдаёт заготовленные ответы по порядку и запоминает запросы; запрос сверх них роняет тест."""
+    """Отдаёт заготовленные ответы по порядку и запоминает запросы; запрос сверх них роняет тест.
 
-    def __init__(self, *responses: httpx2.Response) -> None:
+    `on_request[k]` вызывается на k-м запросе (с 1) после выбора ответа на него, пока вызов в полёте:
+    вложенные вызовы получают следующие заготовки — ответы идут в порядке поступления запросов.
+    """
+
+    def __init__(self, *responses: httpx2.Response, on_request: dict[int, Callable[[], None]] | None = None) -> None:
         self.requests: list[httpx2.Request] = []
         self._responses = iter(responses)
+        self._on_request = on_request or {}
 
     def client(self) -> httpx2.Client:
         return httpx2.Client(transport=httpx2.MockTransport(self._respond))
@@ -160,6 +175,7 @@ class ReplayLLM:
         response = next(self._responses, None)
         if response is None:
             pytest.fail(f"no response for request {len(self.requests)}")
+        self._on_request.get(len(self.requests), lambda: None)()
         return response
 
 
@@ -196,7 +212,7 @@ class FailingLLM:
                 return httpx2.Response(200, headers=SSE, stream=DroppedStream(self._delay))
             case "error-event":
                 self._delay()
-                return httpx2.Response(200, headers=SSE, content=sse_body([ERROR_BODY]))
+                return error_event_response()
             case int() as status:
                 self._delay()
                 return status_response(status)
