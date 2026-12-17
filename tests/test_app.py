@@ -11,7 +11,14 @@ from pathlib import Path
 import pytest
 from apps import ExplicitSettings
 from fastapi.testclient import TestClient
-from llm_fakes import BODY_MARKER, FailingLLM, FakeLLM
+from llm_fakes import (
+    BODY_MARKER,
+    FailingLLM,
+    FakeLLM,
+    ReplayLLM,
+    chunks_response,
+    refused,
+)
 from pydantic import ValidationError
 
 from triage.domain.models import TriagerKind
@@ -98,6 +105,21 @@ def test_falls_back_to_heuristics_when_model_is_unavailable(
         )
     ]
     assert BODY_MARKER not in caplog.text
+
+
+def test_falls_back_to_heuristics_when_model_refuses(caplog: pytest.LogCaptureFixture) -> None:
+    # Ошибка контракта — тоже TriagerError: проводка fallback та же, что у отказа провайдера.
+    llm = ReplayLLM(chunks_response(refused()))
+    client = TestClient(create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client()))
+
+    response = client.post("/incidents", json=INCIDENT)
+
+    warnings = [t for t in caplog.record_tuples if t[1] >= logging.WARNING]
+    assert (response.status_code, response.json()["triage"]["triager"], warnings) == (
+        201,
+        "heuristic",
+        [("triage.application.service", logging.WARNING, "triager failed, using fallback: LLMContractError")],
+    )
 
 
 @pytest.mark.usefixtures("clean_env")

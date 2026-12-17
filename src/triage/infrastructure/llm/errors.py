@@ -1,4 +1,5 @@
-"""Ошибки LLM-адаптера: `LLMConfigError` — чужая настройка SDK, `LLMUnavailableError` — провайдер не ответил."""
+"""Ошибки LLM-адаптера: `LLMConfigError` — чужая настройка SDK, `LLMUnavailableError` — провайдер не ответил,
+`LLMContractError` — ответ нарушает контракт."""
 
 from triage.domain.errors import TriagerError
 
@@ -9,3 +10,7 @@ class LLMConfigError(Exception):
 
 class LLMUnavailableError(TriagerError):
     """Провайдер не ответил (`openai.APIError`): сеть, таймаут, HTTP-статус (после ретраев SDK, где они положены), обрыв или событие ошибки в стриме; без тела ответа."""
+
+
+class LLMContractError(TriagerError):
+    """Провайдер ответил, но ответ нарушает контракт: отказ модели, `finish_reason` `length` / `content_filter`; без текста ответа."""

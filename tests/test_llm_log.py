@@ -24,11 +24,13 @@ from llm_fakes import (
     chunk,
     chunks_response,
     refused,
+    stopped,
     streamed,
     timed_response,
 )
 from pydantic import Secret
 from test_llm import CONFIGURED_KEY, INCIDENT
+from test_llm_breaker import LENGTH, REFUSED, outcome
 
 from triage.domain.errors import TriagerError
 from triage.infrastructure.llm.client import LLMTriager
@@ -227,17 +229,27 @@ def test_no_log_record_carries_key_incident_answer_or_provider_body(
     assert (has_llm_record, leaked) == (True, [])
 
 
-def test_logs_call_before_validating_answer(clock: FakeClock, caplog_llm: pytest.LogCaptureFixture) -> None:
-    # Вызов модели удался, ответ обрезан лимитом: запись есть, разбор падает (до шага 4 — ValidationError).
-    truncated = [*streamed(json.dumps(MODEL_ANSWER)[:40])[:-1], chunk(finish_reason="length"), USAGE_CHUNK]
+def test_logs_call_before_rejecting_truncated_answer(clock: FakeClock, caplog_llm: pytest.LogCaptureFixture) -> None:
+    # Вызов модели удался, ответ обрезан лимитом: запись есть, затем ошибка контракта — до разбора ответа.
+    truncated = [*stopped("length", json.dumps(MODEL_ANSWER)[:40]), USAGE_CHUNK]
     triager = LLMTriager(ExplicitSettings(), http_client=ReplayLLM(chunks_response(truncated)).client(), clock=clock)
 
-    with pytest.raises(pydantic.ValidationError):
-        triager.triage(INCIDENT)
+    assert (outcome(triager), llm_records(caplog_llm)) == (
+        LENGTH,
+        [("INFO", f"{CALL} finish_reason='length' latency_ms=0 input_tokens=18 output_tokens=9")],
+    )
 
-    assert llm_records(caplog_llm) == [
-        ("INFO", f"{CALL} finish_reason='length' latency_ms=0 input_tokens=18 output_tokens=9")
-    ]
+
+def test_logs_call_before_rejecting_refusal(clock: FakeClock, caplog_llm: pytest.LogCaptureFixture) -> None:
+    # Отказ модели — тоже ответ: запись успеха есть, затем ошибка контракта.
+    triager = LLMTriager(
+        ExplicitSettings(), http_client=ReplayLLM(chunks_response([*refused(), USAGE_CHUNK])).client(), clock=clock
+    )
+
+    assert (outcome(triager), llm_records(caplog_llm)) == (
+        REFUSED,
+        [("INFO", f"{SUCCESS} latency_ms=0 input_tokens=18 output_tokens=9")],
+    )
 
 
 def test_logs_call_with_empty_stream_before_validating_answer(

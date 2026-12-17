@@ -88,3 +88,4 @@ graph LR
 - `llm_fakes` — в `tests/conftest.py`, `tests/test_app.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`
 - `test_app` — в `tests/test_llm_breaker.py`
 - `test_llm` — в `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`
+- `test_llm_breaker` — в `tests/test_llm_contract.py`, `tests/test_llm_log.py`

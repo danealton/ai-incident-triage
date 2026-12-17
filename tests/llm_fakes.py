@@ -62,6 +62,11 @@ def refused(text: str = json.dumps(MODEL_ANSWER)) -> list[dict[str, Any]]:
     return [*answer[:-1], with_delta(chunk(), refusal=REFUSAL_TEXT), answer[-1]]
 
 
+def stopped(reason: str, text: str = json.dumps(MODEL_ANSWER)) -> list[dict[str, Any]]:
+    """Ответ `text`, остановленный по причине `reason` (`length`, `content_filter`) в финальном чанке."""
+    return [*streamed(text)[:-1], chunk(finish_reason=reason)]
+
+
 def sse_events(items: list[dict[str, Any]]) -> bytes:
     """События SSE `data: <json>` без конца стрима."""
     return "".join(f"data: {json.dumps(item)}\n\n" for item in items).encode()

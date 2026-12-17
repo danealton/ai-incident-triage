@@ -16,22 +16,29 @@ from llm_fakes import (
     ReplayLLM,
     answer_response,
     broken_frame_response,
+    chunks_response,
     error_event_response,
+    refused,
+    stopped,
 )
 from test_app import INCIDENT as NEW_INCIDENT
 from test_llm import INCIDENT
 
 from triage.domain.models import TriagerKind
 from triage.infrastructure.llm.client import LLMTriager
-from triage.infrastructure.llm.errors import LLMUnavailableError
+from triage.infrastructure.llm.errors import LLMContractError, LLMUnavailableError
 from triage.main import create_app
 
-# Исходы вызова `triage`: отказ провайдера — строка LLMUnavailableError (событие ошибки — "APIError").
+# Исходы вызова `triage`: отказ провайдера — строка LLMUnavailableError (событие ошибки — "APIError"),
+# нарушение контракта — класс и строка LLMContractError.
 OK = "ok"
 FAILED = "APIError"
 REJECTED = "circuit open"
 INVALID = "ValidationError"
 BUG = "JSONDecodeError"
+REFUSED = "LLMContractError: refusal"
+LENGTH = "LLMContractError: finish_reason length"
+CONTENT_FILTER = "LLMContractError: finish_reason content_filter"
 
 
 def outcome(triager: LLMTriager) -> str:
@@ -40,6 +47,8 @@ def outcome(triager: LLMTriager) -> str:
         triager.triage(INCIDENT)
     except LLMUnavailableError as error:
         return str(error)
+    except LLMContractError as error:
+        return f"LLMContractError: {error}"
     except pydantic.ValidationError:
         return INVALID
     except json.JSONDecodeError:
@@ -92,11 +101,23 @@ def test_success_resets_failures_in_a_row(clock: FakeClock) -> None:
     assert outcomes(adapter(fake, clock), 7) == [FAILED, FAILED, OK, FAILED, FAILED, FAILED, REJECTED]
 
 
-def test_answer_off_schema_is_an_answer_and_resets_failures(clock: FakeClock) -> None:
-    # Ошибка контракта — модель отвечает (спека 2.4); на шаге 4 — LLMContractError вместо ValidationError.
-    fake = ReplayLLM(*failures(2), answer_response("not json"), *failures(3))
+# Ответ, нарушающий контракт: не по схеме (ValidationError до validation retry), отказ модели, остановка.
+CONTRACT_ANSWERS = [
+    pytest.param(lambda: answer_response("not json"), INVALID, id="off-schema"),
+    pytest.param(lambda: chunks_response(refused()), REFUSED, id="refusal"),
+    pytest.param(lambda: chunks_response(stopped("length")), LENGTH, id="length"),
+    pytest.param(lambda: chunks_response(stopped("content_filter")), CONTENT_FILTER, id="content-filter"),
+]
 
-    assert outcomes(adapter(fake, clock), 7) == [FAILED, FAILED, INVALID, FAILED, FAILED, FAILED, REJECTED]
+
+@pytest.mark.parametrize(("answer", "contract"), CONTRACT_ANSWERS)
+def test_answer_breaking_contract_is_an_answer_and_resets_failures(
+    answer: Callable[[], httpx2.Response], contract: str, clock: FakeClock
+) -> None:
+    # Ошибка контракта — модель отвечает (спека 2.4): серия отказов обнуляется.
+    fake = ReplayLLM(*failures(2), answer(), *failures(3))
+
+    assert outcomes(adapter(fake, clock), 7) == [FAILED, FAILED, contract, FAILED, FAILED, FAILED, REJECTED]
 
 
 def test_bug_neither_counts_nor_resets_failures(clock: FakeClock) -> None:
