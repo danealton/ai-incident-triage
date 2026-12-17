@@ -128,7 +128,7 @@
   - `model_config = …`
   - `app_name: str = 'ai-incident-triage'`
   - `env: str = 'dev'`
-  - `log_level: str = 'info'`
+  - `log_level: Literal['debug', 'info', 'warning', 'error'] = 'info'`
   - `triager: TriagerKind = TriagerKind.HEURISTIC`
   - `llm_base_url: Annotated[AnyHttpUrl, AfterValidator(_without_credentials), AfterValidator(_without_query)] = AnyHttpUrl('http://localhost:11434/v1')`
   - `llm_model: str = Field(default='qwen3:8b', min_length=1)`
@@ -214,6 +214,7 @@
 
 ### Объекты модуля
 
+- `LOG_FORMAT = '%(asctime)s %(levelname)s %(name)s %(message)s'`
 - `MAX_BODY_BYTES = 128 * 1024`
 - `router = APIRouter()`
 - `InjectedService = Annotated[IncidentService, Depends(get_service)]`
@@ -221,19 +222,19 @@
 
 ### Классы
 
-- **`class ErrorMessage(BaseModel)`** (L71) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
+- **`class ErrorMessage(BaseModel)`** (L92) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
   - `detail: str`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L27 |
-| `app_from_env` | `app_from_env() -> FastAPI` | — | L58 |
-| `get_service` | `get_service(request: Request) -> IncidentService` | — | L63 |
-| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L83 |
-| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L89 |
-| `create_incident` | `create_incident(payload: IncidentIn, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses={400: {'model': ErrorMessage, 'description': 'Body cannot be decoded'}, 413: {'description': 'Request body larger than 128 KiB'}})` | L101 |
-| `list_incidents` | `list_incidents(service: InjectedService) -> list[Incident]` | `@router.get('/incidents')` | L106 |
-| `get_incident` | `get_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=NOT_FOUND)` | L111 |
-| `resolve_incident` | `resolve_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L125 |
+| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L30 |
+| `app_from_env` | `app_from_env() -> FastAPI` | — | L61 |
+| `get_service` | `get_service(request: Request) -> IncidentService` | — | L84 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L104 |
+| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L110 |
+| `create_incident` | `create_incident(payload: IncidentIn, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses={400: {'model': ErrorMessage, 'description': 'Body cannot be decoded'}, 413: {'description': 'Request body larger than 128 KiB'}})` | L122 |
+| `list_incidents` | `list_incidents(service: InjectedService) -> list[Incident]` | `@router.get('/incidents')` | L127 |
+| `get_incident` | `get_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=NOT_FOUND)` | L132 |
+| `resolve_incident` | `resolve_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L146 |

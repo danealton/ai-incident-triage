@@ -36,7 +36,8 @@ class Settings(BaseSettings):
 
     app_name: str = "ai-incident-triage"
     env: str = "dev"
-    log_level: str = "info"
+    # Как у uvicorn --log-level: только нижний регистр; уровень логгера `triage` (main.app_from_env).
+    log_level: Literal["debug", "info", "warning", "error"] = "info"
     triager: TriagerKind = TriagerKind.HEURISTIC
     llm_base_url: Annotated[
         AnyHttpUrl, AfterValidator(_without_credentials), AfterValidator(_without_query)

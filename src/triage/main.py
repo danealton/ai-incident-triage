@@ -1,6 +1,7 @@
 """Точка входа: FastAPI-приложение, эндпоинты инцидентов и сборка зависимостей."""
 
 import json
+import logging
 from typing import Annotated, Any
 
 import httpx2
@@ -18,6 +19,8 @@ from triage.infrastructure.heuristic import HeuristicTriager
 from triage.infrastructure.llm.client import LLMTriager
 from triage.infrastructure.memory import InMemoryIncidentRepository
 
+# Формат записей логгера `triage` в stderr; uvicorn печатает свои строки сам.
+LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 # Самый тяжёлый валидный инцидент в JSON — около 121 KiB (спека ДЗ №4, раздел 4.1).
 MAX_BODY_BYTES = 128 * 1024
 
@@ -56,8 +59,26 @@ def create_app(
 
 
 def app_from_env() -> FastAPI:
-    """Фабрика для `uvicorn --factory`: настройки из окружения и `.env` при запуске."""
-    return create_app(Settings())
+    """Фабрика для `uvicorn --factory`: настройки из окружения и `.env` при запуске, логгер `triage` (`LOG_LEVEL`)."""
+    settings = Settings()
+    _configure_logging(settings.log_level)
+    return create_app(settings)
+
+
+def _configure_logging(level: str) -> None:
+    """Свой обработчик только у логгера `triage`: корневой включил бы `httpx2` INFO с полным URL.
+
+    Замена списка обработчиков — без дублей при повторном вызове; propagate=False — без дублей
+    от обработчика на корневом (`OPENAI_LOG` зовёт `basicConfig`, `uvicorn --log-config`).
+    """
+    handler = logging.StreamHandler()
+    handler.setFormatter(logging.Formatter(LOG_FORMAT))
+    logger = logging.getLogger("triage")
+    # None роняет тесты, но и сам pytest (addHandler в pytest_sessionfinish): mutmut видит не падение, а suspicious.
+    logger.handlers = [handler]  # pragma: no mutate — см. выше
+    logger.setLevel(level.upper())
+    # None ложно, как False (logging проверяет `not propagate`); True ловит test_triage_record_is_not_repeated_by_root_handler.
+    logger.propagate = False  # pragma: no mutate — см. выше
 
 
 def get_service(request: Request) -> IncidentService:

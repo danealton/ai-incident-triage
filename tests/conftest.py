@@ -43,8 +43,9 @@ def no_sdk_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture(autouse=True)
 def restore_triage_logger() -> Iterator[None]:
-    """`app_from_env` настраивает логгер `triage` на весь процесс: без восстановления его
-    `propagate=False` отрезал бы записи `triage.*` от `caplog` в следующих тестах."""
+    """`app_from_env` настраивает логгер `triage` на весь процесс: без восстановления в следующие
+    тесты переходят его уровень и `propagate`, а обработчик пишет в stderr `capsys` завершённого
+    теста — `Logging error` (закрытый поток). Удаление фикстуры не ловит ни один тест (журнал, цикл 4b)."""
     logger = logging.getLogger("triage")
     level, handlers, propagate = logger.level, list(logger.handlers), logger.propagate
     try:
