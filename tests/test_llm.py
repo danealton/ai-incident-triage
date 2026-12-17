@@ -289,6 +289,27 @@ def test_stops_retrying_on_not_retried_failure(scripted_llm: type[ScriptedLLM]) 
 
     assert (str(error.value), len(fake.requests)) == ("BadRequestError (HTTP 400)", 2)
 
+
+# Тест против дрейфа умолчания SDK: число попыток — решение спеки (раздел 2.1), а не умолчание
+# openai. На закреплённой версии умолчание то же (2), поэтому подменяем его.
+@pytest.mark.parametrize("sdk_default", [0, 5])
+def test_attempts_do_not_depend_on_sdk_default(
+    sdk_default: int, failing_llm: type[FailingLLM], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sdk_defaults = openai.OpenAI.__init__.__kwdefaults__
+    assert sdk_defaults is not None
+    monkeypatch.setitem(sdk_defaults, "max_retries", sdk_default)
+    # Самопроверка подмены: если SDK сменит сигнатуру, тест упадёт здесь, а не станет пустым.
+    with openai.OpenAI(api_key="x") as client:
+        assert client.max_retries == sdk_default
+    fake = failing_llm(503)
+
+    with pytest.raises(LLMUnavailableError):
+        LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(INCIDENT)
+
+    assert len(fake.requests) == 3
+
+
 # Переменные окружения, которые читает SDK (инвентаризация — test_sdk_reads_only_audited_environment).
 # Читаются в конструкторе клиента и запрос не меняют: ключ и base_url переданы явно,
 # ADMIN_KEY и WEBHOOK_SECRET в запрос чата не попадают. Значения — враждебные.
