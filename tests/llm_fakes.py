@@ -44,6 +44,12 @@ def streamed(text: str) -> list[dict[str, Any]]:
     return [chunk(role="assistant"), *parts, chunk(finish_reason="stop")]
 
 
+def sse_body(items: list[dict[str, Any]]) -> bytes:
+    """События SSE `data: <json>` и `[DONE]` в конце, как у провайдера."""
+    events = "".join(f"data: {json.dumps(item)}\n\n" for item in items)
+    return f"{events}data: [DONE]\n\n".encode()
+
+
 class FakeLLM:
     """Отвечает на каждый запрос текстом `text` в SSE и запоминает запросы."""
 
@@ -56,11 +62,8 @@ class FakeLLM:
 
     def _respond(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
-        events = "".join(
-            f"data: {json.dumps(item)}\n\n" for item in streamed(self._text)
-        )
         return httpx2.Response(
             200,
             headers={"content-type": "text/event-stream"},
-            content=f"{events}data: [DONE]\n\n".encode(),
+            content=sse_body(streamed(self._text)),
         )
