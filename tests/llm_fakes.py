@@ -39,6 +39,12 @@ def chunk(
     }
 
 
+def with_delta(item: dict[str, Any], **fields: Any) -> dict[str, Any]:
+    """Чанк с полями `fields` в дельте, в том числе со значением null (`chunk` пропускает None)."""
+    choice = item["choices"][0]
+    return {**item, "choices": [{**choice, "delta": {**choice["delta"], **fields}}]}
+
+
 def streamed(text: str) -> list[dict[str, Any]]:
     """Как у Ollama: первый чанк — только роль, текст разрезан посреди значений, последний — без текста."""
     cuts = [0, len(text) // 3, 2 * len(text) // 3, len(text)]
