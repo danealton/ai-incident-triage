@@ -88,7 +88,8 @@ def test_falls_back_to_heuristics_when_model_is_unavailable(
         "heuristic",
     )
     assert llm.requests != []
-    assert caplog.record_tuples == [
+    # Фильтр по уровню, а не по имени: OPENAI_LOG=debug добавляет DEBUG-записи SDK, а чужих WARNING+ нет.
+    assert [t for t in caplog.record_tuples if t[1] >= logging.WARNING] == [
         (
             "triage.application.service",
             logging.WARNING,
