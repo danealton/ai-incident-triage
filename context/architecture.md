@@ -33,8 +33,10 @@ graph TD
 - `Triager` — AI-порт: `triage(incident) -> TriageResult`; отказ — `TriagerError`,
   сервис переходит на fallback. Адаптеры — эвристики и LLM;
   основной выбирает `TRIAGE_TRIAGER` (`heuristic` по умолчанию), fallback —
-  всегда эвристики. LLM-адаптер пока не бросает `TriagerError`: ошибка SDK —
-  `500`, инцидент в `triaging` (fallback для LLM — шаг 3, цикл 2). `openai` импортирует только `triage.infrastructure.llm`
+  всегда эвристики. LLM-адаптер бросает `LLMUnavailableError` (`TriagerError`) на
+  любой `openai.APIError`: сеть, таймаут, HTTP-статус — после ретраев SDK, где они положены (`401` — сразу); обрыв или
+  событие ошибки посреди стрима — сразу (их SDK не повторяет). Битый ответ модели пока не `TriagerError` — `500`,
+  инцидент в `triaging` (`LLMContractError` — шаг 4). `openai` импортирует только `triage.infrastructure.llm`
   (контракт `import-linter`).
 - `IncidentRepository` — `get`, `list`, `save` (вставка или замена по
   `id`), без правил жизненного цикла.

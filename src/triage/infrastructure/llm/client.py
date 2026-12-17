@@ -8,7 +8,7 @@ import openai
 from triage.domain.models import Incident, TriageResult, TriagerKind
 from triage.domain.owners import OWNERS
 from triage.infrastructure.config import Settings
-from triage.infrastructure.llm.errors import LLMConfigError
+from triage.infrastructure.llm.errors import LLMConfigError, LLMUnavailableError
 from triage.infrastructure.llm.schemas import LLMTriage
 
 # Без явного ключа SDK взял бы OPENAI_API_KEY: чужой ключ ушёл бы на наш base_url.
@@ -46,17 +46,24 @@ class LLMTriager:
 
     def triage(self, incident: Incident) -> TriageResult:
         data = incident.model_dump_json(include=INCIDENT_FIELDS)
-        stream = self._client.chat.completions.create(
-            model=self._model,
-            messages=[{"role": "user", "content": f"<incident>{data}</incident>"}],
-            max_tokens=self._max_tokens,
-            temperature=0,
-            # None ушёл бы в тело как null: облачной модели без reasoning параметр не нужен.
-            reasoning_effort=openai.omit if self._reasoning_effort is None else self._reasoning_effort,
-            stream=True,
-        )
-        # Первый чанк несёт только роль, последний — только finish_reason: content у них None.
-        text = "".join(chunk.choices[0].delta.content or "" for chunk in stream)
+        try:
+            stream = self._client.chat.completions.create(
+                model=self._model,
+                messages=[{"role": "user", "content": f"<incident>{data}</incident>"}],
+                max_tokens=self._max_tokens,
+                temperature=0,
+                # None ушёл бы в тело как null: облачной модели без reasoning параметр не нужен.
+                reasoning_effort=openai.omit if self._reasoning_effort is None else self._reasoning_effort,
+                stream=True,
+            )
+            # Первый чанк несёт только роль, последний — только finish_reason: content у них None.
+            # Обрыв стрима и событие ошибки в нём SDK бросает здесь, при чтении.
+            text = "".join(chunk.choices[0].delta.content or "" for chunk in stream)
+        except openai.APIError as error:
+            # Базовый APIError, а не три класса спеки: событие ошибки посреди стрима — голый APIError.
+            # Тело ответа — ни в сообщении, ни в напечатанном traceback (from None).
+            status = f" (HTTP {error.status_code})" if isinstance(error, openai.APIStatusError) else ""
+            raise LLMUnavailableError(f"{type(error).__name__}{status}") from None
         answer = LLMTriage.model_validate_json(text)
         return TriageResult(
             incident_id=incident.id,

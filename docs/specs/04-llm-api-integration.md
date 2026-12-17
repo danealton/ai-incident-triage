@@ -89,8 +89,9 @@ Ollama через один OpenAI-compatible клиент. Ответ модел
 ### 1.3. Ошибки триажёра (бэклог: инцидент застревает в `triaging`)
 
 - `domain.errors.TriagerError` — базовая: «триажёр не дал результата».
-- `infrastructure.llm`: `LLMUnavailableError(TriagerError)` — транспорт
-  после ретраев, открытый breaker; `LLMContractError(TriagerError)` —
+- `infrastructure.llm`: `LLMUnavailableError(TriagerError)` — любой
+  `openai.APIError` (транспорт после ретраев, где они положены, событие ошибки в стриме —
+  раздел 2.2), открытый breaker; `LLMContractError(TriagerError)` —
   `refusal`, `finish_reason` `length` / `content_filter`, исчерпан
   validation retry.
 - Другие исключения (баги) — не `TriagerError`: падают как есть, `500`,
@@ -157,7 +158,9 @@ LLM-адаптер реализует `triage` как чтение своего 
   транзиентный) и `409`. `400` / `401` / `403` / `404` / `422` не
   повторяются.
 - `openai.APIConnectionError`, `APITimeoutError`, `APIStatusError` после
-  ретраев → `LLMUnavailableError` с кодом и типом, без тела ответа.
+  ретраев и событие ошибки посреди стрима (голый `APIError`) — то есть любой
+  `openai.APIError` → `LLMUnavailableError` с кодом и типом, без тела ответа
+  (журнал, 2026-12-17, цикл 2).
 
 ### 2.3. Логи (LLM02)
 
@@ -589,3 +592,35 @@ context=...)`); оценка ниже → `ValidationError` → validation retry
   `TRIAGE_LLM_ORG_ID` / `TRIAGE_LLM_PROJECT_ID` отдельным циклом.
   Совместимость ломается намеренно: развёртывание с `TRIAGER=llm` и одной
   из трёх переменных больше не стартует.
+- 2026-12-17. Шаг 3, цикл 2. `LLMTriager` ловит базовый `openai.APIError`, а
+  не три класса раздела 2.2: событие `{"error": …}` посреди стрима (так Ollama
+  сообщает о сбое модели; проверено по коду SDK, не на живой Ollama) SDK бросает
+  голым `APIError` — с кортежем трёх классов оно осталось бы багом (`500`,
+  `triaging`). Обрыв стрима SDK сам оборачивает в `APIConnectionError`; `try`
+  охватывает и чтение стрима. Сообщение — `"<класс SDK> (HTTP <код>)"` или
+  `"<класс SDK>"`, исключение поднимается `from None`: тело ответа не попадает ни
+  в сообщение, ни в напечатанный traceback (проверено: при простом `raise` и
+  `from error` попадает). `__context__` с телом в объекте остаётся, только
+  подавлен — репортер, который обходит `__suppress_context__`, тело увидит;
+  принятая граница. Если упадёт сам fallback, в логе `500` контекстом будет
+  `LLMUnavailableError` без тела. Fallback через HTTP закреплён тестом на свежем
+  `create_app`, pragma с аргумента fallback в `main` снята. Ретраи в тестах цикла
+  не закреплены (цикл 3); паузы ретраев SDK — `time.sleep`, фикстура
+  `no_retry_sleep` его подменяет (иначе +1,5 с на тест × ~134 мутанта
+  `cosmic-ray`), фейк отказов выдаёт только фабрика `failing_llm`, зависящая от
+  неё. Подмена глобальна: допущение — тесты в процессе идут последовательно; если
+  SDK перейдёт на `from time import sleep` или anyio, тесты не упадут, а
+  замедлятся. Включён `ruff` `BLE` (с согласия человека): Negative Constraint
+  «без `except Exception`» теперь проверяет инструмент; узкий `except ValueError`
+  вокруг разбора ответа не ловит ни он, ни тест — до шага 4 (`LLMContractError`)
+  держится на ревью. Лог fallback в тесте приложения проверен при уровнях по
+  умолчанию (`WARNING`): это не значит, что SDK нигде не пишет тело на `DEBUG`.
+  Аудит плана (Gate 0, два прогона) и тестов (Gate 1). Ограничения: `401` / `403`
+  / `400` и событие ошибки от превышенного контекста тоже уходят в fallback —
+  неверный ключ даёт вечную эвристику с `WARNING` на каждый инцидент, сервис
+  стартует; сервис логирует только класс `LLMUnavailableError`, тип и код SDK — в
+  логах адаптера (цикл 4); `APIResponseValidationError` попадает в
+  `LLMUnavailableError` (сейчас недостижим, без `_strict_response_validation`) —
+  пересмотреть к breaker (цикл 5), где счётчику нужен ещё lock и тест
+  параллельных отказов; битый SSE-кадр (`JSONDecodeError`), ответ не по схеме и
+  чанк с `choices: []` (`IndexError`) — `500` до шага 4.

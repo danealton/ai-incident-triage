@@ -179,7 +179,8 @@
 
 ### Классы
 
-- **`class LLMConfigError(Exception)`** (L4) — Окружение меняет запрос SDK в обход `Settings`: адаптер не собирается.
+- **`class LLMConfigError(Exception)`** (L6) — Окружение меняет запрос SDK в обход `Settings`: адаптер не собирается.
+- **`class LLMUnavailableError(TriagerError)`** (L10) — Провайдер не ответил (`openai.APIError`): сеть, таймаут, HTTP-статус (после ретраев SDK, где они положены), обрыв или событие ошибки в стриме; без тела ответа.
 
 ## `triage.infrastructure.llm.schemas` — [src/triage/infrastructure/llm/schemas.py](../src/triage/infrastructure/llm/schemas.py)
 

@@ -48,7 +48,7 @@ def create_app(
     app.state.service = IncidentService(
         InMemoryIncidentRepository(),
         triager,
-        HeuristicTriager(),  # pragma: no mutate — fallback недостижим, пока LLMTriager не бросает TriagerError (шаг 3, цикл 2)
+        HeuristicTriager(),
     )
     app.exception_handler(RequestValidationError)(reject_invalid_request)
     app.include_router(router)

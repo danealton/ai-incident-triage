@@ -42,8 +42,8 @@ src = ["src"]
 extend-exclude = ["mutants", "scripts/mutants"]
 
 [tool.ruff.lint]
-# S — правила bandit (SAST).
-extend-select = ["C901", "S"]
+# S — правила bandit (SAST); BLE — без `except Exception` (Negative Constraint спеки 04).
+extend-select = ["C901", "S", "BLE"]
 
 [tool.ruff.lint.per-file-ignores]
 # В тестах assert — механизм pytest, а не проверка в рантайме.

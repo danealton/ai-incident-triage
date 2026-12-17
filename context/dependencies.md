@@ -41,6 +41,7 @@ graph LR
     triage_infrastructure_llm_client --> triage_infrastructure_config
     triage_infrastructure_llm_client --> triage_infrastructure_llm_errors
     triage_infrastructure_llm_client --> triage_infrastructure_llm_schemas
+    triage_infrastructure_llm_errors --> triage_domain_errors
     triage_infrastructure_llm_schemas --> triage_domain_models
     triage_infrastructure_memory --> triage_domain_models
     triage_main --> triage_application_service
@@ -53,7 +54,7 @@ graph LR
 ```
 
 - **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.main`
-- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (10), `triage.domain.errors` (3), `triage.domain.owners` (2), `triage.infrastructure.config` (2)
+- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (10), `triage.domain.errors` (4), `triage.domain.owners` (2), `triage.infrastructure.config` (2)
 
 ## Сторонние пакеты
 
@@ -82,4 +83,4 @@ graph LR
 
 - `apps` — в `tests/conftest.py`, `tests/test_api.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_llm.py`, `tests/test_properties.py`, `tests/test_validation.py`
 - `fakes` — в `tests/test_service.py`
-- `llm_fakes` — в `tests/test_app.py`, `tests/test_llm.py`
+- `llm_fakes` — в `tests/conftest.py`, `tests/test_app.py`, `tests/test_llm.py`
