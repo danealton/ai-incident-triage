@@ -1,3 +1,4 @@
+import logging
 import os
 import time
 from collections.abc import Iterator
@@ -38,6 +39,21 @@ def no_sdk_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """SDK `openai` сам читает `OPENAI_*`: переменные разработчика не должны менять тесты."""
     for name in [name for name in os.environ if name.startswith("OPENAI_")]:
         monkeypatch.delenv(name)
+
+
+@pytest.fixture(autouse=True)
+def restore_triage_logger() -> Iterator[None]:
+    """`app_from_env` настраивает логгер `triage` на весь процесс: без восстановления его
+    `propagate=False` отрезал бы записи `triage.*` от `caplog` в следующих тестах."""
+    logger = logging.getLogger("triage")
+    level, handlers, propagate = logger.level, list(logger.handlers), logger.propagate
+    try:
+        yield
+    finally:
+        # setLevel, а не присваивание level: сбрасывает кэш уровней дочерних логгеров.
+        logger.setLevel(level)
+        logger.handlers = handlers
+        logger.propagate = propagate
 
 
 @pytest.fixture

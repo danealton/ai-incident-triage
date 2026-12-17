@@ -4,6 +4,7 @@ import importlib
 import json
 import logging
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -201,3 +202,85 @@ def test_explicit_settings_ignore_environment_and_env_file(
     settings = ExplicitSettings()
 
     assert (settings.app_name, settings.env) == ("ai-incident-triage", "dev")
+
+
+# Логи приложения (спека 04, раздел 2.3): app_from_env настраивает логгер `triage` — уровень из
+# TRIAGE_LOG_LEVEL, свой обработчик в stderr; корневой не трогает (httpx2 INFO печатает полный URL).
+TIMESTAMP = r"\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,\d{3} "
+LEVELS = ["DEBUG", "INFO", "WARNING", "ERROR"]
+
+
+def printed(capsys: pytest.CaptureFixture[str]) -> list[str]:
+    """Строки stderr без метки времени; метка — в начале каждой строки."""
+    lines = capsys.readouterr().err.splitlines()
+    assert [line for line in lines if not re.match(TIMESTAMP, line)] == []
+    return [re.sub(f"^{TIMESTAMP}", "", line) for line in lines]
+
+
+def write_probes() -> None:
+    """По записи каждого уровня в `triage.llm` и чужие записи, которых в выводе быть не должно."""
+    llm = logging.getLogger("triage.llm")
+    for level in LEVELS:
+        llm.log(logging.getLevelNamesMapping()[level], "probe-%s", level.lower())
+    logging.getLogger("httpx2").info("HTTP Request: POST http://h/v1/chat/completions")
+    logging.getLogger("openai").debug("Request options")
+
+
+@pytest.mark.usefixtures("clean_env")
+@pytest.mark.parametrize(
+    ("value", "shown"),
+    [
+        pytest.param("debug", LEVELS, id="debug"),
+        pytest.param("info", LEVELS[1:], id="info"),
+        pytest.param("warning", LEVELS[2:], id="warning"),
+        pytest.param("error", LEVELS[3:], id="error"),
+        pytest.param(None, LEVELS[1:], id="unset"),
+    ],
+)
+def test_app_from_env_prints_triage_records_from_log_level(
+    value: str | None, shown: list[str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    if value is not None:
+        monkeypatch.setenv("TRIAGE_LOG_LEVEL", value)
+    app_from_env()
+
+    write_probes()
+
+    assert printed(capsys) == [f"{level} triage.llm probe-{level.lower()}" for level in shown]
+
+
+@pytest.mark.usefixtures("clean_env")
+def test_app_from_env_called_twice_prints_record_once(capsys: pytest.CaptureFixture[str]) -> None:
+    app_from_env()
+    app_from_env()
+
+    logging.getLogger("triage.llm").info("probe")
+
+    assert printed(capsys) == ["INFO triage.llm probe"]
+
+
+@pytest.mark.usefixtures("clean_env")
+def test_triage_record_is_not_repeated_by_root_handler(capsys: pytest.CaptureFixture[str]) -> None:
+    # Обработчик на корневом — как после OPENAI_LOG=info (SDK зовёт basicConfig) или uvicorn --log-config.
+    root_handler = logging.StreamHandler()
+    root_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+    logging.getLogger().addHandler(root_handler)
+    try:
+        app_from_env()
+        logging.getLogger("triage.llm").info("probe")
+        # Корневой обработчик пишет в тот же stderr: так видна и настройка уровня корневого.
+        logging.getLogger("httpx2").info("HTTP Request: POST http://h/v1/chat/completions")
+    finally:
+        logging.getLogger().removeHandler(root_handler)
+
+    assert printed(capsys) == ["INFO triage.llm probe"]
+
+
+@pytest.mark.usefixtures("clean_env")
+def test_app_from_env_prints_service_fallback_warning(capsys: pytest.CaptureFixture[str]) -> None:
+    # Единственный тест на запись не из triage.llm: ловит настройку triage.llm вместо triage.
+    app_from_env()
+
+    logging.getLogger("triage.application.service").warning("probe")
+
+    assert printed(capsys) == ["WARNING triage.application.service probe"]

@@ -136,6 +136,12 @@ def test_base_url_query_error_explains_why(monkeypatch: pytest.MonkeyPatch) -> N
         # SDK принимает "max", спека — нет; пустое значение — отказ, а не «не задано».
         ("LLM_REASONING_EFFORT", "max"),
         ("LLM_REASONING_EFFORT", ""),
+        # Только нижний регистр, как у uvicorn --log-level; пустое значение — отказ.
+        ("LOG_LEVEL", "verbose"),
+        ("LOG_LEVEL", "INFO"),
+        ("LOG_LEVEL", ""),
+        # Ровно четыре уровня спеки: critical и trace есть у uvicorn, но не у нас.
+        ("LOG_LEVEL", "critical"),
     ],
 )
 def test_rejects_invalid_value_from_environment(
