@@ -167,14 +167,14 @@
 
 ### Классы
 
-- **`class LLMTriager`** (L27) — Адаптер порта `Triager` на модели; `http_client` — шов для тестов.
+- **`class LLMTriager`** (L29) — Адаптер порта `Triager` на модели; `http_client` — шов для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None) -> None` | — | L30 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L50 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L32 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L58 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 

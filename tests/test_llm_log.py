@@ -1,0 +1,243 @@
+"""Запись `triage.llm` о вызове модели (спека 04, раздел 2.3): поля, формы `usage`, latency, LLM02."""
+
+import contextlib
+import json
+import logging
+import time
+from typing import Any
+
+import httpx2
+import pydantic
+import pytest
+from apps import ExplicitSettings
+from llm_fakes import (
+    BODY_MARKER,
+    ERROR_BODY,
+    MODEL_ANSWER,
+    USAGE_CHUNK,
+    FailingLLM,
+    Failure,
+    FakeClock,
+    FakeLLM,
+    ReplayLLM,
+    chunk,
+    chunks_response,
+    streamed,
+    timed_response,
+)
+from pydantic import Secret
+from test_llm import CONFIGURED_KEY, INCIDENT
+
+from triage.infrastructure.llm.client import LLMTriager
+from triage.infrastructure.llm.errors import LLMUnavailableError
+
+ANSWER = streamed(json.dumps(MODEL_ANSWER))
+USAGE = USAGE_CHUNK["usage"]
+CALL = "llm call incident_id=inc-7f3a9c model=qwen3:8b"
+SUCCESS = f"{CALL} finish_reason='stop'"
+
+
+def llm_records(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
+    """Записи логгера `triage.llm`: уровень и текст после подстановки аргументов."""
+    return [(r.levelname, r.getMessage()) for r in caplog.records if r.name == "triage.llm"]
+
+
+@pytest.fixture
+def caplog_llm(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
+    """INFO `triage.llm` доходит до `caplog`: по умолчанию корневой уровень — WARNING."""
+    caplog.set_level(logging.INFO, logger="triage.llm")
+    return caplog
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
+
+
+@pytest.fixture
+def sleep_on_clock(clock: FakeClock, monkeypatch: pytest.MonkeyPatch) -> FakeClock:
+    """Паузы ретраев SDK (`time.sleep`) сдвигают поддельные часы, а не ждут."""
+    monkeypatch.setattr(time, "sleep", clock.advance)
+    return clock
+
+
+def triaged(fake: ReplayLLM, clock: FakeClock) -> None:
+    LLMTriager(ExplicitSettings(), http_client=fake.client(), clock=clock).triage(INCIDENT)
+
+
+def test_logs_successful_call_with_model_finish_reason_latency_and_tokens(
+    clock: FakeClock, caplog_llm: pytest.LogCaptureFixture
+) -> None:
+    fake = ReplayLLM(timed_response([*ANSWER, USAGE_CHUNK], clock, 2.5))
+
+    triaged(fake, clock)
+
+    assert llm_records(caplog_llm) == [
+        ("INFO", f"{SUCCESS} latency_ms=2500 input_tokens=18 output_tokens=9")
+    ]
+
+
+def with_usage(item: dict[str, Any], usage: dict[str, Any] | None) -> dict[str, Any]:
+    return {**item, "usage": usage}
+
+
+def cumulative(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """`usage` в каждом чанке, растёт к концу; в последнем — итог 18 / 9."""
+    last = len(items) - 1
+    return [
+        with_usage(item, {"prompt_tokens": 18, "completion_tokens": 9 - (last - i), "total_tokens": 27 - (last - i)})
+        for i, item in enumerate(items)
+    ]
+
+
+# Формы usage у провайдеров; триаж успешен везде, текст собран целиком.
+USAGE_FORMS = [
+    pytest.param([*ANSWER, USAGE_CHUNK], "18", "9", id="separate-chunk-ollama"),
+    pytest.param(
+        [*(with_usage(item, None) for item in ANSWER), USAGE_CHUNK], "18", "9", id="null-then-separate-cloud"
+    ),
+    pytest.param([*ANSWER[:-1], with_usage(ANSWER[-1], USAGE)], "18", "9", id="in-last-chunk-with-choices"),
+    pytest.param(cumulative(ANSWER), "18", "9", id="cumulative-takes-last"),
+    pytest.param(ANSWER, "None", "None", id="not-sent"),
+    pytest.param([*ANSWER, with_usage(USAGE_CHUNK, {})], "None", "None", id="empty"),
+    # Служебный чанк без choices в начале: чтение стрима на нём не останавливается.
+    pytest.param(
+        [{**USAGE_CHUNK, "usage": None}, *ANSWER, USAGE_CHUNK], "18", "9", id="chunk-without-choices-first"
+    ),
+]
+
+
+@pytest.mark.parametrize(("items", "input_tokens", "output_tokens"), USAGE_FORMS)
+def test_logs_tokens_from_last_usage_in_stream(
+    items: list[dict[str, Any]],
+    input_tokens: str,
+    output_tokens: str,
+    clock: FakeClock,
+    caplog_llm: pytest.LogCaptureFixture,
+) -> None:
+    fake = ReplayLLM(chunks_response(items))
+
+    triaged(fake, clock)
+
+    assert llm_records(caplog_llm) == [
+        ("INFO", f"{SUCCESS} latency_ms=0 input_tokens={input_tokens} output_tokens={output_tokens}")
+    ]
+
+
+# Отказ после ретраев SDK: одна запись на вызов; часы сдвигаются фейком перед каждым отказом на 0,2506 с
+# (дробные миллисекунды: int вместо round в ветке отказа даст 751 / 250), паузы ретраев не идут (no_retry_sleep).
+FAILURES = [
+    pytest.param(503, "InternalServerError (HTTP 503)", 752, id="503"),
+    pytest.param(httpx2.ConnectError, "APIConnectionError", 752, id="connect"),
+    pytest.param("error-event", "APIError", 251, id="error-event"),
+    pytest.param("midstream-drop", "APIConnectionError", 251, id="midstream-drop"),
+]
+
+
+@pytest.mark.parametrize(("failure", "error", "latency_ms"), FAILURES)
+def test_logs_failed_call_once_with_error_and_latency(
+    failure: Failure,
+    error: str,
+    latency_ms: int,
+    clock: FakeClock,
+    failing_llm: type[FailingLLM],
+    caplog_llm: pytest.LogCaptureFixture,
+) -> None:
+    fake = failing_llm(failure, clock=clock, seconds=0.2506)
+    triager = LLMTriager(ExplicitSettings(), http_client=fake.client(), clock=clock)
+
+    with pytest.raises(LLMUnavailableError):
+        triager.triage(INCIDENT)
+
+    assert llm_records(caplog_llm) == [
+        ("INFO", f"llm call failed incident_id=inc-7f3a9c model=qwen3:8b error={error} latency_ms={latency_ms}")
+    ]
+
+
+def test_escapes_provider_values_so_they_cannot_forge_log_lines(
+    clock: FakeClock, caplog_llm: pytest.LogCaptureFixture
+) -> None:
+    # SDK стрим не валидирует: строки с переводом строки доходят до адаптера как есть (журнал спеки).
+    forged_usage = {"prompt_tokens": "12\nFORGED", "completion_tokens": "9\nFORGED", "total_tokens": 21}
+    items = [*ANSWER[:-1], chunk(finish_reason="stop\nFORGED"), with_usage(USAGE_CHUNK, forged_usage)]
+
+    triaged(ReplayLLM(chunks_response(items)), clock)
+
+    forged = "finish_reason='stop\\nFORGED' latency_ms=0 input_tokens='12\\nFORGED' output_tokens='9\\nFORGED'"
+    assert llm_records(caplog_llm) == [("INFO", f"{CALL} {forged}")]
+
+
+def test_latency_includes_retries_and_sdk_pauses(
+    sleep_on_clock: FakeClock, caplog_llm: pytest.LogCaptureFixture
+) -> None:
+    # retry-after-ms SDK выжидает ровно, без джиттера (журнал спеки): 0,5 с паузы + 2,0 с ответа.
+    clock = sleep_on_clock
+    fake = ReplayLLM(
+        httpx2.Response(503, headers={"retry-after-ms": "500"}, json=ERROR_BODY),
+        timed_response([*ANSWER, USAGE_CHUNK], clock, 2.0),
+    )
+
+    triaged(fake, clock)
+
+    assert (llm_records(caplog_llm), len(fake.requests)) == (
+        [("INFO", f"{SUCCESS} latency_ms=2500 input_tokens=18 output_tokens=9")],
+        2,
+    )
+
+
+# Ни ключа, ни инцидента, ни ответа модели, ни тела отказа — ни в одной записи ни одного логгера (LLM02).
+FORBIDDEN = {
+    "key": CONFIGURED_KEY,
+    "title": INCIDENT.title,
+    "description": INCIDENT.description,
+    "reasoning": MODEL_ANSWER["reasoning"],
+    "summary": MODEL_ANSWER["summary"],
+    "body": BODY_MARKER,
+}
+
+
+@pytest.mark.parametrize("failure", [None, 503, "error-event", "midstream-drop"], ids=str)
+def test_no_log_record_carries_key_incident_answer_or_provider_body(
+    failure: Failure | None,
+    failing_llm: type[FailingLLM],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    fake = FakeLLM() if failure is None else failing_llm(failure)
+    triager = LLMTriager(ExplicitSettings(llm_api_key=Secret(CONFIGURED_KEY)), http_client=fake.client())
+
+    with caplog.at_level(logging.DEBUG), contextlib.suppress(LLMUnavailableError):
+        triager.triage(INCIDENT)
+
+    messages = [record.getMessage() for record in caplog.records]
+    leaked = [name for name, text in FORBIDDEN.items() if any(text in message for message in messages)]
+    # Предусловие: запись адаптера есть, иначе проверять нечего.
+    has_llm_record = any(record.name == "triage.llm" for record in caplog.records)
+    assert (has_llm_record, leaked) == (True, [])
+
+
+def test_logs_call_before_validating_answer(clock: FakeClock, caplog_llm: pytest.LogCaptureFixture) -> None:
+    # Вызов модели удался, ответ обрезан лимитом: запись есть, разбор падает (до шага 4 — ValidationError).
+    truncated = [*streamed(json.dumps(MODEL_ANSWER)[:40])[:-1], chunk(finish_reason="length"), USAGE_CHUNK]
+    triager = LLMTriager(ExplicitSettings(), http_client=ReplayLLM(chunks_response(truncated)).client(), clock=clock)
+
+    with pytest.raises(pydantic.ValidationError):
+        triager.triage(INCIDENT)
+
+    assert llm_records(caplog_llm) == [
+        ("INFO", f"{CALL} finish_reason='length' latency_ms=0 input_tokens=18 output_tokens=9")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("seconds", "latency_ms"), [(0.0016, 2), (0.0014, 1)], ids=["round-not-int", "round-not-ceil"]
+)
+def test_rounds_latency_to_nearest_millisecond(
+    seconds: float, latency_ms: int, clock: FakeClock, caplog_llm: pytest.LogCaptureFixture
+) -> None:
+    fake = ReplayLLM(timed_response([*ANSWER, USAGE_CHUNK], clock, seconds))
+
+    triaged(fake, clock)
+
+    assert llm_records(caplog_llm) == [
+        ("INFO", f"{SUCCESS} latency_ms={latency_ms} input_tokens=18 output_tokens=9")
+    ]

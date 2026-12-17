@@ -2,7 +2,7 @@
 
 import itertools
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any, Literal
 
 import httpx2
@@ -108,20 +108,83 @@ class FakeLLM:
 Failure = int | type[httpx2.TransportError] | Literal["midstream-drop", "error-event"]
 
 
+class FakeClock:
+    """Поддельные монотонные часы: время идёт только по `advance`."""
+
+    def __init__(self, now: float = 1.0) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += seconds
+
+
+class TimedStream(httpx2.SyncByteStream):
+    """События SSE, затем часы сдвигаются на `seconds`, затем `[DONE]`: время чтения стрима."""
+
+    def __init__(self, items: list[dict[str, Any]], clock: FakeClock, seconds: float) -> None:
+        self._items = items
+        self._clock = clock
+        self._seconds = seconds
+
+    def __iter__(self) -> Iterator[bytes]:
+        yield sse_events(self._items)
+        self._clock.advance(self._seconds)
+        yield b"data: [DONE]\n\n"
+
+
+def chunks_response(items: list[dict[str, Any]]) -> httpx2.Response:
+    """Успешный ответ ровно из чанков `items` и `[DONE]`."""
+    return httpx2.Response(200, headers=SSE, content=sse_body(items))
+
+
+def timed_response(items: list[dict[str, Any]], clock: FakeClock, seconds: float) -> httpx2.Response:
+    """Успешный ответ из чанков `items`; перед `[DONE]` часы сдвигаются на `seconds`."""
+    return httpx2.Response(200, headers=SSE, stream=TimedStream(items, clock, seconds))
+
+
+class ReplayLLM:
+    """Отдаёт заготовленные ответы по порядку и запоминает запросы; запрос сверх них роняет тест."""
+
+    def __init__(self, *responses: httpx2.Response) -> None:
+        self.requests: list[httpx2.Request] = []
+        self._responses = iter(responses)
+
+    def client(self) -> httpx2.Client:
+        return httpx2.Client(transport=httpx2.MockTransport(self._respond))
+
+    def _respond(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        response = next(self._responses, None)
+        if response is None:
+            pytest.fail(f"no response for request {len(self.requests)}")
+        return response
+
+
 class DroppedStream(httpx2.SyncByteStream):
-    """Два чанка ответа, затем соединение рвётся."""
+    """Два чанка ответа, затем `before_drop` (сдвиг часов) и соединение рвётся."""
+
+    def __init__(self, before_drop: Callable[[], None] = lambda: None) -> None:
+        self._before_drop = before_drop
 
     def __iter__(self) -> Iterator[bytes]:
         yield sse_events(streamed(json.dumps(MODEL_ANSWER))[:2])
+        self._before_drop()
         raise httpx2.ReadError("connection reset by peer")
 
 
 class FailingLLM:
-    """Отвечает на каждый запрос отказом `failure` и запоминает запросы (до отказа)."""
+    """Отвечает на каждый запрос отказом `failure` и запоминает запросы (до отказа).
 
-    def __init__(self, failure: Failure) -> None:
+    С `clock` перед каждым отказом (ответом, исключением, обрывом) часы сдвигаются на `seconds`.
+    """
+
+    def __init__(self, failure: Failure, *, clock: FakeClock | None = None, seconds: float = 0) -> None:
         self.requests: list[httpx2.Request] = []
         self._failure = failure
+        self._delay: Callable[[], None] = (lambda: clock.advance(seconds)) if clock else (lambda: None)
 
     def client(self) -> httpx2.Client:
         return httpx2.Client(transport=httpx2.MockTransport(self._respond))
@@ -130,12 +193,15 @@ class FailingLLM:
         self.requests.append(request)
         match self._failure:
             case "midstream-drop":
-                return httpx2.Response(200, headers=SSE, stream=DroppedStream())
+                return httpx2.Response(200, headers=SSE, stream=DroppedStream(self._delay))
             case "error-event":
+                self._delay()
                 return httpx2.Response(200, headers=SSE, content=sse_body([ERROR_BODY]))
             case int() as status:
+                self._delay()
                 return status_response(status)
             case transport_error:
+                self._delay()
                 raise transport_error("provider unreachable", request=request)
 
 

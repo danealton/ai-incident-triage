@@ -1,6 +1,8 @@
 """`LLMTriager`: запрос к модели через OpenAI-compatible SDK, ответ — `TriageResult`."""
 
 import os
+import time
+from collections.abc import Callable
 
 import httpx2
 import openai
@@ -27,7 +29,12 @@ FOREIGN_SDK_ENV = ("OPENAI_CUSTOM_HEADERS", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID"
 class LLMTriager:
     """Адаптер порта `Triager` на модели; `http_client` — шов для тестов."""
 
-    def __init__(self, settings: Settings, http_client: httpx2.Client | None = None) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        http_client: httpx2.Client | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
         # Чтение окружения — не настройка, а защита от чужой: SDK прочтёт эти переменные сам.
         # Пустое значение тоже: SDK проверяет `is not None`. Значения в ошибку не идут.
         present = [name for name in FOREIGN_SDK_ENV if name in os.environ]
@@ -46,6 +53,7 @@ class LLMTriager:
         self._model = settings.llm_model
         self._max_tokens = settings.llm_max_tokens
         self._reasoning_effort = settings.llm_reasoning_effort
+        self._clock = clock
 
     def triage(self, incident: Incident) -> TriageResult:
         data = incident.model_dump_json(include=INCIDENT_FIELDS)
