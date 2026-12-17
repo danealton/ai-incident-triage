@@ -172,6 +172,16 @@ def test_sends_configured_reasoning_effort(effort: Literal["low", "none"]) -> No
     assert json.loads(request.content).get("reasoning_effort") == effort
 
 
+def test_asks_for_usage_in_stream() -> None:
+    # Ollama шлёт usage в стриме только по этой опции, отдельным чанком без choices (журнал спеки).
+    fake = FakeLLM()
+
+    LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(INCIDENT)
+
+    [request] = fake.requests
+    assert json.loads(request.content).get("stream_options") == {"include_usage": True}
+
+
 def test_sends_incident_fields_inside_incident_tags() -> None:
     fake = FakeLLM()
 
