@@ -13,6 +13,7 @@ VALID_KEY = "sk-test-" + "x" * 24
 INVALID_KEY = "sk-тест-секрет"
 # Невалидные ключи — не короче 20 символов: прежнее правило «≥ 20» их бы приняло.
 LONG = "x" * 20
+QUERY_ERROR = "Value error, query and fragment in URL are not allowed: the SDK appends the path after them"
 
 
 def load(**values: Any) -> Settings:
@@ -62,9 +63,11 @@ def test_validation_error_does_not_echo_key_from_environment(
         "https://user:sk-secret@h/v1",
         "https://:sk-secret@h/v1",
         "https://sk-secret@h/v1",
+        "https://h/v1?api-key=sk-secret",
+        "https://h/v1#sk-secret",
     ],
 )
-def test_validation_error_does_not_echo_base_url_credentials(
+def test_validation_error_does_not_echo_base_url_secrets(
     url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("TRIAGE_LLM_BASE_URL", url)
@@ -85,6 +88,15 @@ def test_base_url_credentials_error_points_to_key_setting(monkeypatch: pytest.Mo
     assert "Value error, credentials in URL are not allowed, use TRIAGE_LLM_API_KEY" in str(error.value)
 
 
+def test_base_url_query_error_explains_why(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIAGE_LLM_BASE_URL", "https://h/v1?api-version=1")
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    assert QUERY_ERROR in str(error.value)
+
+
 @pytest.mark.parametrize(
     ("name", "value"),
     [
@@ -97,6 +109,11 @@ def test_base_url_credentials_error_points_to_key_setting(monkeypatch: pytest.Mo
         ("LLM_BASE_URL", "https://user:pass@h/v1"),
         ("LLM_BASE_URL", "https://user@h/v1"),
         ("LLM_BASE_URL", "https://:pass@h/v1"),
+        # SDK дописывает путь после query: ...?a=1chat/completions (журнал спеки, цикл 4c).
+        ("LLM_BASE_URL", "https://h/v1?api-version=1"),
+        ("LLM_BASE_URL", "https://h/v1?"),
+        ("LLM_BASE_URL", "https://h/v1#frag"),
+        ("LLM_BASE_URL", "https://h/v1#"),
         ("LLM_MODEL", ""),
         ("LLM_API_KEY", ""),
         ("LLM_API_KEY", "   "),
@@ -136,6 +153,8 @@ def test_rejects_invalid_value_from_environment(
     ("field", "value"),
     [
         ("llm_base_url", AnyHttpUrl("https://user:pass@h/v1")),
+        ("llm_base_url", AnyHttpUrl("https://h/v1?api-version=1")),
+        ("llm_base_url", AnyHttpUrl("https://h/v1#frag")),
         ("llm_api_key", Secret(LONG + " ")),
     ],
 )
@@ -198,6 +217,13 @@ def test_base_url_without_path_gets_trailing_slash(monkeypatch: pytest.MonkeyPat
     monkeypatch.setenv("TRIAGE_LLM_BASE_URL", "http://h")
 
     assert str(load().llm_base_url) == "http://h/"
+
+
+# Страж: отказ по query не задевает путь со слешем на конце.
+def test_accepts_base_url_with_trailing_slash(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIAGE_LLM_BASE_URL", "http://localhost:11434/v1/")
+
+    assert str(load().llm_base_url) == "http://localhost:11434/v1/"
 
 
 def test_default_base_url_keeps_its_path() -> None:
