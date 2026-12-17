@@ -1,11 +1,13 @@
 """`LLMTriager`: запрос к модели через OpenAI-compatible SDK, ответ — `TriageResult`."""
 
+import logging
 import os
 import time
 from collections.abc import Callable
 
 import httpx2
 import openai
+from openai.types import CompletionUsage
 
 from triage.domain.models import Incident, TriageResult, TriagerKind
 from triage.domain.owners import OWNERS
@@ -25,9 +27,12 @@ INCIDENT_FIELDS = {"title", "description", "source", "severity"}
 # инвентаризация в tests/test_llm.py.
 FOREIGN_SDK_ENV = ("OPENAI_CUSTOM_HEADERS", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID")
 
+# Имя из спеки (раздел 2.3), а не __name__: по нему записи вызовов модели находят в логе.
+logger = logging.getLogger("triage.llm")
+
 
 class LLMTriager:
-    """Адаптер порта `Triager` на модели; `http_client` — шов для тестов."""
+    """Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов."""
 
     def __init__(
         self,
@@ -57,6 +62,7 @@ class LLMTriager:
 
     def triage(self, incident: Incident) -> TriageResult:
         data = incident.model_dump_json(include=INCIDENT_FIELDS)
+        start = self._clock()
         try:
             stream = self._client.chat.completions.create(
                 model=self._model,
@@ -69,19 +75,51 @@ class LLMTriager:
                 # Без опции Ollama не шлёт usage в стриме; с ней — отдельным последним чанком без choices.
                 stream_options={"include_usage": True},
             )
-            # Первый чанк несёт только роль, последний с choices — только finish_reason: content у них None.
-            # Фильтр по choices, а не по usage: провайдер может прислать usage и в чанке с текстом.
+            parts: list[str] = []
+            finish_reason: str | None = None
+            usage: CompletionUsage | None = None
             # Обрыв стрима и событие ошибки в нём SDK бросает здесь, при чтении.
-            text = "".join(chunk.choices[0].delta.content or "" for chunk in stream if chunk.choices)
+            for chunk in stream:
+                # usage и finish_reason — последнего чанка (с choices — для finish_reason): так их шлют
+                # Ollama и OpenAI; последний ненулевой тестом не отличить (журнал, цикл 4a2).
+                usage = chunk.usage
+                # Фильтр по choices, а не по usage: провайдер может прислать usage и в чанке с текстом.
+                # Первый чанк несёт только роль, последний с choices — только finish_reason: content у них None.
+                if chunk.choices:
+                    parts.append(chunk.choices[0].delta.content or "")
+                    finish_reason = chunk.choices[0].finish_reason
         except openai.APIError as error:
             # Базовый APIError, а не три класса спеки: событие ошибки посреди стрима — голый APIError.
             # Тело ответа — ни в сообщении, ни в напечатанном traceback (from None).
             status = f" (HTTP {error.status_code})" if isinstance(error, openai.APIStatusError) else ""
-            raise LLMUnavailableError(f"{type(error).__name__}{status}") from None
-        answer = LLMTriage.model_validate_json(text)
+            message = f"{type(error).__name__}{status}"
+            logger.info(
+                "llm call failed incident_id=%s model=%s error=%s latency_ms=%d",
+                incident.id,
+                self._model,
+                message,
+                self._elapsed_ms(start),
+            )
+            raise LLMUnavailableError(message) from None
+        # Значения провайдера — через %r: SDK стрим не валидирует, перевод строки подделал бы запись.
+        # Запись — до разбора ответа: вызов модели удался, даже если ответ не по схеме.
+        logger.info(
+            "llm call incident_id=%s model=%s finish_reason=%r latency_ms=%d input_tokens=%r output_tokens=%r",
+            incident.id,
+            self._model,
+            finish_reason,
+            self._elapsed_ms(start),
+            None if usage is None else usage.prompt_tokens,
+            None if usage is None else usage.completion_tokens,
+        )
+        answer = LLMTriage.model_validate_json("".join(parts))
         return TriageResult(
             incident_id=incident.id,
             **answer.model_dump(),
             assignee=OWNERS[answer.category],
             triager=TriagerKind.LLM,
         )
+
+    def _elapsed_ms(self, start: float) -> int:
+        """Миллисекунды от `start`: с ретраями и паузами SDK, до конца чтения стрима или отказа."""
+        return round((self._clock() - start) * 1000)

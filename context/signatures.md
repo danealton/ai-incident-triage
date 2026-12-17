@@ -164,17 +164,18 @@
 - `MAX_RETRIES = 2`
 - `INCIDENT_FIELDS = {'title', 'description', 'source', 'severity'}`
 - `FOREIGN_SDK_ENV = ('OPENAI_CUSTOM_HEADERS', 'OPENAI_ORG_ID', 'OPENAI_PROJECT_ID')`
+- `logger = logging.getLogger('triage.llm')`
 
 ### Классы
 
-- **`class LLMTriager`** (L29) — Адаптер порта `Triager` на модели; `http_client` — шов для тестов.
+- **`class LLMTriager`** (L34) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L32 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L58 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L37 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L63 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 

@@ -228,6 +228,20 @@ def test_logs_call_before_validating_answer(clock: FakeClock, caplog_llm: pytest
     ]
 
 
+def test_logs_call_with_empty_stream_before_validating_answer(
+    clock: FakeClock, caplog_llm: pytest.LogCaptureFixture
+) -> None:
+    # Провайдер закрыл стрим без единого чанка: вызов был, значений нет (мутационный прогон цикла 4a2).
+    triager = LLMTriager(ExplicitSettings(), http_client=ReplayLLM(chunks_response([])).client(), clock=clock)
+
+    with pytest.raises(pydantic.ValidationError):
+        triager.triage(INCIDENT)
+
+    assert llm_records(caplog_llm) == [
+        ("INFO", f"{CALL} finish_reason=None latency_ms=0 input_tokens=None output_tokens=None")
+    ]
+
+
 @pytest.mark.parametrize(
     ("seconds", "latency_ms"), [(0.0016, 2), (0.0014, 1)], ids=["round-not-int", "round-not-ceil"]
 )
