@@ -6,6 +6,7 @@ import os
 import re
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 from typing import Literal
 
@@ -13,7 +14,7 @@ import httpx2
 import openai
 import pytest
 from apps import ExplicitSettings
-from llm_fakes import FakeLLM
+from llm_fakes import BODY_MARKER, FailingLLM, Failure, FakeLLM
 from pydantic import AnyHttpUrl, Secret
 
 from triage.domain.models import (
@@ -25,7 +26,7 @@ from triage.domain.models import (
     TriagerKind,
 )
 from triage.infrastructure.llm.client import FOREIGN_SDK_ENV, LLMTriager
-from triage.infrastructure.llm.errors import LLMConfigError
+from triage.infrastructure.llm.errors import LLMConfigError, LLMUnavailableError
 
 INCIDENT = Incident(
     id="inc-7f3a9c",
@@ -192,6 +193,45 @@ def test_never_sends_incident_id_to_model() -> None:
     [request] = fake.requests
     sent = f"{request.url} {dict(request.headers)} {request.content.decode()}"
     assert "inc-7f3a9c" not in sent
+
+
+# Отказ провайдера после ретраев SDK: тип и код, без тела ответа (спека 04, раздел 2.2).
+# Число запросов не проверяется — ретраи закрепляет цикл 3.
+PROVIDER_FAILURES = [
+    pytest.param(503, "InternalServerError (HTTP 503)", id="503"),
+    pytest.param(429, "RateLimitError (HTTP 429)", id="429"),
+    pytest.param(401, "AuthenticationError (HTTP 401)", id="401"),
+    pytest.param(httpx2.ConnectError, "APIConnectionError", id="connect"),
+    pytest.param(httpx2.ReadTimeout, "APITimeoutError", id="read-timeout"),
+    pytest.param("midstream-drop", "APIConnectionError", id="midstream-drop"),
+    # Голый openai.APIError: не один из трёх классов спеки, но тоже отказ провайдера.
+    pytest.param("error-event", "APIError", id="error-event"),
+]
+
+
+@pytest.mark.parametrize(("failure", "message"), PROVIDER_FAILURES)
+def test_provider_failure_raises_unavailable_with_type_and_code(
+    failure: Failure, message: str, failing_llm: type[FailingLLM]
+) -> None:
+    triager = LLMTriager(ExplicitSettings(), http_client=failing_llm(failure).client())
+
+    with pytest.raises(LLMUnavailableError) as error:
+        triager.triage(INCIDENT)
+
+    assert str(error.value) == message
+
+
+@pytest.mark.parametrize("failure", [503, "error-event"])
+def test_unavailable_error_hides_response_body(
+    failure: Failure, failing_llm: type[FailingLLM]
+) -> None:
+    triager = LLMTriager(ExplicitSettings(), http_client=failing_llm(failure).client())
+
+    with pytest.raises(LLMUnavailableError) as error:
+        triager.triage(INCIDENT)
+
+    # Напечатанный traceback целиком: сообщение и цепочка причин.
+    assert BODY_MARKER not in "".join(traceback.format_exception(error.value))
 
 
 # Переменные окружения, которые читает SDK (инвентаризация — test_sdk_reads_only_audited_environment).

@@ -2,6 +2,7 @@
 
 import importlib
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -9,7 +10,7 @@ from pathlib import Path
 import pytest
 from apps import ExplicitSettings
 from fastapi.testclient import TestClient
-from llm_fakes import FakeLLM
+from llm_fakes import BODY_MARKER, FailingLLM, FakeLLM
 from pydantic import ValidationError
 
 from triage.domain.models import TriagerKind
@@ -69,6 +70,32 @@ def test_llm_setting_hands_triage_to_model() -> None:
     triage = response.json()["triage"]
     assert (triage["triager"], triage["category"], triage["assignee"]) == ("llm", "database", "oncall-db")
     assert len(llm.requests) == 1
+
+
+def test_falls_back_to_heuristics_when_model_is_unavailable(
+    failing_llm: type[FailingLLM], caplog: pytest.LogCaptureFixture
+) -> None:
+    # Проводка fallback в create_app (журнал спеки 2.3); логи — при уровнях по умолчанию (WARNING).
+    llm = failing_llm(503)
+    client = TestClient(create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client()))
+
+    response = client.post("/incidents", json=INCIDENT)
+
+    incident = response.json()
+    assert (response.status_code, incident["status"], incident["triage"]["triager"]) == (
+        201,
+        "triaged",
+        "heuristic",
+    )
+    assert llm.requests != []
+    assert caplog.record_tuples == [
+        (
+            "triage.application.service",
+            logging.WARNING,
+            "triager failed, using fallback: LLMUnavailableError",
+        )
+    ]
+    assert BODY_MARKER not in caplog.text
 
 
 @pytest.mark.usefixtures("clean_env")

@@ -1,9 +1,11 @@
 import os
+import time
 from collections.abc import Iterator
 
 import pytest
 from apps import app
 from hypothesis import settings
+from llm_fakes import FailingLLM
 
 from triage.application.service import IncidentService
 from triage.infrastructure.heuristic import HeuristicTriager
@@ -36,3 +38,18 @@ def no_sdk_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """SDK `openai` сам читает `OPENAI_*`: переменные разработчика не должны менять тесты."""
     for name in [name for name in os.environ if name.startswith("OPENAI_")]:
         monkeypatch.delenv(name)
+
+
+@pytest.fixture
+def no_retry_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Паузы между ретраями SDK — `time.sleep`: без подмены каждый тест отказа ждал бы backoff ~1,5 с.
+
+    Подмена на весь процесс: тесты в нём идут последовательно.
+    """
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+
+
+@pytest.fixture
+def failing_llm(no_retry_sleep: None) -> type[FailingLLM]:
+    """Фабрика фейка отказов: тест не получит его без подмены пауз ретраев."""
+    return FailingLLM
