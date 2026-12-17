@@ -15,6 +15,17 @@ def _without_credentials(url: AnyHttpUrl) -> AnyHttpUrl:
     return url
 
 
+def _without_query(url: AnyHttpUrl) -> AnyHttpUrl:
+    """SDK дописывает путь после query: `…/v1?a=1` → `…/v1/?a=1chat/completions`.
+
+    Fragment на сервер не уходит, но `httpx2` печатает его в лог вместе с URL.
+    Пустые `?` и `#` тоже: у них query / fragment — `""`, а не `None`.
+    """
+    if url.query is not None or url.fragment is not None:
+        raise ValueError("query and fragment in URL are not allowed: the SDK breaks the path after a query, a fragment is never sent")
+    return url
+
+
 class Settings(BaseSettings):
     # hide_input_in_errors: ошибка валидации не повторяет входное значение — ключ
     # не попадёт в текст исключения и в лог при старте (LLM02). Только str / repr:
@@ -27,7 +38,9 @@ class Settings(BaseSettings):
     env: str = "dev"
     log_level: str = "info"
     triager: TriagerKind = TriagerKind.HEURISTIC
-    llm_base_url: Annotated[AnyHttpUrl, AfterValidator(_without_credentials)] = AnyHttpUrl(
+    llm_base_url: Annotated[
+        AnyHttpUrl, AfterValidator(_without_credentials), AfterValidator(_without_query)
+    ] = AnyHttpUrl(
         "http://localhost:11434/v1"
     )
     llm_model: str = Field(default="qwen3:8b", min_length=1)

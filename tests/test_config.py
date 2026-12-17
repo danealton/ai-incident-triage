@@ -13,7 +13,7 @@ VALID_KEY = "sk-test-" + "x" * 24
 INVALID_KEY = "sk-тест-секрет"
 # Невалидные ключи — не короче 20 символов: прежнее правило «≥ 20» их бы приняло.
 LONG = "x" * 20
-QUERY_ERROR = "Value error, query and fragment in URL are not allowed: the SDK appends the path after them"
+QUERY_ERROR = "Value error, query and fragment in URL are not allowed: the SDK breaks the path after a query, a fragment is never sent"
 
 
 def load(**values: Any) -> Settings:
