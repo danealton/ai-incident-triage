@@ -1,11 +1,14 @@
 """`LLMTriager`: запрос к модели через OpenAI-compatible SDK, ответ — `TriageResult`."""
 
+import os
+
 import httpx2
 import openai
 
 from triage.domain.models import Incident, TriageResult, TriagerKind
 from triage.domain.owners import OWNERS
 from triage.infrastructure.config import Settings
+from triage.infrastructure.llm.errors import LLMConfigError
 from triage.infrastructure.llm.schemas import LLMTriage
 
 # Без явного ключа SDK взял бы OPENAI_API_KEY: чужой ключ ушёл бы на наш base_url.
@@ -13,14 +16,23 @@ NO_KEY = "not-set"
 CONNECT_TIMEOUT_SECONDS = 5
 # Поля инцидента для модели; id и created_at ей не нужны.
 INCIDENT_FIELDS = {"title", "description", "source", "severity"}
-# Переменные, которыми SDK сам меняет запрос на наш base_url (журнал спеки 2026-12-16).
-FOREIGN_SDK_ENV: tuple[str, ...] = ()
+# Переменные, которыми SDK сам меняет запрос на наш base_url (журнал спеки 2026-12-16):
+# заголовки и Authorization в обход Settings. Остальные OPENAI_* запрос не меняют —
+# инвентаризация в tests/test_llm.py.
+FOREIGN_SDK_ENV = ("OPENAI_CUSTOM_HEADERS", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID")
 
 
 class LLMTriager:
     """Адаптер порта `Triager` на модели; `http_client` — шов для тестов."""
 
     def __init__(self, settings: Settings, http_client: httpx2.Client | None = None) -> None:
+        # Чтение окружения — не настройка, а защита от чужой: SDK прочтёт эти переменные сам.
+        # Пустое значение тоже: SDK проверяет `is not None`. Значения в ошибку не идут.
+        present = [name for name in FOREIGN_SDK_ENV if name in os.environ]
+        if present:
+            raise LLMConfigError(
+                f"unset {', '.join(present)}: the LLM adapter takes settings only from TRIAGE_* variables"
+            )
         key = settings.llm_api_key
         self._client = openai.OpenAI(
             base_url=str(settings.llm_base_url),

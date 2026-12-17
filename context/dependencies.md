@@ -20,6 +20,7 @@ graph LR
     triage_infrastructure_heuristic["triage.infrastructure.heuristic"]
     triage_infrastructure_llm["triage.infrastructure.llm"]
     triage_infrastructure_llm_client["triage.infrastructure.llm.client"]
+    triage_infrastructure_llm_errors["triage.infrastructure.llm.errors"]
     triage_infrastructure_llm_schemas["triage.infrastructure.llm.schemas"]
     triage_infrastructure_memory["triage.infrastructure.memory"]
     triage_main["triage.main"]
@@ -38,6 +39,7 @@ graph LR
     triage_infrastructure_llm_client --> triage_domain_models
     triage_infrastructure_llm_client --> triage_domain_owners
     triage_infrastructure_llm_client --> triage_infrastructure_config
+    triage_infrastructure_llm_client --> triage_infrastructure_llm_errors
     triage_infrastructure_llm_client --> triage_infrastructure_llm_schemas
     triage_infrastructure_llm_schemas --> triage_domain_models
     triage_infrastructure_memory --> triage_domain_models
@@ -61,7 +63,7 @@ graph LR
 | :--- | :--- | :--- | :--- | :--- |
 | `fastapi` | runtime | `>=0.165.0` | 0.165.0 | `src/triage/main.py`, `tests/test_api.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_properties.py`, `tests/test_validation.py` |
 | `httpx2` | runtime | `>=2.16.2` | 2.16.2 | `src/triage/infrastructure/llm/client.py`, `src/triage/main.py`, `tests/llm_fakes.py`, `tests/test_llm.py` |
-| `openai` | runtime | `==3.66.0` | 3.66.0 | `src/triage/infrastructure/llm/client.py` |
+| `openai` | runtime | `==3.66.0` | 3.66.0 | `src/triage/infrastructure/llm/client.py`, `tests/test_llm.py` |
 | `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/domain/models.py`, `src/triage/infrastructure/config.py`, `src/triage/infrastructure/llm/schemas.py`, `src/triage/main.py`, `tests/test_app.py`, `tests/test_config.py`, `tests/test_llm.py`, `tests/test_models.py` |
 | `pydantic-settings` | runtime | `>=2.16.3` | 2.16.3 | `src/triage/infrastructure/config.py`, `tests/apps.py` |
 | `uvicorn` | runtime | `>=0.54.0` | 0.54.0 | `src/triage/__init__.py` |

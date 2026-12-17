@@ -162,17 +162,24 @@
 - `NO_KEY = 'not-set'`
 - `CONNECT_TIMEOUT_SECONDS = 5`
 - `INCIDENT_FIELDS = {'title', 'description', 'source', 'severity'}`
+- `FOREIGN_SDK_ENV = ('OPENAI_CUSTOM_HEADERS', 'OPENAI_ORG_ID', 'OPENAI_PROJECT_ID')`
 
 ### Классы
 
-- **`class LLMTriager`** (L18) — Адаптер порта `Triager` на модели; `http_client` — шов для тестов.
+- **`class LLMTriager`** (L25) — Адаптер порта `Triager` на модели; `http_client` — шов для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None) -> None` | — | L21 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L33 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None) -> None` | — | L28 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L47 |
+
+## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
+
+### Классы
+
+- **`class LLMConfigError(Exception)`** (L4) — Окружение меняет запрос SDK в обход `Settings`: адаптер не собирается.
 
 ## `triage.infrastructure.llm.schemas` — [src/triage/infrastructure/llm/schemas.py](../src/triage/infrastructure/llm/schemas.py)
 
