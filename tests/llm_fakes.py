@@ -55,6 +55,22 @@ def sse_body(items: list[dict[str, Any]]) -> bytes:
     return sse_events(items) + b"data: [DONE]\n\n"
 
 
+# Тело ответа провайдера с отказом: в ошибке адаптера и в логах его быть не должно.
+BODY_MARKER = "provider-body-marker"
+ERROR_BODY: dict[str, Any] = {"error": {"message": f"provider failed: {BODY_MARKER}"}}
+SSE = {"content-type": "text/event-stream"}
+
+
+def answer_response(text: str = json.dumps(MODEL_ANSWER)) -> httpx2.Response:
+    """Успешный ответ: текст модели SSE-чанками."""
+    return httpx2.Response(200, headers=SSE, content=sse_body(streamed(text)))
+
+
+def status_response(status: int) -> httpx2.Response:
+    """Отказ провайдера статусом HTTP с телом `ERROR_BODY`."""
+    return httpx2.Response(status, json=ERROR_BODY)
+
+
 class FakeLLM:
     """Отвечает на каждый запрос текстом `text` в SSE и запоминает запросы."""
 
@@ -67,16 +83,9 @@ class FakeLLM:
 
     def _respond(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
-        return httpx2.Response(
-            200,
-            headers={"content-type": "text/event-stream"},
-            content=sse_body(streamed(self._text)),
-        )
+        return answer_response(self._text)
 
 
-# Тело ответа провайдера с отказом: в ошибке адаптера и в логах его быть не должно.
-BODY_MARKER = "provider-body-marker"
-SSE = {"content-type": "text/event-stream"}
 # Статус HTTP, сбой транспорта (класс: на каждый запрос — свежее исключение),
 # обрыв стрима после двух чанков или событие ошибки в стриме (так Ollama сообщает о сбое модели).
 Failure = int | type[httpx2.TransportError] | Literal["midstream-drop", "error-event"]
@@ -102,13 +111,12 @@ class FailingLLM:
 
     def _respond(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
-        error = {"error": {"message": f"provider failed: {BODY_MARKER}"}}
         match self._failure:
             case "midstream-drop":
                 return httpx2.Response(200, headers=SSE, stream=DroppedStream())
             case "error-event":
-                return httpx2.Response(200, headers=SSE, content=sse_body([error]))
+                return httpx2.Response(200, headers=SSE, content=sse_body([ERROR_BODY]))
             case int() as status:
-                return httpx2.Response(status, json=error)
+                return status_response(status)
             case transport_error:
                 raise transport_error("provider unreachable", request=request)
