@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from typing import Any, Literal
 
 import httpx2
+import pytest
 
 # Ответ модели по схеме LLMTriage (спека 04, раздел 3.1): категория database, оценка выше medium.
 MODEL_ANSWER: dict[str, Any] = {
@@ -120,3 +121,24 @@ class FailingLLM:
                 return status_response(status)
             case transport_error:
                 raise transport_error("provider unreachable", request=request)
+
+
+class ScriptedLLM:
+    """Отвечает по сценарию: статус — отказ, None — успешный ответ; запоминает запросы.
+
+    Запрос сверх сценария роняет тест: `pytest.fail` — BaseException, SDK его не перехватит.
+    """
+
+    def __init__(self, steps: list[int | None]) -> None:
+        self.requests: list[httpx2.Request] = []
+        self._steps = iter(steps)
+
+    def client(self) -> httpx2.Client:
+        return httpx2.Client(transport=httpx2.MockTransport(self._respond))
+
+    def _respond(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        step = next(self._steps, "exhausted")
+        if isinstance(step, str):
+            pytest.fail(f"script exhausted at request {len(self.requests)}")
+        return answer_response() if step is None else status_response(step)

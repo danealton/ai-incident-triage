@@ -75,7 +75,7 @@ graph LR
 | `mutmut` | dev | `>=3.9.0` | 3.9.0 | CLI в `Makefile` |
 | `mypy` | dev | `>=2.4.1` | 2.4.1 | CLI в `Makefile` |
 | `pip-audit` | dev | `>=2.10.1` | 2.10.1 | CLI в `Makefile` |
-| `pytest` | dev | `>=9.2.0` | 9.2.0 | `tests/conftest.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_config.py`, `tests/test_lifecycle.py`, `tests/test_llm.py`, `tests/test_models.py`, `tests/test_properties.py`, `tests/test_service.py`, `tests/test_validation.py` |
+| `pytest` | dev | `>=9.2.0` | 9.2.0 | `tests/conftest.py`, `tests/llm_fakes.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_config.py`, `tests/test_lifecycle.py`, `tests/test_llm.py`, `tests/test_models.py`, `tests/test_properties.py`, `tests/test_service.py`, `tests/test_validation.py` |
 | `ruff` | dev | `>=0.17.6` | 0.17.6 | CLI в `Makefile` |
 | `schemathesis` | dev | `==4.34.4` | 4.34.4 | `tests/test_api_fuzz.py` |
 

@@ -14,7 +14,7 @@ import httpx2
 import openai
 import pytest
 from apps import ExplicitSettings
-from llm_fakes import BODY_MARKER, FailingLLM, Failure, FakeLLM
+from llm_fakes import BODY_MARKER, FailingLLM, Failure, FakeLLM, ScriptedLLM
 from pydantic import AnyHttpUrl, Secret
 
 from triage.domain.models import (
@@ -196,7 +196,7 @@ def test_never_sends_incident_id_to_model() -> None:
 
 
 # Отказ провайдера после ретраев SDK: тип и код, без тела ответа (спека 04, раздел 2.2).
-# Число запросов не проверяется — ретраи закрепляет цикл 3.
+# Число запросов — тесты ретраев ниже.
 PROVIDER_FAILURES = [
     pytest.param(503, "InternalServerError (HTTP 503)", id="503"),
     pytest.param(429, "RateLimitError (HTTP 429)", id="429"),
@@ -233,6 +233,61 @@ def test_unavailable_error_hides_response_body(
     # Напечатанный traceback целиком: сообщение и цепочка причин.
     assert BODY_MARKER not in "".join(traceback.format_exception(error.value))
 
+
+
+# Ретраи SDK (спека 04, раздел 2.2): max_retries=2 — три запроса на повторяемый отказ.
+# Без заголовков Retry-After и x-should-retry: они меняют число попыток (журнал спеки, цикл 3).
+RETRIED = [500, 503, 429, 408, 409, httpx2.ConnectError, httpx2.ConnectTimeout, httpx2.ReadTimeout]
+# Частичный ответ стрима SDK не переигрывает.
+NOT_RETRIED = [400, 401, 403, 404, 422, "midstream-drop", "error-event"]
+
+
+@pytest.mark.parametrize("failure", RETRIED)
+def test_retried_failure_makes_three_requests(failure: Failure, failing_llm: type[FailingLLM]) -> None:
+    fake = failing_llm(failure)
+
+    with pytest.raises(LLMUnavailableError):
+        LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(INCIDENT)
+
+    assert len(fake.requests) == 3
+
+
+@pytest.mark.parametrize("failure", NOT_RETRIED)
+def test_not_retried_failure_makes_one_request(failure: Failure, failing_llm: type[FailingLLM]) -> None:
+    fake = failing_llm(failure)
+
+    with pytest.raises(LLMUnavailableError):
+        LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(INCIDENT)
+
+    assert len(fake.requests) == 1
+
+
+# Одно поведение на тест: чем закончился триаж и за сколько запросов.
+@pytest.mark.parametrize("steps", [[503, None], [503, 503, None]], ids=["one-retry", "two-retries"])
+def test_succeeds_after_retried_failures(steps: list[int | None], scripted_llm: type[ScriptedLLM]) -> None:
+    fake = scripted_llm(steps)
+
+    result = LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(INCIDENT)
+
+    assert (result.category, len(fake.requests)) == (Category.DATABASE, len(steps))
+
+
+def test_gives_up_after_three_requests_before_next_success(scripted_llm: type[ScriptedLLM]) -> None:
+    fake = scripted_llm([503, 503, 503, None])
+
+    with pytest.raises(LLMUnavailableError) as error:
+        LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(INCIDENT)
+
+    assert (str(error.value), len(fake.requests)) == ("InternalServerError (HTTP 503)", 3)
+
+
+def test_stops_retrying_on_not_retried_failure(scripted_llm: type[ScriptedLLM]) -> None:
+    fake = scripted_llm([503, 400])
+
+    with pytest.raises(LLMUnavailableError) as error:
+        LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(INCIDENT)
+
+    assert (str(error.value), len(fake.requests)) == ("BadRequestError (HTTP 400)", 2)
 
 # Переменные окружения, которые читает SDK (инвентаризация — test_sdk_reads_only_audited_environment).
 # Читаются в конструкторе клиента и запрос не меняют: ключ и base_url переданы явно,

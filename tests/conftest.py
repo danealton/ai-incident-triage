@@ -5,7 +5,7 @@ from collections.abc import Iterator
 import pytest
 from apps import app
 from hypothesis import settings
-from llm_fakes import FailingLLM
+from llm_fakes import FailingLLM, ScriptedLLM
 
 from triage.application.service import IncidentService
 from triage.infrastructure.heuristic import HeuristicTriager
@@ -53,3 +53,9 @@ def no_retry_sleep(monkeypatch: pytest.MonkeyPatch) -> None:
 def failing_llm(no_retry_sleep: None) -> type[FailingLLM]:
     """Фабрика фейка отказов: тест не получит его без подмены пауз ретраев."""
     return FailingLLM
+
+
+@pytest.fixture
+def scripted_llm(no_retry_sleep: None) -> type[ScriptedLLM]:
+    """Фабрика сценарного фейка: как `failing_llm`, только с подменой пауз ретраев."""
+    return ScriptedLLM
