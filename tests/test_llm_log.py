@@ -4,7 +4,7 @@ import contextlib
 import json
 import logging
 import time
-from typing import Any
+from typing import Any, Literal
 
 import httpx2
 import pydantic
@@ -14,6 +14,7 @@ from llm_fakes import (
     BODY_MARKER,
     ERROR_BODY,
     MODEL_ANSWER,
+    REFUSAL_TEXT,
     USAGE_CHUNK,
     FailingLLM,
     Failure,
@@ -22,12 +23,14 @@ from llm_fakes import (
     ReplayLLM,
     chunk,
     chunks_response,
+    refused,
     streamed,
     timed_response,
 )
 from pydantic import Secret
 from test_llm import CONFIGURED_KEY, INCIDENT
 
+from triage.domain.errors import TriagerError
 from triage.infrastructure.llm.client import LLMTriager
 from triage.infrastructure.llm.errors import LLMUnavailableError
 
@@ -193,19 +196,28 @@ FORBIDDEN = {
     "reasoning": MODEL_ANSWER["reasoning"],
     "summary": MODEL_ANSWER["summary"],
     "body": BODY_MARKER,
+    "refusal": REFUSAL_TEXT,
 }
 
 
-@pytest.mark.parametrize("failure", [None, 503, "error-event", "midstream-drop"], ids=str)
+# Успех, отказ модели (ответ с refusal) и отказы провайдера.
+@pytest.mark.parametrize("failure", [None, "refusal", 503, "error-event", "midstream-drop"], ids=str)
 def test_no_log_record_carries_key_incident_answer_or_provider_body(
-    failure: Failure | None,
+    failure: Failure | Literal["refusal"] | None,
     failing_llm: type[FailingLLM],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    fake = FakeLLM() if failure is None else failing_llm(failure)
+    fake: FakeLLM | ReplayLLM | FailingLLM
+    match failure:
+        case None:
+            fake = FakeLLM()
+        case "refusal":
+            fake = ReplayLLM(chunks_response(refused()))
+        case _:
+            fake = failing_llm(failure)
     triager = LLMTriager(ExplicitSettings(llm_api_key=Secret(CONFIGURED_KEY)), http_client=fake.client())
 
-    with caplog.at_level(logging.DEBUG), contextlib.suppress(LLMUnavailableError):
+    with caplog.at_level(logging.DEBUG), contextlib.suppress(TriagerError):
         triager.triage(INCIDENT)
 
     messages = [record.getMessage() for record in caplog.records]

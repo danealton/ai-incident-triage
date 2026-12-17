@@ -52,6 +52,16 @@ def streamed(text: str) -> list[dict[str, Any]]:
     return [chunk(role="assistant"), *parts, chunk(finish_reason="stop")]
 
 
+# Текст отказа модели: в ошибке адаптера и в логах его быть не должно.
+REFUSAL_TEXT = "I can't help with that"
+
+
+def refused(text: str = json.dumps(MODEL_ANSWER)) -> list[dict[str, Any]]:
+    """Отказ модели в дельте перед финальным чанком; `content` — `text`: проверку отказа не спутать с разбором."""
+    answer = streamed(text)
+    return [*answer[:-1], with_delta(chunk(), refusal=REFUSAL_TEXT), answer[-1]]
+
+
 def sse_events(items: list[dict[str, Any]]) -> bytes:
     """События SSE `data: <json>` без конца стрима."""
     return "".join(f"data: {json.dumps(item)}\n\n" for item in items).encode()
