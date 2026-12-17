@@ -35,7 +35,8 @@ graph TD
   основной выбирает `TRIAGE_TRIAGER` (`heuristic` по умолчанию), fallback —
   всегда эвристики. LLM-адаптер бросает `LLMUnavailableError` (`TriagerError`) на
   любой `openai.APIError`: сеть, таймаут, HTTP-статус — после ретраев SDK, где они положены (`401` — сразу); обрыв или
-  событие ошибки посреди стрима — сразу (их SDK не повторяет). Битый ответ модели пока не `TriagerError` — `500`,
+  событие ошибки посреди стрима — сразу (их SDK не повторяет). После 3 отказов провайдера подряд circuit breaker (`llm/breaker.py`) 30 с
+  бросает `LLMUnavailableError("circuit open")` без запроса, затем пропускает одну пробу на окно 30 с. Битый ответ модели пока не `TriagerError` — `500`,
   инцидент в `triaging` (`LLMContractError` — шаг 4). `openai` импортирует только `triage.infrastructure.llm`
   (контракт `import-linter`).
 - `IncidentRepository` — `get`, `list`, `save` (вставка или замена по

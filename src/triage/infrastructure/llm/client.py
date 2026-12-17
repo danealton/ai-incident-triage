@@ -12,6 +12,7 @@ from openai.types import CompletionUsage
 from triage.domain.models import Incident, TriageResult, TriagerKind
 from triage.domain.owners import OWNERS
 from triage.infrastructure.config import Settings
+from triage.infrastructure.llm.breaker import CircuitBreaker
 from triage.infrastructure.llm.errors import LLMConfigError, LLMUnavailableError
 from triage.infrastructure.llm.schemas import LLMTriage
 
@@ -26,6 +27,8 @@ INCIDENT_FIELDS = {"title", "description", "source", "severity"}
 # заголовки и Authorization в обход Settings. Остальные OPENAI_* запрос не меняют —
 # инвентаризация в tests/test_llm.py.
 FOREIGN_SDK_ENV = ("OPENAI_CUSTOM_HEADERS", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID")
+# Сообщение отказа без вызова модели: breaker открыт (спека 04, раздел 2.4).
+CIRCUIT_OPEN = "circuit open"
 
 # Имя из спеки (раздел 2.3), а не __name__: по нему записи вызовов модели находят в логе.
 logger = logging.getLogger("triage.llm")
@@ -59,8 +62,12 @@ class LLMTriager:
         self._max_tokens = settings.llm_max_tokens
         self._reasoning_effort = settings.llm_reasoning_effort
         self._clock = clock
+        self._breaker = CircuitBreaker(clock)
 
     def triage(self, incident: Incident) -> TriageResult:
+        if not self._breaker.allow():
+            logger.info("llm call rejected incident_id=%s model=%s error=%s", incident.id, self._model, CIRCUIT_OPEN)
+            raise LLMUnavailableError(CIRCUIT_OPEN)
         data = incident.model_dump_json(include=INCIDENT_FIELDS)
         start = self._clock()
         try:
@@ -93,6 +100,7 @@ class LLMTriager:
             # Тело ответа — ни в сообщении, ни в напечатанном traceback (from None).
             status = f" (HTTP {error.status_code})" if isinstance(error, openai.APIStatusError) else ""
             message = f"{type(error).__name__}{status}"
+            self._breaker.failed()
             logger.info(
                 "llm call failed incident_id=%s model=%s error=%s latency_ms=%d",
                 incident.id,
@@ -101,6 +109,8 @@ class LLMTriager:
                 self._elapsed_ms(start),
             )
             raise LLMUnavailableError(message) from None
+        # Провайдер ответил: ответ не по схеме — ошибка контракта, а не отказ (спека 04, раздел 2.4).
+        self._breaker.succeeded()
         # Значения провайдера — через %r: SDK стрим не валидирует, перевод строки подделал бы запись.
         # Запись — до разбора ответа: вызов модели удался, даже если ответ не по схеме.
         logger.info(

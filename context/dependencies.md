@@ -19,6 +19,7 @@ graph LR
     triage_infrastructure_config["triage.infrastructure.config"]
     triage_infrastructure_heuristic["triage.infrastructure.heuristic"]
     triage_infrastructure_llm["triage.infrastructure.llm"]
+    triage_infrastructure_llm_breaker["triage.infrastructure.llm.breaker"]
     triage_infrastructure_llm_client["triage.infrastructure.llm.client"]
     triage_infrastructure_llm_errors["triage.infrastructure.llm.errors"]
     triage_infrastructure_llm_schemas["triage.infrastructure.llm.schemas"]
@@ -39,6 +40,7 @@ graph LR
     triage_infrastructure_llm_client --> triage_domain_models
     triage_infrastructure_llm_client --> triage_domain_owners
     triage_infrastructure_llm_client --> triage_infrastructure_config
+    triage_infrastructure_llm_client --> triage_infrastructure_llm_breaker
     triage_infrastructure_llm_client --> triage_infrastructure_llm_errors
     triage_infrastructure_llm_client --> triage_infrastructure_llm_schemas
     triage_infrastructure_llm_errors --> triage_domain_errors

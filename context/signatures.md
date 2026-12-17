@@ -155,6 +155,26 @@
 
 ## `triage.infrastructure.llm` — [src/triage/infrastructure/llm/__init__.py](../src/triage/infrastructure/llm/__init__.py)
 
+## `triage.infrastructure.llm.breaker` — [src/triage/infrastructure/llm/breaker.py](../src/triage/infrastructure/llm/breaker.py)
+
+### Объекты модуля
+
+- `FAILURE_THRESHOLD = 3`
+- `COOLDOWN_SECONDS = 30`
+
+### Классы
+
+- **`class CircuitBreaker`** (L11) — Отказы подряд и момент, до которого вызовы не пускаются; методы — из потоков пула под одним lock.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `CircuitBreaker.__init__` | `__init__(self, clock: Callable[[], float]) -> None` | — | L17 |
+| `CircuitBreaker.allow` | `allow(self) -> bool` | — | L22 |
+| `CircuitBreaker.succeeded` | `succeeded(self) -> None` | — | L33 |
+| `CircuitBreaker.failed` | `failed(self) -> None` | — | L38 |
+
 ## `triage.infrastructure.llm.client` — [src/triage/infrastructure/llm/client.py](../src/triage/infrastructure/llm/client.py)
 
 ### Объекты модуля
@@ -164,18 +184,19 @@
 - `MAX_RETRIES = 2`
 - `INCIDENT_FIELDS = {'title', 'description', 'source', 'severity'}`
 - `FOREIGN_SDK_ENV = ('OPENAI_CUSTOM_HEADERS', 'OPENAI_ORG_ID', 'OPENAI_PROJECT_ID')`
+- `CIRCUIT_OPEN = 'circuit open'`
 - `logger = logging.getLogger('triage.llm')`
 
 ### Классы
 
-- **`class LLMTriager`** (L34) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
+- **`class LLMTriager`** (L37) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L37 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L63 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L40 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L67 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 
