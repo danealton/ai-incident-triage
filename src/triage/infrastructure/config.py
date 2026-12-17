@@ -1,14 +1,24 @@
 """Настройки сервиса из окружения и `.env` (префикс `TRIAGE_`)."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
-from pydantic import AnyUrl, Secret, StringConstraints
+from pydantic import AfterValidator, AnyHttpUrl, Field, Secret, StringConstraints
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from triage.domain.models import TriagerKind
+
+
+def _without_credentials(url: AnyHttpUrl) -> AnyHttpUrl:
+    """Ключ задаётся только через `llm_api_key`: кредлы в URL видны в repr настроек."""
+    if url.username or url.password:
+        raise ValueError("credentials in URL are not allowed, use TRIAGE_LLM_API_KEY")
+    return url
 
 
 class Settings(BaseSettings):
     # hide_input_in_errors: ошибка валидации не повторяет входное значение — ключ
-    # не попадёт в текст исключения и в лог при старте (LLM02).
+    # не попадёт в текст исключения и в лог при старте (LLM02). Только str / repr:
+    # errors() и json() ошибки вход несут — их не логировать.
     model_config = SettingsConfigDict(
         env_prefix="TRIAGE_", env_file=".env", hide_input_in_errors=True
     )
@@ -16,11 +26,17 @@ class Settings(BaseSettings):
     app_name: str = "ai-incident-triage"
     env: str = "dev"
     log_level: str = "info"
-    triager: str = "heuristic"
-    llm_base_url: str | AnyUrl = "http://localhost:11434/v1"
-    llm_model: str = "qwen3:8b"
-    llm_timeout_seconds: float = 60
-    llm_max_tokens: int = 1000
-    llm_reasoning_effort: str | None = None
-    # Ключ LLM-провайдера под неделю 3; Secret маскирует его в repr и str.
-    llm_api_key: Secret[Annotated[str, StringConstraints(min_length=20)]] | None = None
+    triager: TriagerKind = TriagerKind.HEURISTIC
+    llm_base_url: Annotated[AnyHttpUrl, AfterValidator(_without_credentials)] = AnyHttpUrl(
+        "http://localhost:11434/v1"
+    )
+    llm_model: str = Field(default="qwen3:8b", min_length=1)
+    # inf отменил бы защиту от зависшей модели.
+    llm_timeout_seconds: float = Field(default=60, gt=0, allow_inf_nan=False)
+    # LLM10: потолок — чтобы опечатка не сняла лимит.
+    llm_max_tokens: int = Field(default=1000, ge=1, le=8192)
+    llm_reasoning_effort: Literal["none", "low", "medium", "high"] | None = None
+    # Ключ LLM-провайдера; Ollama он не нужен. Печатаемый ASCII без пробелов: иначе
+    # ключ ушёл бы в Authorization с пробелами или упал UnicodeEncodeError на каждом
+    # вызове. Secret маскирует его в repr и str; к SecretStr pattern не применяется.
+    llm_api_key: Secret[Annotated[str, StringConstraints(pattern=r"^[!-~]+$")]] | None = None

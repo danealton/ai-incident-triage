@@ -38,8 +38,11 @@ def create_app(
     )
     triager = (
         LLMTriager(settings, llm_http_client)
-        # pragma до цикла 1b: при str-поле `>=` равносилен `==`; 1b — тип TriagerKind и `is`.
-        if settings.triager == TriagerKind.LLM  # pragma: no mutate
+        # cosmic-ray: `==` для члена Enum равносилен `is`; `>=` — StrEnum сравнивает строки, а
+        # при двух значениях "heuristic" < "llm" выбор тот же. Pragma скрывает и неэквивалентного
+        # мутанта `is not` у mutmut: его ловят test_llm_setting_hands_triage_to_model и
+        # test_triages_with_heuristics_by_default (pragma действует на оба инструмента).
+        if settings.triager is TriagerKind.LLM  # pragma: no mutate — см. выше
         else HeuristicTriager()
     )
     app.state.service = IncidentService(

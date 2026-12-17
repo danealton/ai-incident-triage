@@ -124,17 +124,18 @@
 
 ### Классы
 
-- **`class Settings(BaseSettings)`** (L7)
+- **`class Settings(BaseSettings)`** (L18)
   - `model_config = …`
   - `app_name: str = 'ai-incident-triage'`
   - `env: str = 'dev'`
   - `log_level: str = 'info'`
-  - `triager: str = 'heuristic'`
-  - `llm_base_url: str = 'http://localhost:11434/v1'`
-  - `llm_model: str = 'qwen3:8b'`
-  - `llm_timeout_seconds: float = 60`
-  - `llm_max_tokens: int = 1000`
-  - `llm_api_key: SecretStr | None = Field(default=None, min_length=20)`
+  - `triager: TriagerKind = TriagerKind.HEURISTIC`
+  - `llm_base_url: Annotated[AnyHttpUrl, AfterValidator(_without_credentials)] = AnyHttpUrl('http://localhost:11434/v1')`
+  - `llm_model: str = Field(default='qwen3:8b', min_length=1)`
+  - `llm_timeout_seconds: float = Field(default=60, gt=0, allow_inf_nan=False)`
+  - `llm_max_tokens: int = Field(default=1000, ge=1, le=8192)`
+  - `llm_reasoning_effort: Literal['none', 'low', 'medium', 'high'] | None = None`
+  - `llm_api_key: Secret[Annotated[str, StringConstraints(pattern='^[!-~]+$')]] | None = None`
 
 ## `triage.infrastructure.heuristic` — [src/triage/infrastructure/heuristic.py](../src/triage/infrastructure/heuristic.py)
 
@@ -171,7 +172,7 @@
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None) -> None` | — | L21 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L32 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L33 |
 
 ## `triage.infrastructure.llm.schemas` — [src/triage/infrastructure/llm/schemas.py](../src/triage/infrastructure/llm/schemas.py)
 
@@ -210,7 +211,7 @@
 
 ### Классы
 
-- **`class ErrorMessage(BaseModel)`** (L68) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
+- **`class ErrorMessage(BaseModel)`** (L71) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
   - `detail: str`
 
 ### Функции и методы
@@ -218,11 +219,11 @@
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L27 |
-| `app_from_env` | `app_from_env() -> FastAPI` | — | L55 |
-| `get_service` | `get_service(request: Request) -> IncidentService` | — | L60 |
-| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L80 |
-| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L86 |
-| `create_incident` | `create_incident(payload: IncidentIn, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses={400: {'model': ErrorMessage, 'description': 'Body cannot be decoded'}, 413: {'description': 'Request body larger than 128 KiB'}})` | L98 |
-| `list_incidents` | `list_incidents(service: InjectedService) -> list[Incident]` | `@router.get('/incidents')` | L103 |
-| `get_incident` | `get_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=NOT_FOUND)` | L108 |
-| `resolve_incident` | `resolve_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L122 |
+| `app_from_env` | `app_from_env() -> FastAPI` | — | L58 |
+| `get_service` | `get_service(request: Request) -> IncidentService` | — | L63 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L83 |
+| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L89 |
+| `create_incident` | `create_incident(payload: IncidentIn, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses={400: {'model': ErrorMessage, 'description': 'Body cannot be decoded'}, 413: {'description': 'Request body larger than 128 KiB'}})` | L101 |
+| `list_incidents` | `list_incidents(service: InjectedService) -> list[Incident]` | `@router.get('/incidents')` | L106 |
+| `get_incident` | `get_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=NOT_FOUND)` | L111 |
+| `resolve_incident` | `resolve_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L125 |

@@ -58,7 +58,8 @@
     сообщения коммита, разбор исключений `pip-audit`;
   - `cosmic-ray` — то, чего `mutmut` не видит: эндпоинты (функции с
     декораторами) и поля моделей на уровне класса — `src/triage/main.py`,
-    `src/triage/domain/models.py` (конфиг — `cosmic-ray.toml`). Он пишет мутантов
+    `src/triage/domain/models.py`, `src/triage/infrastructure/llm/schemas.py`,
+    `src/triage/infrastructure/config.py` (конфиг — `cosmic-ray.toml`). Он пишет мутантов
     прямо в `src/` и восстанавливает их; `make mutants` сверяет контрольные суммы.
 - Фаззер API (`tests/test_api_fuzz.py`, Schemathesis) в прогоны мутантов не
   входит: медленный, а под fork mutmut падает. Мутанты в кодах ответов

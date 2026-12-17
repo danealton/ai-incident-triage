@@ -28,6 +28,7 @@ class LLMTriager:
         )
         self._model = settings.llm_model
         self._max_tokens = settings.llm_max_tokens
+        self._reasoning_effort = settings.llm_reasoning_effort
 
     def triage(self, incident: Incident) -> TriageResult:
         data = incident.model_dump_json(include=INCIDENT_FIELDS)
@@ -36,6 +37,8 @@ class LLMTriager:
             messages=[{"role": "user", "content": f"<incident>{data}</incident>"}],
             max_tokens=self._max_tokens,
             temperature=0,
+            # None ушёл бы в тело как null: облачной модели без reasoning параметр не нужен.
+            reasoning_effort=openai.omit if self._reasoning_effort is None else self._reasoning_effort,
             stream=True,
         )
         # Первый чанк несёт только роль, последний — только finish_reason: content у них None.

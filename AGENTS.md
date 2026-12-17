@@ -137,7 +137,7 @@ Security rules (the threat model explains why):
 - New packages only after a check against slopsquatting: exact name on PyPI, author and
   repository, release age, downloads — and the human's consent. Install with `uv add` only.
 - Never read, print or commit `.env` / `.env.*` (`.env.example` is fine); never hardcode secrets —
-  config goes through `Settings`, keys as `SecretStr`. `.claude/settings.json` denies `Read`/`Edit`
+  config goes through `Settings`, keys as `Secret`. `.claude/settings.json` denies `Read`/`Edit`
   of these files; this is one layer, not a boundary — shell commands bypass it (the `rtk` hook
   rewrites `cat`, `grep -r` never names the file), so the rule above still applies.
 - No `shell=True`, `eval`/`exec`, `pickle`, `yaml.load` without `SafeLoader`.
