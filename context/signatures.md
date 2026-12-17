@@ -161,19 +161,20 @@
 
 - `NO_KEY = 'not-set'`
 - `CONNECT_TIMEOUT_SECONDS = 5`
+- `MAX_RETRIES = 2`
 - `INCIDENT_FIELDS = {'title', 'description', 'source', 'severity'}`
 - `FOREIGN_SDK_ENV = ('OPENAI_CUSTOM_HEADERS', 'OPENAI_ORG_ID', 'OPENAI_PROJECT_ID')`
 
 ### Классы
 
-- **`class LLMTriager`** (L25) — Адаптер порта `Triager` на модели; `http_client` — шов для тестов.
+- **`class LLMTriager`** (L27) — Адаптер порта `Triager` на модели; `http_client` — шов для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None) -> None` | — | L28 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L47 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None) -> None` | — | L30 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L50 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 

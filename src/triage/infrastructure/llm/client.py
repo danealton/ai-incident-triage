@@ -14,6 +14,8 @@ from triage.infrastructure.llm.schemas import LLMTriage
 # Без явного ключа SDK взял бы OPENAI_API_KEY: чужой ключ ушёл бы на наш base_url.
 NO_KEY = "not-set"
 CONNECT_TIMEOUT_SECONDS = 5
+# Решение спеки, а не умолчание SDK: три попытки на повторяемый отказ.
+MAX_RETRIES = 2
 # Поля инцидента для модели; id и created_at ей не нужны.
 INCIDENT_FIELDS = {"title", "description", "source", "severity"}
 # Переменные, которыми SDK сам меняет запрос на наш base_url (журнал спеки 2026-12-16):
@@ -38,6 +40,7 @@ class LLMTriager:
             base_url=str(settings.llm_base_url),
             api_key=NO_KEY if key is None else key.get_secret_value(),
             timeout=httpx2.Timeout(settings.llm_timeout_seconds, connect=CONNECT_TIMEOUT_SECONDS),
+            max_retries=MAX_RETRIES,
             http_client=http_client,
         )
         self._model = settings.llm_model
