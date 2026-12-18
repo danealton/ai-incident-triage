@@ -7,6 +7,7 @@ import re
 import subprocess
 import sys
 import traceback
+from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
 
@@ -24,10 +25,12 @@ from llm_fakes import (
     ReplayLLM,
     ScriptedLLM,
     TrickleStream,
+    broken_frame_response,
     streamed,
 )
 from pydantic import AnyHttpUrl, Secret
 
+from triage.domain.errors import TriagerError
 from triage.domain.models import (
     Category,
     Incident,
@@ -267,6 +270,28 @@ def test_unavailable_error_hides_response_body(
     # Напечатанный traceback целиком: сообщение и цепочка причин.
     assert BODY_MARKER not in "".join(traceback.format_exception(error.value))
 
+
+
+# Отказы провайдера с телом ответа (с ретраями и без), без тела, событием в стриме, обрывом;
+# у APITimeoutError — свой `__cause__` (httpx2).
+CHAIN_FAILURES = [503, 401, httpx2.ConnectError, httpx2.ReadTimeout, "error-event", "midstream-drop"]
+
+
+# Ни одна ошибка адаптера не держит исключение SDK в атрибутах: трекер ошибок пишет и их.
+ADAPTER_FAILURES = [
+    *[pytest.param(lambda failure=failure: FailingLLM(failure).client(), id=str(failure)) for failure in CHAIN_FAILURES],
+    pytest.param(lambda: ReplayLLM(broken_frame_response(streamed(json.dumps(MODEL_ANSWER))[:2])).client(), id="broken-frame"),
+]
+
+
+@pytest.mark.parametrize("client", ADAPTER_FAILURES)
+def test_adapter_error_keeps_no_exception_in_attributes(
+    client: Callable[[], httpx2.Client], no_retry_sleep: None
+) -> None:
+    with pytest.raises(TriagerError) as caught:
+        LLMTriager(ExplicitSettings(), http_client=client()).triage(INCIDENT)
+
+    assert [name for name, value in vars(caught.value).items() if isinstance(value, BaseException)] == []
 
 
 # Ретраи SDK (спека 04, раздел 2.2): max_retries=2 — три запроса на повторяемый отказ.

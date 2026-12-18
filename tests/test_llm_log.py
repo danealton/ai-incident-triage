@@ -3,7 +3,9 @@
 import contextlib
 import json
 import logging
+import sys
 import time
+from collections.abc import Callable
 from typing import Any, Literal
 
 import httpx2
@@ -160,6 +162,39 @@ def test_logs_failed_call_once_with_error_and_latency(
     assert llm_records(caplog_llm) == [
         ("INFO", f"llm call failed incident_id=inc-7f3a9c model=qwen3:8b error={error} latency_ms={latency_ms}")
     ]
+
+
+class ExcInfoAtEmit(logging.Handler):
+    """Запоминает исключение, которое обрабатывается в момент записи: его видит handler трекера ошибок."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.handled: list[type[BaseException] | None] = []
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self.handled.append(sys.exc_info()[0])
+
+
+# LLM02: запись внутри `except` — handler, читающий текущее исключение, достал бы исключение SDK с телом или кадром.
+FAILED_CALLS = [
+    pytest.param(lambda: ReplayLLM(broken_frame_response(ANSWER[:2])).client(), id="broken-frame"),
+]
+
+
+@pytest.mark.parametrize("client", FAILED_CALLS)
+def test_logs_failed_call_with_no_exception_being_handled(
+    client: Callable[[], httpx2.Client], no_retry_sleep: None, caplog_llm: pytest.LogCaptureFixture
+) -> None:
+    handler = ExcInfoAtEmit()
+    llm_logger = logging.getLogger("triage.llm")
+    llm_logger.addHandler(handler)
+    try:
+        with pytest.raises(TriagerError):
+            LLMTriager(ExplicitSettings(), http_client=client()).triage(INCIDENT)
+    finally:
+        llm_logger.removeHandler(handler)
+
+    assert handler.handled == [None]
 
 
 def test_escapes_provider_values_so_they_cannot_forge_log_lines(
