@@ -258,20 +258,6 @@ def test_provider_failure_raises_unavailable_with_type_and_code(
     assert str(error.value) == message
 
 
-@pytest.mark.parametrize("failure", [503, "error-event"])
-def test_unavailable_error_hides_response_body(
-    failure: Failure, failing_llm: type[FailingLLM]
-) -> None:
-    triager = LLMTriager(ExplicitSettings(), http_client=failing_llm(failure).client())
-
-    with pytest.raises(LLMUnavailableError) as error:
-        triager.triage(INCIDENT)
-
-    # Напечатанный traceback целиком: сообщение и цепочка причин.
-    assert BODY_MARKER not in "".join(traceback.format_exception(error.value))
-
-
-
 # Отказы провайдера с телом ответа (с ретраями и без), без тела, событием в стриме, обрывом;
 # у APITimeoutError — свой `__cause__` (httpx2).
 CHAIN_FAILURES = [503, 401, httpx2.ConnectError, httpx2.ReadTimeout, "error-event", "midstream-drop"]
