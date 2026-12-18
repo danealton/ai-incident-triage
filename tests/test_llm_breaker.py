@@ -3,6 +3,7 @@
 import json
 import logging
 from collections.abc import Callable
+from typing import Any
 
 import httpx2
 import pydantic
@@ -10,11 +11,14 @@ import pytest
 from apps import ExplicitSettings
 from fastapi.testclient import TestClient
 from llm_fakes import (
+    BROKEN_FRAME,
+    INVALID_UTF8_FRAME,
     FailingLLM,
     Failure,
     FakeClock,
     ReplayLLM,
     answer_response,
+    broken_frame_response,
     bug,
     chunks_response,
     error_event_response,
@@ -39,6 +43,7 @@ BUG = "RuntimeError"
 REFUSED = "LLMContractError: refusal"
 LENGTH = "LLMContractError: finish_reason length"
 CONTENT_FILTER = "LLMContractError: finish_reason content_filter"
+BROKEN = "LLMContractError: broken stream frame"
 
 
 def outcome(triager: LLMTriager) -> str:
@@ -127,6 +132,29 @@ def test_bug_neither_counts_nor_resets_failures(clock: FakeClock) -> None:
     fake = ReplayLLM(*failures(2), answer_response(), error_event_response(), on_request={3: bug})
 
     assert outcomes(adapter(fake, clock), 5) == [FAILED, FAILED, BUG, FAILED, REJECTED]
+
+
+# Битый кадр — не openai.APIError: серию не продолжает (решение цикла 4a2).
+@pytest.mark.parametrize("frame", [BROKEN_FRAME, INVALID_UTF8_FRAME], ids=["broken-json", "invalid-utf8"])
+def test_broken_frame_is_not_a_provider_failure(frame: bytes, clock: FakeClock) -> None:
+    fake = ReplayLLM(*failures(2), broken_frame_response(frame=frame), answer_response())
+
+    assert outcomes(adapter(fake, clock), 4) == [FAILED, FAILED, BROKEN, OK]
+
+
+# Кадр после отказа модели: отказ был бы ответом и обнулил серию, но стрим не дочитан — ответа нет.
+NOT_ANSWERS = [
+    pytest.param([], BROKEN_FRAME, id="first"),
+    pytest.param(refused()[:-1], BROKEN_FRAME, id="after-refusal"),
+    pytest.param([], INVALID_UTF8_FRAME, id="invalid-utf8"),
+]
+
+
+@pytest.mark.parametrize(("items", "frame"), NOT_ANSWERS)
+def test_broken_frame_is_not_an_answer(items: list[dict[str, Any]], frame: bytes, clock: FakeClock) -> None:
+    fake = ReplayLLM(*failures(2), broken_frame_response(items, frame), *failures(2))
+
+    assert outcomes(adapter(fake, clock), 5) == [FAILED, FAILED, BROKEN, FAILED, REJECTED]
 
 
 def test_lets_probe_through_exactly_thirty_seconds_after_opening(clock: FakeClock) -> None:

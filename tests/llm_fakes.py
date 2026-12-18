@@ -114,9 +114,19 @@ def error_event_response() -> httpx2.Response:
     return httpx2.Response(200, headers=SSE, content=sse_body([ERROR_BODY]))
 
 
-def broken_frame_response() -> httpx2.Response:
-    """Битый SSE-кадр: SDK бросает `JSONDecodeError` — не отказ провайдера, а баг (`500`) до шага 4."""
-    return httpx2.Response(200, headers=SSE, content=b"data: {broken\n\n")
+# Битый SSE-кадр — усечённый JSON с ответом модели (SDK бросает `JSONDecodeError`, в `.doc` — сам кадр):
+# текста ответа не должно быть ни в ошибке адаптера, ни в логах.
+BROKEN_FRAME = f'data: {{"choices":[{{"index":0,"delta":{{"content":"{MODEL_ANSWER["reasoning"]}\n\n'.encode()
+# Кадр ответа модели с байтом не из UTF-8: SDK бросает `UnicodeDecodeError` (в `.object` — сам кадр).
+# Байты, а не строка: кодирование строки дало бы валидный UTF-8.
+INVALID_UTF8_FRAME = f'data: {{"choices":[{{"index":0,"delta":{{"content":"{MODEL_ANSWER["reasoning"]}'.encode() + (
+    b'\xff"}}]}\n\n'
+)
+
+
+def broken_frame_response(items: list[dict[str, Any]] | None = None, frame: bytes = BROKEN_FRAME) -> httpx2.Response:
+    """События `items`, затем битый кадр `frame` вместо `[DONE]`."""
+    return httpx2.Response(200, headers=SSE, content=sse_events(items or []) + frame)
 
 
 def bug() -> None:
@@ -168,18 +178,22 @@ class FakeClock:
         self.now += seconds
 
 
-class TimedStream(httpx2.SyncByteStream):
-    """События SSE, затем часы сдвигаются на `seconds`, затем `[DONE]`: время чтения стрима."""
+DONE = b"data: [DONE]\n\n"
 
-    def __init__(self, items: list[dict[str, Any]], clock: FakeClock, seconds: float) -> None:
+
+class TimedStream(httpx2.SyncByteStream):
+    """События SSE, затем часы сдвигаются на `seconds`, затем `tail` (`[DONE]` или битый кадр): время чтения стрима."""
+
+    def __init__(self, items: list[dict[str, Any]], clock: FakeClock, seconds: float, tail: bytes = DONE) -> None:
         self._items = items
         self._clock = clock
         self._seconds = seconds
+        self._tail = tail
 
     def __iter__(self) -> Iterator[bytes]:
         yield sse_events(self._items)
         self._clock.advance(self._seconds)
-        yield b"data: [DONE]\n\n"
+        yield self._tail
 
 
 def chunks_response(items: list[dict[str, Any]]) -> httpx2.Response:
@@ -187,9 +201,9 @@ def chunks_response(items: list[dict[str, Any]]) -> httpx2.Response:
     return httpx2.Response(200, headers=SSE, content=sse_body(items))
 
 
-def timed_response(items: list[dict[str, Any]], clock: FakeClock, seconds: float) -> httpx2.Response:
-    """Успешный ответ из чанков `items`; перед `[DONE]` часы сдвигаются на `seconds`."""
-    return httpx2.Response(200, headers=SSE, stream=TimedStream(items, clock, seconds))
+def timed_response(items: list[dict[str, Any]], clock: FakeClock, seconds: float, tail: bytes = DONE) -> httpx2.Response:
+    """Ответ из чанков `items`; перед `tail` (по умолчанию `[DONE]`) часы сдвигаются на `seconds`."""
+    return httpx2.Response(200, headers=SSE, stream=TimedStream(items, clock, seconds, tail))
 
 
 class ReplayLLM:

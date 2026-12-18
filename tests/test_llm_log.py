@@ -12,7 +12,9 @@ import pytest
 from apps import ExplicitSettings
 from llm_fakes import (
     BODY_MARKER,
+    BROKEN_FRAME,
     ERROR_BODY,
+    INVALID_UTF8_FRAME,
     MODEL_ANSWER,
     REFUSAL_TEXT,
     USAGE_CHUNK,
@@ -21,6 +23,7 @@ from llm_fakes import (
     FakeClock,
     FakeLLM,
     ReplayLLM,
+    broken_frame_response,
     chunk,
     chunks_response,
     refused,
@@ -30,7 +33,7 @@ from llm_fakes import (
 )
 from pydantic import Secret
 from test_llm import CONFIGURED_KEY, INCIDENT
-from test_llm_breaker import LENGTH, REFUSED, outcome
+from test_llm_breaker import BROKEN, LENGTH, REFUSED, outcome
 
 from triage.domain.errors import TriagerError
 from triage.infrastructure.llm.client import LLMTriager
@@ -202,10 +205,12 @@ FORBIDDEN = {
 }
 
 
-# Успех, отказ модели (ответ с refusal) и отказы провайдера.
-@pytest.mark.parametrize("failure", [None, "refusal", 503, "error-event", "midstream-drop"], ids=str)
+# Успех, отказ модели (ответ с refusal), битые кадры после чанков ответа и отказы провайдера.
+@pytest.mark.parametrize(
+    "failure", [None, "refusal", "broken-frame", "invalid-utf8", 503, "error-event", "midstream-drop"], ids=str
+)
 def test_no_log_record_carries_key_incident_answer_or_provider_body(
-    failure: Failure | Literal["refusal"] | None,
+    failure: Failure | Literal["refusal", "broken-frame", "invalid-utf8"] | None,
     failing_llm: type[FailingLLM],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -215,11 +220,16 @@ def test_no_log_record_carries_key_incident_answer_or_provider_body(
             fake = FakeLLM()
         case "refusal":
             fake = ReplayLLM(chunks_response(refused()))
+        case "broken-frame":
+            fake = ReplayLLM(broken_frame_response(ANSWER[:2]))
+        case "invalid-utf8":
+            fake = ReplayLLM(broken_frame_response(ANSWER[:2], INVALID_UTF8_FRAME))
         case _:
             fake = failing_llm(failure)
     triager = LLMTriager(ExplicitSettings(llm_api_key=Secret(CONFIGURED_KEY)), http_client=fake.client())
 
-    with caplog.at_level(logging.DEBUG), contextlib.suppress(TriagerError):
+    # Исключения SDK — чтобы битый кадр без перехвата адаптером краснел на предусловии, а не на исключении.
+    with caplog.at_level(logging.DEBUG), contextlib.suppress(TriagerError, json.JSONDecodeError, UnicodeDecodeError):
         triager.triage(INCIDENT)
 
     messages = [record.getMessage() for record in caplog.records]
@@ -250,6 +260,21 @@ def test_logs_call_before_rejecting_refusal(clock: FakeClock, caplog_llm: pytest
         REFUSED,
         [("INFO", f"{SUCCESS} latency_ms=0 input_tokens=18 output_tokens=9")],
     )
+
+
+@pytest.mark.parametrize("frame", [BROKEN_FRAME, INVALID_UTF8_FRAME], ids=["broken-json", "invalid-utf8"])
+def test_logs_broken_frame_as_failed_call_with_latency_to_frame(
+    frame: bytes, clock: FakeClock, caplog_llm: pytest.LogCaptureFixture
+) -> None:
+    # Часы сдвигаются перед битым кадром на 0,2506 с: латентность — до кадра, округлением (int дал бы 250).
+    fake = ReplayLLM(timed_response(ANSWER[:2], clock, 0.2506, tail=frame))
+    triager = LLMTriager(ExplicitSettings(), http_client=fake.client(), clock=clock)
+
+    result = outcome(triager)
+
+    records = [(r.levelname, r.getMessage(), r.exc_info is None) for r in caplog_llm.records if r.name == "triage.llm"]
+    failed = "llm call failed incident_id=inc-7f3a9c model=qwen3:8b error=broken stream frame latency_ms=251"
+    assert (result, records) == (BROKEN, [("INFO", failed, True)])
 
 
 def test_logs_call_with_empty_stream_before_validating_answer(

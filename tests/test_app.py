@@ -16,6 +16,7 @@ from llm_fakes import (
     FailingLLM,
     FakeLLM,
     ReplayLLM,
+    broken_frame_response,
     chunks_response,
     refused,
 )
@@ -120,6 +121,22 @@ def test_falls_back_to_heuristics_when_model_refuses(caplog: pytest.LogCaptureFi
         "heuristic",
         [("triage.application.service", logging.WARNING, "triager failed, using fallback: LLMContractError")],
     )
+
+
+def test_falls_back_to_heuristics_on_broken_stream_frame(caplog: pytest.LogCaptureFixture) -> None:
+    # Битый кадр — LLMContractError, то есть TriagerError: fallback вместо 500 (цикл 4a2).
+    llm = ReplayLLM(broken_frame_response())
+    app = create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client())
+    client = TestClient(app, raise_server_exceptions=False)
+
+    response = client.post("/incidents", json=INCIDENT)
+
+    warnings = [t for t in caplog.record_tuples if t[1] >= logging.WARNING]
+    assert (response.status_code, warnings) == (
+        201,
+        [("triage.application.service", logging.WARNING, "triager failed, using fallback: LLMContractError")],
+    )
+    assert (response.json()["status"], response.json()["triage"]["triager"]) == ("triaged", "heuristic")
 
 
 @pytest.mark.usefixtures("clean_env")

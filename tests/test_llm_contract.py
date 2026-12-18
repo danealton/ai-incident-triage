@@ -1,14 +1,19 @@
-"""Ответ провайдера, нарушающий контракт (спека 04, раздел 3.3): отказ модели и `finish_reason`."""
+"""Ответ провайдера, нарушающий контракт (спека 04, раздел 3.3): отказ модели, `finish_reason`, битый кадр."""
 
 import json
+import traceback
 from typing import Any
 
 import pytest
 from apps import ExplicitSettings
 from llm_fakes import (
+    BROKEN_FRAME,
+    INVALID_UTF8_FRAME,
     MODEL_ANSWER,
     REFUSAL_TEXT,
+    USAGE_CHUNK,
     ReplayLLM,
+    broken_frame_response,
     chunk,
     chunks_response,
     refused,
@@ -17,10 +22,11 @@ from llm_fakes import (
     with_delta,
 )
 from test_llm import INCIDENT
-from test_llm_breaker import CONTENT_FILTER, LENGTH, REFUSED, outcome
+from test_llm_breaker import BROKEN, CONTENT_FILTER, LENGTH, REFUSED, outcome
 
 from triage.domain.models import TriagerKind
 from triage.infrastructure.llm.client import LLMTriager
+from triage.infrastructure.llm.errors import LLMContractError
 
 ANSWER = streamed(json.dumps(MODEL_ANSWER))
 
@@ -82,3 +88,41 @@ def test_answer_that_retry_cannot_fix_raises_contract_error_without_retry(
     fake = ReplayLLM(chunks_response(items))
 
     assert outcome(LLMTriager(ExplicitSettings(), http_client=fake.client())) == error
+
+
+# Кадр, который не декодируется (спека 3.3): нарушение протокола, а не ответ модели — без validation retry.
+BROKEN_FRAMES = [
+    pytest.param([], BROKEN_FRAME, id="first"),
+    pytest.param(ANSWER[:2], BROKEN_FRAME, id="after-chunks"),
+    # Ответ уже полный, но вместо `[DONE]` битый кадр: стрим не дочитан.
+    pytest.param([*ANSWER, USAGE_CHUNK], BROKEN_FRAME, id="after-stop-and-usage"),
+    # Стрим не дочитан — проверка отказа до него не доходит: битый кадр побеждает.
+    pytest.param(refused()[:-1], BROKEN_FRAME, id="after-refusal"),
+    pytest.param(ANSWER[:2], INVALID_UTF8_FRAME, id="invalid-utf8"),
+]
+
+
+@pytest.mark.parametrize(("items", "frame"), BROKEN_FRAMES)
+def test_broken_stream_frame_raises_contract_error_without_retry(items: list[dict[str, Any]], frame: bytes) -> None:
+    fake = ReplayLLM(broken_frame_response(items, frame))
+
+    assert outcome(LLMTriager(ExplicitSettings(), http_client=fake.client())) == BROKEN
+
+
+@pytest.mark.parametrize("frame", [BROKEN_FRAME, INVALID_UTF8_FRAME], ids=["broken-json", "invalid-utf8"])
+def test_broken_frame_error_carries_neither_frame_nor_chained_exception(frame: bytes) -> None:
+    # LLM02: у исключения SDK в `.doc` / `.object` — сам кадр; цепочка (`__context__`) донесла бы его до трекера.
+    triager = LLMTriager(ExplicitSettings(), http_client=ReplayLLM(broken_frame_response(ANSWER[:2], frame)).client())
+
+    # Исключения SDK — в ожидаемых, чтобы без перехвата адаптером тест краснел на сравнении, а не на исключении.
+    with pytest.raises((LLMContractError, json.JSONDecodeError, UnicodeDecodeError)) as caught:
+        triager.triage(INCIDENT)
+
+    error = caught.value
+    printed = str(error) + "".join(traceback.format_exception(error))
+    assert (type(error).__name__, error.__context__ is None, error.__cause__ is None, MODEL_ANSWER["reasoning"] in printed) == (
+        "LLMContractError",
+        True,
+        True,
+        False,
+    )

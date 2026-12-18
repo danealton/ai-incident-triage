@@ -249,7 +249,8 @@ context=...)`); оценка ниже → `ValidationError` → validation retry
 | `refusal` не пуст | `LLMContractError` сразу — повтор не поможет |
 | `finish_reason == "length"` | `LLMContractError` сразу — с тем же `max_tokens` обрежется снова |
 | `finish_reason == "content_filter"` | `LLMContractError` сразу |
-| невалидный JSON, `ValidationError` (в т. ч. инвариант) | 1 retry: в `messages` — ответ модели и `user`-сообщение с ошибками (`errors(include_input=False)`); вторая неудача → `LLMContractError` |
+| битый кадр SSE — не декодируется (`json.JSONDecodeError`, `UnicodeDecodeError` из SDK) | `LLMContractError` сразу — нарушение протокола, а не ответ модели: стрим не дочитан (цикл 4a2) |
+| невалидный JSON, `ValidationError` (в т. ч. инвариант) ответа модели — склеенного `content` дочитанного стрима | 1 retry: в `messages` — ответ модели и `user`-сообщение с ошибками (`errors(include_input=False)`); вторая неудача → `LLMContractError` |
 
 ## 4. Tool Calling (решение 2026-12-10: только read-only)
 
