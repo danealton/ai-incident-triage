@@ -188,18 +188,20 @@
 - `REFUSAL = 'refusal'`
 - `STOPPED: dict[str | None, str] = …`
 - `BROKEN_FRAME = 'broken stream frame'`
+- `INVALID_ANSWER = 'invalid answer'`
+- `ATTEMPTS = (1, 2)`
 - `logger = logging.getLogger('triage.llm')`
 
 ### Классы
 
-- **`class LLMTriager`** (L49) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
+- **`class LLMTriager`** (L54) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L52 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L79 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L57 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L84 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 
@@ -207,7 +209,7 @@
 
 - **`class LLMConfigError(Exception)`** (L7) — Окружение меняет запрос SDK в обход `Settings`: адаптер не собирается.
 - **`class LLMUnavailableError(TriagerError)`** (L11) — Провайдер не ответил (`openai.APIError`): сеть, таймаут, HTTP-статус (после ретраев SDK, где они положены), обрыв или событие ошибки в стриме; без тела ответа.
-- **`class LLMContractError(TriagerError)`** (L15) — Ответ провайдера нарушает контракт: отказ модели, `finish_reason` `length` / `content_filter`, кадр стрима не декодируется; без текста ответа.
+- **`class LLMContractError(TriagerError)`** (L15) — Ответ провайдера нарушает контракт: отказ модели, `finish_reason` `length` / `content_filter`, кадр стрима не декодируется, ответ не по схеме и после validation retry; без текста ответа.
 
 ## `triage.infrastructure.llm.schemas` — [src/triage/infrastructure/llm/schemas.py](../src/triage/infrastructure/llm/schemas.py)
 

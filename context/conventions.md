@@ -25,11 +25,13 @@
 - `LLMUnavailableError(TriagerError)` — провайдер не ответил (любой `openai.APIError`:
   сеть, таймаут, HTTP-статус (после ретраев SDK, где они положены), обрыв или событие ошибки в стриме). Сообщение — класс SDK и, для HTTP-статуса, его код, без тела ответа.
 - `LLMContractError(TriagerError)` — ответ провайдера нарушает контракт: отказ модели,
-  `finish_reason` `length` / `content_filter`, SSE-кадр, который не декодируется. Сообщение — наш литерал,
-  без текста ответа и значений провайдера.
+  `finish_reason` `length` / `content_filter`, SSE-кадр, который не декодируется, ответ не по схеме и после
+  validation retry (`invalid answer`). Сообщение — наш литерал, без текста ответа и значений провайдера.
 - Ошибки LLM-адаптера: в `except` — только запоминание ошибки (и учёт в breaker'е), запись и `raise` — после
   `try`. Исключение SDK хранит тело ответа (`.body`, `.response`) или кадр (`.doc`, `.object`): `raise` внутри
   `except`, даже `from None`, оставил бы его в `__context__`, запись — в `sys.exc_info()` handler'а трекера.
+  Запоминанием считается и производное значение без тела и ответа (текст ошибок `ValidationError` без `input`
+  для validation retry); повторный запрос — тоже после `try`: `ValidationError` хранит ответ модели.
 - Широкий `except Exception` / `BaseException` запрещает `ruff` (`BLE`). Узкий `except`
   (например, `ValueError`) вокруг чтения стрима или разбора ответа `BLE` не ловит: перехват битого кадра —
   ровно `(json.JSONDecodeError, UnicodeDecodeError)`, замена на `ValueError` тесты не роняет — держится на ревью.

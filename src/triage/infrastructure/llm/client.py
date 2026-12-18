@@ -8,6 +8,7 @@ from collections.abc import Callable
 
 import httpx2
 import openai
+import pydantic
 from openai.types import CompletionUsage
 from openai.types.chat import ChatCompletionChunk, ChatCompletionMessageParam
 
@@ -41,6 +42,10 @@ REFUSAL = "refusal"
 STOPPED: dict[str | None, str] = {"length": "finish_reason length", "content_filter": "finish_reason content_filter"}
 # Кадр стрима, который не декодируется (спека 04, раздел 3.3): нарушение протокола, повтор не исправит.
 BROKEN_FRAME = "broken stream frame"
+# Ответ не по схеме и после validation retry (спека 04, раздел 3.3); текст ошибок — в запросе модели, не в сообщении.
+INVALID_ANSWER = "invalid answer"
+# Попытки structured output (спека 04, раздел 3.3): ответ и один validation retry; номер — в записи `triage.llm`.
+ATTEMPTS = (1, 2)
 
 # Имя из спеки (раздел 2.3), а не __name__: по нему записи вызовов модели находят в логе.
 logger = logging.getLogger("triage.llm")
@@ -82,15 +87,25 @@ class LLMTriager:
             raise LLMUnavailableError(CIRCUIT_OPEN)
         data = incident.model_dump_json(include=INCIDENT_FIELDS)
         messages: list[ChatCompletionMessageParam] = [{"role": "user", "content": f"<incident>{data}</incident>"}]
-        answer = LLMTriage.model_validate_json(self._request(incident, messages))
-        return TriageResult(
-            incident_id=incident.id,
-            **answer.model_dump(),
-            assignee=OWNERS[answer.category],
-            triager=TriagerKind.LLM,
-        )
+        for attempt in ATTEMPTS:
+            content = self._request(incident, messages, attempt)
+            # В `except` — только текст ошибок без `input` (ответа модели); повтор и `raise` — вне блока: иначе
+            # в `__context__` ошибки и в `sys.exc_info()` записи попытки 2 была бы ValidationError с ответом.
+            try:
+                answer = LLMTriage.model_validate_json(content)
+            except pydantic.ValidationError as invalid:
+                feedback = invalid.json(include_input=False, include_url=False)
+            else:
+                return TriageResult(
+                    incident_id=incident.id,
+                    **answer.model_dump(),
+                    assignee=OWNERS[answer.category],
+                    triager=TriagerKind.LLM,
+                )
+            messages = [*messages, {"role": "assistant", "content": content}, {"role": "user", "content": feedback}]
+        raise LLMContractError(INVALID_ANSWER)
 
-    def _request(self, incident: Incident, messages: list[ChatCompletionMessageParam]) -> str:
+    def _request(self, incident: Incident, messages: list[ChatCompletionMessageParam], attempt: int) -> str:
         """Один вызов модели с записью `triage.llm`: склеенный `content` дочитанного стрима без отказа и остановки."""
         start = self._clock()
         # Ошибка адаптера создаётся в `except`, а записывается и поднимается после `try`: исключение SDK хранит
@@ -121,9 +136,10 @@ class LLMTriager:
             adapter_error = LLMContractError(BROKEN_FRAME)
         if adapter_error is not None:
             logger.info(
-                "llm call failed incident_id=%s model=%s error=%s latency_ms=%d",
+                "llm call failed incident_id=%s model=%s attempt=%d error=%s latency_ms=%d",
                 incident.id,
                 self._model,
+                attempt,
                 adapter_error,
                 self._elapsed_ms(start),
             )
@@ -133,9 +149,10 @@ class LLMTriager:
         # Значения провайдера — через %r: SDK стрим не валидирует, перевод строки подделал бы запись.
         # Запись — до проверок и разбора ответа: вызов модели удался, даже если ответ нарушает контракт.
         logger.info(
-            "llm call incident_id=%s model=%s finish_reason=%r latency_ms=%d input_tokens=%r output_tokens=%r",
+            "llm call incident_id=%s model=%s attempt=%d finish_reason=%r latency_ms=%d input_tokens=%r output_tokens=%r",
             incident.id,
             self._model,
+            attempt,
             finish_reason,
             self._elapsed_ms(start),
             None if usage is None else usage.prompt_tokens,
