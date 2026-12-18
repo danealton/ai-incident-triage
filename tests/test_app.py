@@ -6,8 +6,10 @@ import logging
 import os
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
+import httpx2
 import pytest
 from apps import ExplicitSettings
 from fastapi.testclient import TestClient
@@ -16,10 +18,13 @@ from llm_fakes import (
     FailingLLM,
     FakeLLM,
     ReplayLLM,
+    answer_response,
     broken_frame_response,
     chunks_response,
+    error_event_response,
     refused,
 )
+from llm_records import llm_values
 from pydantic import ValidationError
 
 from triage.domain.models import TriagerKind
@@ -137,6 +142,39 @@ def test_falls_back_to_heuristics_on_broken_stream_frame(caplog: pytest.LogCaptu
         [("triage.application.service", logging.WARNING, "triager failed, using fallback: LLMContractError")],
     )
     assert (response.json()["status"], response.json()["triage"]["triager"]) == ("triaged", "heuristic")
+
+
+# Validation retry (цикл 4b): ответ не по схеме, затем снова не по схеме или отказ провайдера — fallback вместо 500 (G6);
+# у fallback по LLMUnavailableError — ровно одна запись `failed` адаптера (спека 2.3).
+RETRY_FAILURES = [
+    pytest.param(
+        lambda: answer_response("not json"), "LLMContractError", [("llm call", {"attempt": "2"})], id="invalid-twice"
+    ),
+    pytest.param(error_event_response, "LLMUnavailableError", [("llm call failed", {"attempt": "2"})], id="retry-failed"),
+]
+
+
+@pytest.mark.parametrize(("second", "error", "second_record"), RETRY_FAILURES)
+def test_falls_back_to_heuristics_when_retry_fails(
+    second: Callable[[], httpx2.Response],
+    error: str,
+    second_record: list[tuple[str, dict[str, str]]],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    caplog.set_level(logging.INFO, logger="triage.llm")
+    llm = ReplayLLM(answer_response("not json"), second())
+    app = create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client())
+    client = TestClient(app, raise_server_exceptions=False)
+
+    response = client.post("/incidents", json=INCIDENT)
+
+    warnings = [t for t in caplog.record_tuples if t[1] >= logging.WARNING]
+    records = [(kind, values) for _, kind, values in llm_values(caplog.records, "attempt")]
+    assert (response.status_code, warnings, records) == (
+        201,
+        [("triage.application.service", logging.WARNING, f"triager failed, using fallback: {error}")],
+        [("llm call", {"attempt": "1"}), *second_record],
+    )
 
 
 @pytest.mark.usefixtures("clean_env")

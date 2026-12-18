@@ -45,6 +45,7 @@ REFUSED = "LLMContractError: refusal"
 LENGTH = "LLMContractError: finish_reason length"
 CONTENT_FILTER = "LLMContractError: finish_reason content_filter"
 BROKEN = "LLMContractError: broken stream frame"
+INVALID_ANSWER = "LLMContractError: invalid answer"
 
 
 def outcome(triager: LLMTriager) -> str:
@@ -108,23 +109,30 @@ def test_success_resets_failures_in_a_row(clock: FakeClock) -> None:
     assert outcomes(adapter(fake, clock), 7) == [FAILED, FAILED, OK, FAILED, FAILED, FAILED, REJECTED]
 
 
-# Ответ, нарушающий контракт: не по схеме (ValidationError до validation retry), отказ модели, остановка.
+# Ответы на один вызов, нарушающие контракт: не по схеме дважды (с validation retry), отказ модели, остановка.
 CONTRACT_ANSWERS = [
-    pytest.param(lambda: answer_response("not json"), INVALID, id="off-schema"),
-    pytest.param(lambda: chunks_response(refused()), REFUSED, id="refusal"),
-    pytest.param(lambda: chunks_response(stopped("length")), LENGTH, id="length"),
-    pytest.param(lambda: chunks_response(stopped("content_filter")), CONTENT_FILTER, id="content-filter"),
+    pytest.param(lambda: [answer_response("not json"), answer_response("not json")], INVALID_ANSWER, id="off-schema"),
+    pytest.param(lambda: [chunks_response(refused())], REFUSED, id="refusal"),
+    pytest.param(lambda: [chunks_response(stopped("length"))], LENGTH, id="length"),
+    pytest.param(lambda: [chunks_response(stopped("content_filter"))], CONTENT_FILTER, id="content-filter"),
 ]
 
 
-@pytest.mark.parametrize(("answer", "contract"), CONTRACT_ANSWERS)
+@pytest.mark.parametrize(("answers", "contract"), CONTRACT_ANSWERS)
 def test_answer_breaking_contract_is_an_answer_and_resets_failures(
-    answer: Callable[[], httpx2.Response], contract: str, clock: FakeClock
+    answers: Callable[[], list[httpx2.Response]], contract: str, clock: FakeClock
 ) -> None:
     # Ошибка контракта — модель отвечает (спека 2.4): серия отказов обнуляется.
-    fake = ReplayLLM(*failures(2), answer(), *failures(3))
+    fake = ReplayLLM(*failures(2), *answers(), *failures(3))
 
     assert outcomes(adapter(fake, clock), 7) == [FAILED, FAILED, contract, FAILED, FAILED, FAILED, REJECTED]
+
+
+def test_off_schema_answer_resets_failures_even_if_retry_fails(clock: FakeClock) -> None:
+    # succeeded() / failed() — на каждый запрос (P8): ответ попытки 1 обнулил серию, отказ попытки 2 — первый в ней.
+    fake = ReplayLLM(*failures(2), answer_response("not json"), error_event_response(), *failures(2))
+
+    assert outcomes(adapter(fake, clock), 6) == [FAILED] * 5 + [REJECTED]
 
 
 def test_bug_neither_counts_nor_resets_failures(clock: FakeClock) -> None:
@@ -257,12 +265,12 @@ def test_rejections_do_not_extend_open_period(clock: FakeClock) -> None:
 
 
 def test_probe_answer_off_schema_closes_breaker(clock: FakeClock) -> None:
-    fake = ReplayLLM(*failures(3), answer_response("not json"), *failures(3))
+    fake = ReplayLLM(*failures(3), answer_response("not json"), answer_response("not json"), *failures(3))
     triager = adapter(fake, clock)
     outcomes(triager, 3)
     clock.now = 31.0
 
-    assert outcomes(triager, 5) == [INVALID, FAILED, FAILED, FAILED, REJECTED]
+    assert outcomes(triager, 5) == [INVALID_ANSWER, FAILED, FAILED, FAILED, REJECTED]
 
 
 def test_late_success_of_call_started_before_opening_closes_breaker(clock: FakeClock) -> None:

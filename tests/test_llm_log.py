@@ -9,7 +9,6 @@ from collections.abc import Callable
 from typing import Any, Literal
 
 import httpx2
-import pydantic
 import pytest
 from apps import ExplicitSettings
 from llm_fakes import (
@@ -30,6 +29,7 @@ from llm_fakes import (
     chunk,
     chunks_response,
     refused,
+    sse_body,
     stopped,
     streamed,
     timed_response,
@@ -37,7 +37,7 @@ from llm_fakes import (
 from llm_records import fields, llm_values
 from pydantic import Secret
 from test_llm import ADAPTER_FAILURES, CONFIGURED_KEY, INCIDENT, OFF_SCHEMA, UNCAUGHT
-from test_llm_breaker import BROKEN, LENGTH, REFUSED, outcome
+from test_llm_breaker import BROKEN, INVALID_ANSWER, LENGTH, REFUSED, outcome
 
 from triage.domain.errors import TriagerError
 from triage.infrastructure.llm.client import LLMTriager
@@ -46,7 +46,7 @@ from triage.infrastructure.llm.errors import LLMUnavailableError
 ANSWER = streamed(json.dumps(MODEL_ANSWER))
 USAGE = USAGE_CHUNK["usage"]
 CALL = "llm call incident_id=inc-7f3a9c model=qwen3:8b"
-SUCCESS = f"{CALL} finish_reason='stop'"
+SUCCESS = f"{CALL} attempt=1 finish_reason='stop'"
 
 
 def llm_records(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
@@ -59,15 +59,21 @@ def llm_records(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
     ("message", "kind", "values"),
     [
         pytest.param(
-            "llm call failed incident_id=i model=m error=broken stream frame latency_ms=3",
+            "llm call failed incident_id=i model=m attempt=1 error=broken stream frame latency_ms=3",
             "llm call failed",
-            {"incident_id": "i", "model": "m", "error": "broken stream frame", "latency_ms": "3"},
+            {"incident_id": "i", "model": "m", "attempt": "1", "error": "broken stream frame", "latency_ms": "3"},
             id="failed-frame",
         ),
         pytest.param(
-            "llm call failed incident_id=i model=m error=InternalServerError (HTTP 503) latency_ms=3",
+            "llm call failed incident_id=i model=m attempt=1 error=InternalServerError (HTTP 503) latency_ms=3",
             "llm call failed",
-            {"incident_id": "i", "model": "m", "error": "InternalServerError (HTTP 503)", "latency_ms": "3"},
+            {
+                "incident_id": "i",
+                "model": "m",
+                "attempt": "1",
+                "error": "InternalServerError (HTTP 503)",
+                "latency_ms": "3",
+            },
             id="failed-status",
         ),
         pytest.param(
@@ -205,7 +211,7 @@ def test_logs_failed_call_once_with_error_and_latency(
         triager.triage(INCIDENT)
 
     assert llm_records(caplog_llm) == [
-        ("INFO", f"llm call failed incident_id=inc-7f3a9c model=qwen3:8b error={error} latency_ms={latency_ms}")
+        ("INFO", f"llm call failed incident_id=inc-7f3a9c model=qwen3:8b attempt=1 error={error} latency_ms={latency_ms}")
     ]
 
 
@@ -364,17 +370,80 @@ def test_logs_broken_frame_as_failed_call_with_latency_to_frame(
     )
 
 
-def test_logs_call_with_empty_stream_before_validating_answer(
+def test_logs_each_call_with_empty_stream_before_validating_answer(
     clock: FakeClock, caplog_llm: pytest.LogCaptureFixture
 ) -> None:
-    # Провайдер закрыл стрим без единого чанка: вызов был, значений нет (мутационный прогон цикла 4a2).
-    triager = LLMTriager(ExplicitSettings(), http_client=ReplayLLM(chunks_response([])).client(), clock=clock)
+    # Провайдер закрыл стрим без единого чанка — дважды: вызовы были, значений нет (мутационный прогон цикла 4a2).
+    fake = ReplayLLM(chunks_response([]), chunks_response([]))
+    triager = LLMTriager(ExplicitSettings(), http_client=fake.client(), clock=clock)
 
-    with pytest.raises(pydantic.ValidationError):
-        triager.triage(INCIDENT)
+    result = outcome(triager)
 
     empty = {"finish_reason": "None", "input_tokens": "None", "output_tokens": "None"}
-    assert llm_values(caplog_llm.records, *empty) == [("INFO", "llm call", empty)]
+    assert (result, llm_values(caplog_llm.records, "attempt", *empty)) == (
+        INVALID_ANSWER,
+        [("INFO", "llm call", {"attempt": "1", **empty}), ("INFO", "llm call", {"attempt": "2", **empty})],
+    )
+
+
+def usage_chunk(input_tokens: int, output_tokens: int) -> dict[str, Any]:
+    usage = {"prompt_tokens": input_tokens, "completion_tokens": output_tokens, "total_tokens": input_tokens + output_tokens}
+    return {**USAGE_CHUNK, "usage": usage}
+
+
+# Попытка 2 — успех, остановка по лимиту или пустой стрим: у каждой записи — номер, латентность, причина и токены
+# своей попытки; значения попытки 1 в запись попытки 2 не переходят.
+@pytest.mark.parametrize(
+    ("second", "second_values", "result"),
+    [
+        pytest.param([*ANSWER, usage_chunk(30, 40)], ["'stop'", "30", "40"], "ok", id="success"),
+        pytest.param([*stopped("length"), usage_chunk(30, 40)], ["'length'", "30", "40"], LENGTH, id="length"),
+        pytest.param([], ["None", "None", "None"], INVALID_ANSWER, id="empty"),
+    ],
+)
+def test_logs_each_attempt_with_its_own_number_latency_and_tokens(
+    second: list[dict[str, Any]],
+    second_values: list[str],
+    result: str,
+    clock: FakeClock,
+    caplog_llm: pytest.LogCaptureFixture,
+) -> None:
+    fake = ReplayLLM(
+        timed_response([*streamed("not json"), usage_chunk(10, 20)], clock, 2.5),
+        timed_response(second, clock, 1.0),
+    )
+    triager = LLMTriager(ExplicitSettings(), http_client=fake.client(), clock=clock)
+
+    triaged_with = outcome(triager)
+
+    keys = ("attempt", "latency_ms", "finish_reason", "input_tokens", "output_tokens")
+    assert (triaged_with, llm_values(caplog_llm.records, *keys)) == (
+        result,
+        [
+            ("INFO", "llm call", dict(zip(keys, ["1", "2500", "'stop'", "10", "20"], strict=True))),
+            ("INFO", "llm call", dict(zip(keys, ["2", "1000", *second_values], strict=True))),
+        ],
+    )
+
+
+def test_logs_failure_on_second_attempt_with_its_number_and_latency(
+    clock: FakeClock, caplog_llm: pytest.LogCaptureFixture
+) -> None:
+    # Событие ошибки в стриме попытки 2 — после сдвига часов на 1 с: латентность от начала своей попытки.
+    fake = ReplayLLM(
+        timed_response(streamed("not json"), clock, 2.5),
+        timed_response([], clock, 1.0, tail=sse_body([ERROR_BODY])),
+    )
+
+    result = outcome(LLMTriager(ExplicitSettings(), http_client=fake.client(), clock=clock))
+
+    assert (result, llm_values(caplog_llm.records, "attempt", "error", "latency_ms")) == (
+        "APIError",
+        [
+            ("INFO", "llm call", {"attempt": "1", "latency_ms": "2500"}),
+            ("INFO", "llm call failed", {"attempt": "2", "error": "APIError", "latency_ms": "1000"}),
+        ],
+    )
 
 
 @pytest.mark.parametrize(

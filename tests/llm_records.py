@@ -5,8 +5,8 @@ import re
 
 # Закрытый список (спека 2.3): ключи каждого вида записи в порядке вывода; всё не названное запрещено.
 KEYS: dict[str, tuple[str, ...]] = {
-    "llm call": ("incident_id", "model", "finish_reason", "latency_ms", "input_tokens", "output_tokens"),
-    "llm call failed": ("incident_id", "model", "error", "latency_ms"),
+    "llm call": ("incident_id", "model", "attempt", "finish_reason", "latency_ms", "input_tokens", "output_tokens"),
+    "llm call failed": ("incident_id", "model", "attempt", "error", "latency_ms"),
     "llm call rejected": ("incident_id", "model", "error"),
 }
 # Вид — текст до первого `key=`; значение — до следующего ` key=`: в `error` бывают пробелы.
