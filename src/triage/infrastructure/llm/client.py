@@ -81,8 +81,10 @@ class LLMTriager:
             raise LLMUnavailableError(CIRCUIT_OPEN)
         data = incident.model_dump_json(include=INCIDENT_FIELDS)
         start = self._clock()
-        # Сообщение ошибки битого кадра, а не флаг: у флага `False` → `None` — эквивалентный мутант.
-        frame_error: str | None = None
+        # Ошибка адаптера создаётся в `except`, а записывается и поднимается после `try`: исключение SDK хранит
+        # тело ответа (`.body`, `.response`) или кадр (`.doc`, `.object`), а `raise` и запись внутри `except` отдали
+        # бы его трекеру ошибок (`__context__`, текущее исключение). Имя не `error`: `except … as error` его удаляет.
+        adapter_error: LLMUnavailableError | LLMContractError | None = None
         try:
             stream = self._client.chat.completions.create(
                 model=self._model,
@@ -112,31 +114,22 @@ class LLMTriager:
                     finish_reason = chunk.choices[0].finish_reason
         except openai.APIError as error:
             # Базовый APIError, а не три класса спеки: событие ошибки посреди стрима — голый APIError.
-            # Тело ответа — ни в сообщении, ни в напечатанном traceback (from None).
+            # В сообщении — класс и код, без тела ответа.
             status = f" (HTTP {error.status_code})" if isinstance(error, openai.APIStatusError) else ""
-            message = f"{type(error).__name__}{status}"
+            adapter_error = LLMUnavailableError(f"{type(error).__name__}{status}")
             self._breaker.failed()
-            logger.info(
-                "llm call failed incident_id=%s model=%s error=%s latency_ms=%d",
-                incident.id,
-                self._model,
-                message,
-                self._elapsed_ms(start),
-            )
-            raise LLMUnavailableError(message) from None
         except (json.JSONDecodeError, UnicodeDecodeError):
-            # Без raise здесь: исключение SDK хранит сам кадр (`.doc`, `.object`) — в цепочку нашего оно не попадёт.
-            frame_error = BROKEN_FRAME
-        # Стрим не дочитан — не ответ; не openai.APIError — не отказ: breaker не меняется (спека 04, раздел 2.4).
-        if frame_error is not None:
+            # Стрим не дочитан — не ответ; не openai.APIError — не отказ: breaker не меняется (спека 04, раздел 2.4).
+            adapter_error = LLMContractError(BROKEN_FRAME)
+        if adapter_error is not None:
             logger.info(
                 "llm call failed incident_id=%s model=%s error=%s latency_ms=%d",
                 incident.id,
                 self._model,
-                frame_error,
+                adapter_error,
                 self._elapsed_ms(start),
             )
-            raise LLMContractError(frame_error)
+            raise adapter_error
         # Провайдер ответил: ответ не по схеме — ошибка контракта, а не отказ (спека 04, раздел 2.4).
         self._breaker.succeeded()
         # Значения провайдера — через %r: SDK стрим не валидирует, перевод строки подделал бы запись.
