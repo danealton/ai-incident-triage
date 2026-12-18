@@ -25,6 +25,7 @@ from llm_fakes import (
     FakeClock,
     FakeLLM,
     ReplayLLM,
+    answer_response,
     broken_frame_response,
     chunk,
     chunks_response,
@@ -33,8 +34,9 @@ from llm_fakes import (
     streamed,
     timed_response,
 )
+from llm_records import fields, llm_values
 from pydantic import Secret
-from test_llm import ADAPTER_FAILURES, CONFIGURED_KEY, INCIDENT
+from test_llm import ADAPTER_FAILURES, CONFIGURED_KEY, INCIDENT, OFF_SCHEMA, UNCAUGHT
 from test_llm_breaker import BROKEN, LENGTH, REFUSED, outcome
 
 from triage.domain.errors import TriagerError
@@ -48,8 +50,51 @@ SUCCESS = f"{CALL} finish_reason='stop'"
 
 
 def llm_records(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
-    """Записи логгера `triage.llm`: уровень и текст после подстановки аргументов."""
+    """Записи логгера `triage.llm`: уровень и текст после подстановки аргументов — для точных строк."""
     return [(r.levelname, r.getMessage()) for r in caplog.records if r.name == "triage.llm"]
+
+
+# Разбор записи: значения с пробелами и закрытый список ключей в порядке вывода.
+@pytest.mark.parametrize(
+    ("message", "kind", "values"),
+    [
+        pytest.param(
+            "llm call failed incident_id=i model=m error=broken stream frame latency_ms=3",
+            "llm call failed",
+            {"incident_id": "i", "model": "m", "error": "broken stream frame", "latency_ms": "3"},
+            id="failed-frame",
+        ),
+        pytest.param(
+            "llm call failed incident_id=i model=m error=InternalServerError (HTTP 503) latency_ms=3",
+            "llm call failed",
+            {"incident_id": "i", "model": "m", "error": "InternalServerError (HTTP 503)", "latency_ms": "3"},
+            id="failed-status",
+        ),
+        pytest.param(
+            "llm call rejected incident_id=i model=m error=circuit open",
+            "llm call rejected",
+            {"incident_id": "i", "model": "m", "error": "circuit open"},
+            id="rejected",
+        ),
+    ],
+)
+def test_fields_splits_values_with_spaces(message: str, kind: str, values: dict[str, str]) -> None:
+    assert fields(message) == (kind, values)
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "llm call rejected incident_id=i model=m error=circuit open extra=1",
+        "llm call rejected model=m incident_id=i error=circuit open",
+        "llm call rejected incident_id=i model=m",
+        "llm call refused incident_id=i model=m error=circuit open",
+    ],
+    ids=["extra-key", "swapped-keys", "missing-key", "unknown-kind"],
+)
+def test_fields_rejects_record_outside_closed_list(message: str) -> None:
+    with pytest.raises(AssertionError):
+        fields(message)
 
 
 @pytest.fixture
@@ -129,8 +174,8 @@ def test_logs_tokens_from_last_usage_in_stream(
 
     triaged(fake, clock)
 
-    assert llm_records(caplog_llm) == [
-        ("INFO", f"{SUCCESS} latency_ms=0 input_tokens={input_tokens} output_tokens={output_tokens}")
+    assert llm_values(caplog_llm.records, "input_tokens", "output_tokens") == [
+        ("INFO", "llm call", {"input_tokens": input_tokens, "output_tokens": output_tokens})
     ]
 
 
@@ -176,20 +221,25 @@ class ExcInfoAtEmit(logging.Handler):
 
 
 # LLM02: запись внутри `except` или с `exc_info` — handler трекера достал бы исключение SDK с телом или кадром.
-@pytest.mark.parametrize("client", ADAPTER_FAILURES)
+@pytest.mark.parametrize(("client", "error_class"), ADAPTER_FAILURES)
 def test_logs_failed_call_with_no_exception_being_handled(
-    client: Callable[[], httpx2.Client], no_retry_sleep: None, caplog_llm: pytest.LogCaptureFixture
+    client: Callable[[], httpx2.Client],
+    error_class: type[TriagerError],
+    no_retry_sleep: None,
+    caplog_llm: pytest.LogCaptureFixture,
 ) -> None:
     handler = ExcInfoAtEmit()
     llm_logger = logging.getLogger("triage.llm")
     llm_logger.addHandler(handler)
     try:
-        with pytest.raises(TriagerError):
+        # Исключения без перехвата адаптером — только для красноты на сравнении; класс сверяет тест цепочки.
+        with pytest.raises(UNCAUGHT):
             LLMTriager(ExplicitSettings(), http_client=client()).triage(INCIDENT)
     finally:
         llm_logger.removeHandler(handler)
 
-    assert handler.handled == [(None, None)]
+    # Множество: записей на вызов бывает больше одной; их число — в тестах значений и точных строк.
+    assert set(handler.handled) == {(None, None)}
 
 
 def test_escapes_provider_values_so_they_cannot_forge_log_lines(
@@ -201,8 +251,8 @@ def test_escapes_provider_values_so_they_cannot_forge_log_lines(
 
     triaged(ReplayLLM(chunks_response(items)), clock)
 
-    forged = "finish_reason='stop\\nFORGED' latency_ms=0 input_tokens='12\\nFORGED' output_tokens='9\\nFORGED'"
-    assert llm_records(caplog_llm) == [("INFO", f"{CALL} {forged}")]
+    forged = {"finish_reason": "'stop\\nFORGED'", "input_tokens": "'12\\nFORGED'", "output_tokens": "'9\\nFORGED'"}
+    assert llm_values(caplog_llm.records, *forged) == [("INFO", "llm call", forged)]
 
 
 def test_latency_includes_retries_and_sdk_pauses(
@@ -217,8 +267,8 @@ def test_latency_includes_retries_and_sdk_pauses(
 
     triaged(fake, clock)
 
-    assert (llm_records(caplog_llm), len(fake.requests)) == (
-        [("INFO", f"{SUCCESS} latency_ms=2500 input_tokens=18 output_tokens=9")],
+    assert (llm_values(caplog_llm.records, "latency_ms"), len(fake.requests)) == (
+        [("INFO", "llm call", {"latency_ms": "2500"})],
         2,
     )
 
@@ -235,12 +285,14 @@ FORBIDDEN = {
 }
 
 
-# Успех, отказ модели (ответ с refusal), битые кадры после чанков ответа и отказы провайдера.
+# Успех, отказ модели (ответ с refusal), ответ не по схеме дважды, битые кадры после чанков ответа и отказы провайдера.
 @pytest.mark.parametrize(
-    "failure", [None, "refusal", "broken-frame", "invalid-utf8", 503, "error-event", "midstream-drop"], ids=str
+    "failure",
+    [None, "refusal", "invalid-twice", "broken-frame", "invalid-utf8", 503, "error-event", "midstream-drop"],
+    ids=str,
 )
 def test_no_log_record_carries_key_incident_answer_or_provider_body(
-    failure: Failure | Literal["refusal", "broken-frame", "invalid-utf8"] | None,
+    failure: Failure | Literal["refusal", "invalid-twice", "broken-frame", "invalid-utf8"] | None,
     failing_llm: type[FailingLLM],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -250,6 +302,8 @@ def test_no_log_record_carries_key_incident_answer_or_provider_body(
             fake = FakeLLM()
         case "refusal":
             fake = ReplayLLM(chunks_response(refused()))
+        case "invalid-twice":
+            fake = ReplayLLM(answer_response(OFF_SCHEMA), answer_response(OFF_SCHEMA))
         case "broken-frame":
             fake = ReplayLLM(broken_frame_response(ANSWER[:2]))
         case "invalid-utf8":
@@ -258,8 +312,8 @@ def test_no_log_record_carries_key_incident_answer_or_provider_body(
             fake = failing_llm(failure)
     triager = LLMTriager(ExplicitSettings(llm_api_key=Secret(CONFIGURED_KEY)), http_client=fake.client())
 
-    # Исключения SDK — чтобы битый кадр без перехвата адаптером краснел на предусловии, а не на исключении.
-    with caplog.at_level(logging.DEBUG), contextlib.suppress(TriagerError, json.JSONDecodeError, UnicodeDecodeError):
+    # Исключения без перехвата адаптером — чтобы тест краснел на предусловии, а не на исключении.
+    with caplog.at_level(logging.DEBUG), contextlib.suppress(*UNCAUGHT):
         triager.triage(INCIDENT)
 
     messages = [record.getMessage() for record in caplog.records]
@@ -274,9 +328,9 @@ def test_logs_call_before_rejecting_truncated_answer(clock: FakeClock, caplog_ll
     truncated = [*stopped("length", json.dumps(MODEL_ANSWER)[:40]), USAGE_CHUNK]
     triager = LLMTriager(ExplicitSettings(), http_client=ReplayLLM(chunks_response(truncated)).client(), clock=clock)
 
-    assert (outcome(triager), llm_records(caplog_llm)) == (
+    assert (outcome(triager), llm_values(caplog_llm.records, "finish_reason")) == (
         LENGTH,
-        [("INFO", f"{CALL} finish_reason='length' latency_ms=0 input_tokens=18 output_tokens=9")],
+        [("INFO", "llm call", {"finish_reason": "'length'"})],
     )
 
 
@@ -286,9 +340,9 @@ def test_logs_call_before_rejecting_refusal(clock: FakeClock, caplog_llm: pytest
         ExplicitSettings(), http_client=ReplayLLM(chunks_response([*refused(), USAGE_CHUNK])).client(), clock=clock
     )
 
-    assert (outcome(triager), llm_records(caplog_llm)) == (
+    assert (outcome(triager), llm_values(caplog_llm.records, "finish_reason")) == (
         REFUSED,
-        [("INFO", f"{SUCCESS} latency_ms=0 input_tokens=18 output_tokens=9")],
+        [("INFO", "llm call", {"finish_reason": "'stop'"})],
     )
 
 
@@ -302,9 +356,12 @@ def test_logs_broken_frame_as_failed_call_with_latency_to_frame(
 
     result = outcome(triager)
 
-    records = [(r.levelname, r.getMessage(), r.exc_info is None) for r in caplog_llm.records if r.name == "triage.llm"]
-    failed = "llm call failed incident_id=inc-7f3a9c model=qwen3:8b error=broken stream frame latency_ms=251"
-    assert (result, records) == (BROKEN, [("INFO", failed, True)])
+    no_exc_info = [r.exc_info is None for r in caplog_llm.records if r.name == "triage.llm"]
+    assert (result, llm_values(caplog_llm.records, "error", "latency_ms"), no_exc_info) == (
+        BROKEN,
+        [("INFO", "llm call failed", {"error": "broken stream frame", "latency_ms": "251"})],
+        [True],
+    )
 
 
 def test_logs_call_with_empty_stream_before_validating_answer(
@@ -316,9 +373,8 @@ def test_logs_call_with_empty_stream_before_validating_answer(
     with pytest.raises(pydantic.ValidationError):
         triager.triage(INCIDENT)
 
-    assert llm_records(caplog_llm) == [
-        ("INFO", f"{CALL} finish_reason=None latency_ms=0 input_tokens=None output_tokens=None")
-    ]
+    empty = {"finish_reason": "None", "input_tokens": "None", "output_tokens": "None"}
+    assert llm_values(caplog_llm.records, *empty) == [("INFO", "llm call", empty)]
 
 
 @pytest.mark.parametrize(
@@ -331,6 +387,4 @@ def test_rounds_latency_to_nearest_millisecond(
 
     triaged(fake, clock)
 
-    assert llm_records(caplog_llm) == [
-        ("INFO", f"{SUCCESS} latency_ms={latency_ms} input_tokens=18 output_tokens=9")
-    ]
+    assert llm_values(caplog_llm.records, "latency_ms") == [("INFO", "llm call", {"latency_ms": str(latency_ms)})]

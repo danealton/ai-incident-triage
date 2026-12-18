@@ -86,6 +86,7 @@ graph LR
 - `apps` — в `tests/conftest.py`, `tests/test_api.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_properties.py`, `tests/test_validation.py`
 - `fakes` — в `tests/test_service.py`
 - `llm_fakes` — в `tests/conftest.py`, `tests/test_app.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`
+- `llm_records` — в `tests/test_llm_breaker.py`, `tests/test_llm_log.py`
 - `test_app` — в `tests/test_llm_breaker.py`
 - `test_llm` — в `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`
 - `test_llm_breaker` — в `tests/test_llm_contract.py`, `tests/test_llm_log.py`

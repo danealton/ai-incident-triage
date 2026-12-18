@@ -25,6 +25,7 @@ from llm_fakes import (
     refused,
     stopped,
 )
+from llm_records import llm_values
 from test_app import INCIDENT as NEW_INCIDENT
 from test_llm import INCIDENT
 
@@ -292,11 +293,12 @@ def test_logs_rejected_call_without_model_call(clock: FakeClock, caplog: pytest.
     caplog.set_level(logging.INFO, logger="triage.llm")
     outcomes(adapter(ReplayLLM(*failures(3)), clock), 4)
 
-    failed = "llm call failed incident_id=inc-7f3a9c model=qwen3:8b error=APIError latency_ms=0"
-    assert [(r.levelname, r.getMessage()) for r in caplog.records if r.name == "triage.llm"] == [
-        *[("INFO", failed)] * 3,
-        ("INFO", "llm call rejected incident_id=inc-7f3a9c model=qwen3:8b error=circuit open"),
-    ]
+    # Отказы — по значениям, отказ breaker'а — точной строкой (формат записи `rejected`).
+    rejected = [r.getMessage() for r in caplog.records if r.name == "triage.llm"][3:]
+    assert (llm_values(caplog.records, "error"), rejected) == (
+        [*[("INFO", "llm call failed", {"error": "APIError"})] * 3, ("INFO", "llm call rejected", {"error": "circuit open"})],
+        ["llm call rejected incident_id=inc-7f3a9c model=qwen3:8b error=circuit open"],
+    )
 
 
 def test_each_adapter_has_its_own_breaker(clock: FakeClock) -> None:

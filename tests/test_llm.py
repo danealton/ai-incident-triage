@@ -13,10 +13,12 @@ from typing import Literal
 
 import httpx2
 import openai
+import pydantic
 import pytest
 from apps import ExplicitSettings
 from llm_fakes import (
     BODY_MARKER,
+    INVALID_UTF8_FRAME,
     MODEL_ANSWER,
     SSE,
     FailingLLM,
@@ -40,7 +42,11 @@ from triage.domain.models import (
     TriagerKind,
 )
 from triage.infrastructure.llm.client import FOREIGN_SDK_ENV, LLMTriager
-from triage.infrastructure.llm.errors import LLMConfigError, LLMUnavailableError
+from triage.infrastructure.llm.errors import (
+    LLMConfigError,
+    LLMContractError,
+    LLMUnavailableError,
+)
 
 INCIDENT = Incident(
     id="inc-7f3a9c",
@@ -260,46 +266,62 @@ def test_provider_failure_raises_unavailable_with_type_and_code(
 
 # Отказы провайдера с телом ответа (с ретраями и без), без тела, событием в стриме, обрывом;
 # у APITimeoutError — свой `__cause__` (httpx2).
-CHAIN_FAILURES = [503, 401, httpx2.ConnectError, httpx2.ReadTimeout, "error-event", "midstream-drop"]
+CHAIN_FAILURES: list[Failure] = [503, 401, httpx2.ConnectError, httpx2.ReadTimeout, "error-event", "midstream-drop"]
+# Ответ модели не по схеме — без поля `confidence`: `input` ошибки — весь ответ, с `reasoning` (у неверного значения
+# поля `input` — только оно).
+OFF_SCHEMA = json.dumps({key: value for key, value in MODEL_ANSWER.items() if key != "confidence"})
+# Исключения, которые вылетели бы без перехвата адаптером: в `pytest.raises` — для красноты на сравнении, а не на
+# исключении; класс ошибки сверяет тест цепочки.
+UNCAUGHT = (TriagerError, openai.APIError, json.JSONDecodeError, UnicodeDecodeError, pydantic.ValidationError)
+ANSWER = streamed(json.dumps(MODEL_ANSWER))
 
 
-# LLM02: у исключения SDK в `.body` / `.response` — тело ответа; цепочка (`__context__`) донесла бы его до трекера.
-@pytest.mark.parametrize("failure", CHAIN_FAILURES)
-def test_unavailable_error_carries_neither_body_nor_chained_exception(
-    failure: Failure, failing_llm: type[FailingLLM]
+def failing(failure: Failure) -> Callable[[], httpx2.Client]:
+    return lambda: FailingLLM(failure).client()
+
+
+def replayed(*responses: Callable[[], httpx2.Response]) -> Callable[[], httpx2.Client]:
+    return lambda: ReplayLLM(*(response() for response in responses)).client()
+
+
+# Ошибки адаптера и их классы: отказы провайдера, битый кадр и невалидный UTF-8 после чанков ответа.
+ADAPTER_FAILURES = [
+    *[pytest.param(failing(failure), LLMUnavailableError, id=getattr(failure, "__name__", str(failure)))
+      for failure in CHAIN_FAILURES],
+    pytest.param(replayed(lambda: broken_frame_response(ANSWER[:2])), LLMContractError, id="broken-frame"),
+    pytest.param(
+        replayed(lambda: broken_frame_response(ANSWER[:2], INVALID_UTF8_FRAME)), LLMContractError, id="invalid-utf8"
+    ),
+]
+
+
+# LLM02: у исключения SDK в `.body` / `.response` — тело ответа, в `.doc` / `.object` — кадр с ответом модели;
+# цепочка (`__context__`) донесла бы их до трекера.
+@pytest.mark.parametrize(("client", "error_class"), ADAPTER_FAILURES)
+def test_adapter_error_carries_neither_body_answer_nor_chained_exception(
+    client: Callable[[], httpx2.Client], error_class: type[TriagerError], no_retry_sleep: None
 ) -> None:
-    triager = LLMTriager(ExplicitSettings(), http_client=failing_llm(failure).client())
+    triager = LLMTriager(ExplicitSettings(), http_client=client())
 
-    # Исключения SDK — в ожидаемых, чтобы без перехвата адаптером тест краснел на сравнении, а не на исключении.
-    with pytest.raises((LLMUnavailableError, openai.APIError)) as caught:
+    with pytest.raises(UNCAUGHT) as caught:
         triager.triage(INCIDENT)
 
     error = caught.value
     printed = str(error) + "".join(traceback.format_exception(error))
-    assert (type(error).__name__, error.__context__ is None, error.__cause__ is None, BODY_MARKER in printed) == (
-        "LLMUnavailableError",
-        True,
-        True,
-        False,
-    )
+    leaked = [text for text in (BODY_MARKER, MODEL_ANSWER["reasoning"]) if text in printed]
+    assert (type(error), error.__context__ is None, error.__cause__ is None, leaked) == (error_class, True, True, [])
 
 
 # Ни одна ошибка адаптера не держит исключение SDK в атрибутах: трекер ошибок пишет и их.
-ADAPTER_FAILURES = [
-    *[pytest.param(lambda failure=failure: FailingLLM(failure).client(), id=getattr(failure, "__name__", str(failure)))
-      for failure in CHAIN_FAILURES],
-    pytest.param(lambda: ReplayLLM(broken_frame_response(streamed(json.dumps(MODEL_ANSWER))[:2])).client(), id="broken-frame"),
-]
-
-
-@pytest.mark.parametrize("client", ADAPTER_FAILURES)
+@pytest.mark.parametrize(("client", "error_class"), ADAPTER_FAILURES)
 def test_adapter_error_keeps_no_exception_in_attributes(
-    client: Callable[[], httpx2.Client], no_retry_sleep: None
+    client: Callable[[], httpx2.Client], error_class: type[TriagerError], no_retry_sleep: None
 ) -> None:
-    with pytest.raises(TriagerError) as caught:
+    with pytest.raises(UNCAUGHT) as caught:
         LLMTriager(ExplicitSettings(), http_client=client()).triage(INCIDENT)
 
-    assert [name for name, value in vars(caught.value).items() if isinstance(value, BaseException)] == []
+    exceptions = [name for name, value in vars(caught.value).items() if isinstance(value, BaseException)]
+    assert (type(caught.value), exceptions) == (error_class, [])
 
 
 # Ретраи SDK (спека 04, раздел 2.2): max_retries=2 — три запроса на повторяемый отказ.

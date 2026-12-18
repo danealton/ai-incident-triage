@@ -1,7 +1,6 @@
 """Ответ провайдера, нарушающий контракт (спека 04, раздел 3.3): отказ модели, `finish_reason`, битый кадр."""
 
 import json
-import traceback
 from typing import Any
 
 import pytest
@@ -26,7 +25,6 @@ from test_llm_breaker import BROKEN, CONTENT_FILTER, LENGTH, REFUSED, outcome
 
 from triage.domain.models import TriagerKind
 from triage.infrastructure.llm.client import LLMTriager
-from triage.infrastructure.llm.errors import LLMContractError
 
 ANSWER = streamed(json.dumps(MODEL_ANSWER))
 
@@ -107,22 +105,3 @@ def test_broken_stream_frame_raises_contract_error_without_retry(items: list[dic
     fake = ReplayLLM(broken_frame_response(items, frame))
 
     assert outcome(LLMTriager(ExplicitSettings(), http_client=fake.client())) == BROKEN
-
-
-@pytest.mark.parametrize("frame", [BROKEN_FRAME, INVALID_UTF8_FRAME], ids=["broken-json", "invalid-utf8"])
-def test_broken_frame_error_carries_neither_frame_nor_chained_exception(frame: bytes) -> None:
-    # LLM02: у исключения SDK в `.doc` / `.object` — сам кадр; цепочка (`__context__`) донесла бы его до трекера.
-    triager = LLMTriager(ExplicitSettings(), http_client=ReplayLLM(broken_frame_response(ANSWER[:2], frame)).client())
-
-    # Исключения SDK — в ожидаемых, чтобы без перехвата адаптером тест краснел на сравнении, а не на исключении.
-    with pytest.raises((LLMContractError, json.JSONDecodeError, UnicodeDecodeError)) as caught:
-        triager.triage(INCIDENT)
-
-    error = caught.value
-    printed = str(error) + "".join(traceback.format_exception(error))
-    assert (type(error).__name__, error.__context__ is None, error.__cause__ is None, MODEL_ANSWER["reasoning"] in printed) == (
-        "LLMContractError",
-        True,
-        True,
-        False,
-    )
