@@ -14,7 +14,18 @@ import httpx2
 import openai
 import pytest
 from apps import ExplicitSettings
-from llm_fakes import BODY_MARKER, FailingLLM, Failure, FakeLLM, ScriptedLLM
+from llm_fakes import (
+    BODY_MARKER,
+    MODEL_ANSWER,
+    SSE,
+    FailingLLM,
+    Failure,
+    FakeLLM,
+    ReplayLLM,
+    ScriptedLLM,
+    TrickleStream,
+    streamed,
+)
 from pydantic import AnyHttpUrl, Secret
 
 from triage.domain.models import (
@@ -55,6 +66,19 @@ def test_returns_model_triage_with_id_owner_and_kind_set_by_code() -> None:
         confidence=0.8,
         triager=TriagerKind.LLM,
     )
+
+
+def test_reads_utf8_text_split_mid_character_between_stream_chunks() -> None:
+    # Страж решения цикла 4a2 (UnicodeDecodeError — битый кадр): SDK декодирует целые строки SSE, а не куски
+    # потока, поэтому кириллица, разрезанная посреди символа, не даёт ложного «битого кадра».
+    answer = {**MODEL_ANSWER, "summary": "Оформление заказа падает на дедлоке БД"}
+    items = streamed(json.dumps(answer, ensure_ascii=False))
+    body = "".join(f"data: {json.dumps(item, ensure_ascii=False)}\n\n" for item in items).encode() + b"data: [DONE]\n\n"
+    fake = ReplayLLM(httpx2.Response(200, headers=SSE, stream=TrickleStream(body)))
+
+    result = LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(INCIDENT)
+
+    assert (result.triager, result.summary) == (TriagerKind.LLM, answer["summary"])
 
 
 def test_sends_default_model_and_limits_to_default_url() -> None:

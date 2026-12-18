@@ -119,6 +119,22 @@ def broken_frame_response() -> httpx2.Response:
     return httpx2.Response(200, headers=SSE, content=b"data: {broken\n\n")
 
 
+def bug() -> None:
+    """Для `ReplayLLM(on_request=…)`: исключение не от провайдера — SDK его не оборачивает, вылетает как есть."""
+    raise RuntimeError("bug in adapter")
+
+
+class TrickleStream(httpx2.SyncByteStream):
+    """Тело ответа по одному байту: многобайтные символы UTF-8 разрезаны между кусками потока."""
+
+    def __init__(self, body: bytes) -> None:
+        self._body = body
+
+    def __iter__(self) -> Iterator[bytes]:
+        for index in range(len(self._body)):
+            yield self._body[index : index + 1]
+
+
 class FakeLLM:
     """Отвечает на каждый запрос текстом `text` в SSE и запоминает запросы."""
 

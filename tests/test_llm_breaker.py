@@ -15,7 +15,7 @@ from llm_fakes import (
     FakeClock,
     ReplayLLM,
     answer_response,
-    broken_frame_response,
+    bug,
     chunks_response,
     error_event_response,
     refused,
@@ -30,12 +30,12 @@ from triage.infrastructure.llm.errors import LLMContractError, LLMUnavailableErr
 from triage.main import create_app
 
 # Исходы вызова `triage`: отказ провайдера — строка LLMUnavailableError (событие ошибки — "APIError"),
-# нарушение контракта — класс и строка LLMContractError.
+# нарушение контракта — класс и строка LLMContractError, баг — имя класса исключения.
 OK = "ok"
 FAILED = "APIError"
 REJECTED = "circuit open"
 INVALID = "ValidationError"
-BUG = "JSONDecodeError"
+BUG = "RuntimeError"
 REFUSED = "LLMContractError: refusal"
 LENGTH = "LLMContractError: finish_reason length"
 CONTENT_FILTER = "LLMContractError: finish_reason content_filter"
@@ -51,8 +51,9 @@ def outcome(triager: LLMTriager) -> str:
         return f"LLMContractError: {error}"
     except pydantic.ValidationError:
         return INVALID
-    except json.JSONDecodeError:
-        return BUG
+    # Битый SSE-кадр вылетает из SDK как JSONDecodeError / UnicodeDecodeError: исход — имя класса, а не падение теста.
+    except (RuntimeError, json.JSONDecodeError, UnicodeDecodeError) as error:
+        return type(error).__name__
     return OK
 
 
@@ -122,7 +123,8 @@ def test_answer_breaking_contract_is_an_answer_and_resets_failures(
 
 def test_bug_neither_counts_nor_resets_failures(clock: FakeClock) -> None:
     # Баг (не openai.APIError) — ни отказ провайдера, ни ответ: серия не меняется (решение цикла 5).
-    fake = ReplayLLM(*failures(2), broken_frame_response(), error_event_response())
+    # Баг — в обработчике транспорта, до стрима; баг посреди чтения стрима закрепляют тесты битого кадра.
+    fake = ReplayLLM(*failures(2), answer_response(), error_event_response(), on_request={3: bug})
 
     assert outcomes(adapter(fake, clock), 5) == [FAILED, FAILED, BUG, FAILED, REJECTED]
 
@@ -199,7 +201,8 @@ def test_rejects_other_calls_while_probe_is_in_flight(clock: FakeClock) -> None:
 
 
 def test_probe_that_hits_a_bug_does_not_lock_breaker(clock: FakeClock) -> None:
-    fake = ReplayLLM(*failures(3), broken_frame_response(), answer_response())
+    # Заготовка запроса 4 снимается до бага: при промахе хука проба дала бы OK.
+    fake = ReplayLLM(*failures(3), answer_response(), answer_response(), on_request={4: bug})
     triager = adapter(fake, clock)
     outcomes(triager, 3)
     # Проба позже конца паузы (31): аренда — 30 с от момента пробы.
