@@ -34,7 +34,7 @@ from llm_fakes import (
     timed_response,
 )
 from pydantic import Secret
-from test_llm import CONFIGURED_KEY, INCIDENT
+from test_llm import ADAPTER_FAILURES, CONFIGURED_KEY, INCIDENT
 from test_llm_breaker import BROKEN, LENGTH, REFUSED, outcome
 
 from triage.domain.errors import TriagerError
@@ -176,12 +176,7 @@ class ExcInfoAtEmit(logging.Handler):
 
 
 # LLM02: запись внутри `except` или с `exc_info` — handler трекера достал бы исключение SDK с телом или кадром.
-FAILED_CALLS = [
-    pytest.param(lambda: ReplayLLM(broken_frame_response(ANSWER[:2])).client(), id="broken-frame"),
-]
-
-
-@pytest.mark.parametrize("client", FAILED_CALLS)
+@pytest.mark.parametrize("client", ADAPTER_FAILURES)
 def test_logs_failed_call_with_no_exception_being_handled(
     client: Callable[[], httpx2.Client], no_retry_sleep: None, caplog_llm: pytest.LogCaptureFixture
 ) -> None:

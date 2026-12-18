@@ -277,6 +277,26 @@ def test_unavailable_error_hides_response_body(
 CHAIN_FAILURES = [503, 401, httpx2.ConnectError, httpx2.ReadTimeout, "error-event", "midstream-drop"]
 
 
+# LLM02: у исключения SDK в `.body` / `.response` — тело ответа; цепочка (`__context__`) донесла бы его до трекера.
+@pytest.mark.parametrize("failure", CHAIN_FAILURES)
+def test_unavailable_error_carries_neither_body_nor_chained_exception(
+    failure: Failure, failing_llm: type[FailingLLM]
+) -> None:
+    triager = LLMTriager(ExplicitSettings(), http_client=failing_llm(failure).client())
+
+    # Исключения SDK — в ожидаемых, чтобы без перехвата адаптером тест краснел на сравнении, а не на исключении.
+    with pytest.raises((LLMUnavailableError, openai.APIError)) as caught:
+        triager.triage(INCIDENT)
+
+    error = caught.value
+    printed = str(error) + "".join(traceback.format_exception(error))
+    assert (type(error).__name__, error.__context__ is None, error.__cause__ is None, BODY_MARKER in printed) == (
+        "LLMUnavailableError",
+        True,
+        True,
+        False,
+    )
+
 
 # Ни одна ошибка адаптера не держит исключение SDK в атрибутах: трекер ошибок пишет и их.
 ADAPTER_FAILURES = [
