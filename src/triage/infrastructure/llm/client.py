@@ -9,6 +9,7 @@ from collections.abc import Callable
 import httpx2
 import openai
 from openai.types import CompletionUsage
+from openai.types.chat import ChatCompletionChunk, ChatCompletionMessageParam
 
 from triage.domain.models import Incident, TriageResult, TriagerKind
 from triage.domain.owners import OWNERS
@@ -80,6 +81,17 @@ class LLMTriager:
             logger.info("llm call rejected incident_id=%s model=%s error=%s", incident.id, self._model, CIRCUIT_OPEN)
             raise LLMUnavailableError(CIRCUIT_OPEN)
         data = incident.model_dump_json(include=INCIDENT_FIELDS)
+        messages: list[ChatCompletionMessageParam] = [{"role": "user", "content": f"<incident>{data}</incident>"}]
+        answer = LLMTriage.model_validate_json(self._request(incident, messages))
+        return TriageResult(
+            incident_id=incident.id,
+            **answer.model_dump(),
+            assignee=OWNERS[answer.category],
+            triager=TriagerKind.LLM,
+        )
+
+    def _request(self, incident: Incident, messages: list[ChatCompletionMessageParam]) -> str:
+        """Один вызов модели с записью `triage.llm`: склеенный `content` дочитанного стрима без отказа и остановки."""
         start = self._clock()
         # Ошибка адаптера создаётся в `except`, а записывается и поднимается после `try`: исключение SDK хранит
         # тело ответа (`.body`, `.response`) или кадр (`.doc`, `.object`), а `raise` и запись внутри `except` отдали
@@ -88,7 +100,7 @@ class LLMTriager:
         try:
             stream = self._client.chat.completions.create(
                 model=self._model,
-                messages=[{"role": "user", "content": f"<incident>{data}</incident>"}],
+                messages=messages,
                 max_tokens=self._max_tokens,
                 temperature=0,
                 # None ушёл бы в тело как null: облачной модели без reasoning параметр не нужен.
@@ -97,21 +109,7 @@ class LLMTriager:
                 # Без опции Ollama не шлёт usage в стриме; с ней — отдельным последним чанком без choices.
                 stream_options={"include_usage": True},
             )
-            parts: list[str] = []
-            refusals: list[str] = []
-            finish_reason: str | None = None
-            usage: CompletionUsage | None = None
-            # Обрыв стрима, событие ошибки в нём и битый кадр SDK бросает здесь, при чтении.
-            for chunk in stream:
-                # usage и finish_reason — последнего чанка (с choices — для finish_reason): так их шлют
-                # Ollama и OpenAI; последний ненулевой тестом не отличить (журнал, цикл 4a2).
-                usage = chunk.usage
-                # Фильтр по choices, а не по usage: провайдер может прислать usage и в чанке с текстом.
-                # Первый чанк несёт только роль, последний с choices — только finish_reason: content у них None.
-                if chunk.choices:
-                    parts.append(chunk.choices[0].delta.content or "")
-                    refusals.append(chunk.choices[0].delta.refusal or "")
-                    finish_reason = chunk.choices[0].finish_reason
+            content, refusal, finish_reason, usage = self._read_stream(stream)
         except openai.APIError as error:
             # Базовый APIError, а не три класса спеки: событие ошибки посреди стрима — голый APIError.
             # В сообщении — класс и код, без тела ответа.
@@ -144,17 +142,32 @@ class LLMTriager:
             None if usage is None else usage.completion_tokens,
         )
         # До разбора: обрезанный или отклонённый ответ — не повод для validation retry.
-        if "".join(refusals):
+        if refusal:
             raise LLMContractError(REFUSAL)
         if finish_reason in STOPPED:
             raise LLMContractError(STOPPED[finish_reason])
-        answer = LLMTriage.model_validate_json("".join(parts))
-        return TriageResult(
-            incident_id=incident.id,
-            **answer.model_dump(),
-            assignee=OWNERS[answer.category],
-            triager=TriagerKind.LLM,
-        )
+        return content
+
+    def _read_stream(
+        self, stream: openai.Stream[ChatCompletionChunk]
+    ) -> tuple[str, str, str | None, CompletionUsage | None]:
+        """Склеенные `content` и `refusal`, `finish_reason` и `usage` дочитанного стрима."""
+        parts: list[str] = []
+        refusals: list[str] = []
+        finish_reason: str | None = None
+        usage: CompletionUsage | None = None
+        # Обрыв стрима, событие ошибки в нём и битый кадр SDK бросает здесь, при чтении.
+        for chunk in stream:
+            # usage и finish_reason — последнего чанка (с choices — для finish_reason): так их шлют
+            # Ollama и OpenAI; последний ненулевой тестом не отличить (журнал, цикл 4a2).
+            usage = chunk.usage
+            # Фильтр по choices, а не по usage: провайдер может прислать usage и в чанке с текстом.
+            # Первый чанк несёт только роль, последний с choices — только finish_reason: content у них None.
+            if chunk.choices:
+                parts.append(chunk.choices[0].delta.content or "")
+                refusals.append(chunk.choices[0].delta.refusal or "")
+                finish_reason = chunk.choices[0].finish_reason
+        return "".join(parts), "".join(refusals), finish_reason, usage
 
     def _elapsed_ms(self, start: float) -> int:
         """Миллисекунды от `start`: с ретраями и паузами SDK, до конца чтения стрима или отказа."""

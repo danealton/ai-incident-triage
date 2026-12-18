@@ -192,14 +192,14 @@
 
 ### Классы
 
-- **`class LLMTriager`** (L48) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
+- **`class LLMTriager`** (L49) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L51 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L78 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L52 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L79 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 
