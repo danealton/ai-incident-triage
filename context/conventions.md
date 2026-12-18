@@ -25,9 +25,13 @@
 - `LLMUnavailableError(TriagerError)` — провайдер не ответил (любой `openai.APIError`:
   сеть, таймаут, HTTP-статус (после ретраев SDK, где они положены), обрыв или событие ошибки в стриме). Сообщение — класс SDK и, для HTTP-статуса, его код, без тела ответа; исходное исключение
   поднимается `from None`, чтобы тело не попало в напечатанный traceback.
+- `LLMContractError(TriagerError)` — ответ провайдера нарушает контракт: отказ модели,
+  `finish_reason` `length` / `content_filter`, SSE-кадр, который не декодируется. Сообщение — наш литерал,
+  без текста ответа и значений провайдера. Ошибку битого кадра адаптер поднимает вне блока `except`:
+  исключение SDK хранит сам кадр (`.doc`, `.object`), и `__context__` донёс бы его до трекера ошибок.
 - Широкий `except Exception` / `BaseException` запрещает `ruff` (`BLE`). Узкий `except`
-  (например, `ValueError`), добавленный вокруг разбора ответа модели, `BLE` не ловит — до
-  шага 4 (`LLMContractError`) держится на ревью.
+  (например, `ValueError`) вокруг чтения стрима или разбора ответа `BLE` не ловит: перехват битого кадра —
+  ровно `(json.JSONDecodeError, UnicodeDecodeError)`, замена на `ValueError` тесты не роняет — держится на ревью.
 - `LLMConfigError` — в окружении переменная, которой SDK `openai` сам меняет
   запрос (`OPENAI_CUSTOM_HEADERS`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`):
   `LLMTriager` не собирается, сервис с `TRIAGER=llm` не стартует. Не

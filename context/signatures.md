@@ -187,18 +187,19 @@
 - `CIRCUIT_OPEN = 'circuit open'`
 - `REFUSAL = 'refusal'`
 - `STOPPED: dict[str | None, str] = …`
+- `BROKEN_FRAME = 'broken stream frame'`
 - `logger = logging.getLogger('triage.llm')`
 
 ### Классы
 
-- **`class LLMTriager`** (L45) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
+- **`class LLMTriager`** (L48) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L48 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L75 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L51 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L78 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 
@@ -206,7 +207,7 @@
 
 - **`class LLMConfigError(Exception)`** (L7) — Окружение меняет запрос SDK в обход `Settings`: адаптер не собирается.
 - **`class LLMUnavailableError(TriagerError)`** (L11) — Провайдер не ответил (`openai.APIError`): сеть, таймаут, HTTP-статус (после ретраев SDK, где они положены), обрыв или событие ошибки в стриме; без тела ответа.
-- **`class LLMContractError(TriagerError)`** (L15) — Провайдер ответил, но ответ нарушает контракт: отказ модели, `finish_reason` `length` / `content_filter`; без текста ответа.
+- **`class LLMContractError(TriagerError)`** (L15) — Ответ провайдера нарушает контракт: отказ модели, `finish_reason` `length` / `content_filter`, кадр стрима не декодируется; без текста ответа.
 
 ## `triage.infrastructure.llm.schemas` — [src/triage/infrastructure/llm/schemas.py](../src/triage/infrastructure/llm/schemas.py)
 

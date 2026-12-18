@@ -1,5 +1,6 @@
 """`LLMTriager`: запрос к модели через OpenAI-compatible SDK, ответ — `TriageResult`."""
 
+import json
 import logging
 import os
 import time
@@ -37,6 +38,8 @@ CIRCUIT_OPEN = "circuit open"
 # или значение провайдера.
 REFUSAL = "refusal"
 STOPPED: dict[str | None, str] = {"length": "finish_reason length", "content_filter": "finish_reason content_filter"}
+# Кадр стрима, который не декодируется (спека 04, раздел 3.3): нарушение протокола, повтор не исправит.
+BROKEN_FRAME = "broken stream frame"
 
 # Имя из спеки (раздел 2.3), а не __name__: по нему записи вызовов модели находят в логе.
 logger = logging.getLogger("triage.llm")
@@ -78,6 +81,8 @@ class LLMTriager:
             raise LLMUnavailableError(CIRCUIT_OPEN)
         data = incident.model_dump_json(include=INCIDENT_FIELDS)
         start = self._clock()
+        # Сообщение ошибки битого кадра, а не флаг: у флага `False` → `None` — эквивалентный мутант.
+        frame_error: str | None = None
         try:
             stream = self._client.chat.completions.create(
                 model=self._model,
@@ -94,7 +99,7 @@ class LLMTriager:
             refusals: list[str] = []
             finish_reason: str | None = None
             usage: CompletionUsage | None = None
-            # Обрыв стрима и событие ошибки в нём SDK бросает здесь, при чтении.
+            # Обрыв стрима, событие ошибки в нём и битый кадр SDK бросает здесь, при чтении.
             for chunk in stream:
                 # usage и finish_reason — последнего чанка (с choices — для finish_reason): так их шлют
                 # Ollama и OpenAI; последний ненулевой тестом не отличить (журнал, цикл 4a2).
@@ -119,6 +124,19 @@ class LLMTriager:
                 self._elapsed_ms(start),
             )
             raise LLMUnavailableError(message) from None
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            # Без raise здесь: исключение SDK хранит сам кадр (`.doc`, `.object`) — в цепочку нашего оно не попадёт.
+            frame_error = BROKEN_FRAME
+        # Стрим не дочитан — не ответ; не openai.APIError — не отказ: breaker не меняется (спека 04, раздел 2.4).
+        if frame_error is not None:
+            logger.info(
+                "llm call failed incident_id=%s model=%s error=%s latency_ms=%d",
+                incident.id,
+                self._model,
+                frame_error,
+                self._elapsed_ms(start),
+            )
+            raise LLMContractError(frame_error)
         # Провайдер ответил: ответ не по схеме — ошибка контракта, а не отказ (спека 04, раздел 2.4).
         self._breaker.succeeded()
         # Значения провайдера — через %r: SDK стрим не валидирует, перевод строки подделал бы запись.
