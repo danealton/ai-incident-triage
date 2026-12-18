@@ -13,7 +13,11 @@ from triage.domain.models import Incident, TriageResult, TriagerKind
 from triage.domain.owners import OWNERS
 from triage.infrastructure.config import Settings
 from triage.infrastructure.llm.breaker import CircuitBreaker
-from triage.infrastructure.llm.errors import LLMConfigError, LLMUnavailableError
+from triage.infrastructure.llm.errors import (
+    LLMConfigError,
+    LLMContractError,
+    LLMUnavailableError,
+)
 from triage.infrastructure.llm.schemas import LLMTriage
 
 # Без явного ключа SDK взял бы OPENAI_API_KEY: чужой ключ ушёл бы на наш base_url.
@@ -29,6 +33,10 @@ INCIDENT_FIELDS = {"title", "description", "source", "severity"}
 FOREIGN_SDK_ENV = ("OPENAI_CUSTOM_HEADERS", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID")
 # Сообщение отказа без вызова модели: breaker открыт (спека 04, раздел 2.4).
 CIRCUIT_OPEN = "circuit open"
+# Ответ, который повтор не исправит (спека 04, раздел 3.3); в сообщении — наш литерал, а не текст модели
+# или значение провайдера.
+REFUSAL = "refusal"
+STOPPED: dict[str | None, str] = {"length": "finish_reason length", "content_filter": "finish_reason content_filter"}
 
 # Имя из спеки (раздел 2.3), а не __name__: по нему записи вызовов модели находят в логе.
 logger = logging.getLogger("triage.llm")
@@ -83,6 +91,7 @@ class LLMTriager:
                 stream_options={"include_usage": True},
             )
             parts: list[str] = []
+            refusals: list[str] = []
             finish_reason: str | None = None
             usage: CompletionUsage | None = None
             # Обрыв стрима и событие ошибки в нём SDK бросает здесь, при чтении.
@@ -94,6 +103,7 @@ class LLMTriager:
                 # Первый чанк несёт только роль, последний с choices — только finish_reason: content у них None.
                 if chunk.choices:
                     parts.append(chunk.choices[0].delta.content or "")
+                    refusals.append(chunk.choices[0].delta.refusal or "")
                     finish_reason = chunk.choices[0].finish_reason
         except openai.APIError as error:
             # Базовый APIError, а не три класса спеки: событие ошибки посреди стрима — голый APIError.
@@ -112,7 +122,7 @@ class LLMTriager:
         # Провайдер ответил: ответ не по схеме — ошибка контракта, а не отказ (спека 04, раздел 2.4).
         self._breaker.succeeded()
         # Значения провайдера — через %r: SDK стрим не валидирует, перевод строки подделал бы запись.
-        # Запись — до разбора ответа: вызов модели удался, даже если ответ не по схеме.
+        # Запись — до проверок и разбора ответа: вызов модели удался, даже если ответ нарушает контракт.
         logger.info(
             "llm call incident_id=%s model=%s finish_reason=%r latency_ms=%d input_tokens=%r output_tokens=%r",
             incident.id,
@@ -122,6 +132,11 @@ class LLMTriager:
             None if usage is None else usage.prompt_tokens,
             None if usage is None else usage.completion_tokens,
         )
+        # До разбора: обрезанный или отклонённый ответ — не повод для validation retry.
+        if "".join(refusals):
+            raise LLMContractError(REFUSAL)
+        if finish_reason in STOPPED:
+            raise LLMContractError(STOPPED[finish_reason])
         answer = LLMTriage.model_validate_json("".join(parts))
         return TriageResult(
             incident_id=incident.id,

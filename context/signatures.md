@@ -185,18 +185,20 @@
 - `INCIDENT_FIELDS = {'title', 'description', 'source', 'severity'}`
 - `FOREIGN_SDK_ENV = ('OPENAI_CUSTOM_HEADERS', 'OPENAI_ORG_ID', 'OPENAI_PROJECT_ID')`
 - `CIRCUIT_OPEN = 'circuit open'`
+- `REFUSAL = 'refusal'`
+- `STOPPED: dict[str | None, str] = …`
 - `logger = logging.getLogger('triage.llm')`
 
 ### Классы
 
-- **`class LLMTriager`** (L37) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
+- **`class LLMTriager`** (L45) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L40 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L67 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L48 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L75 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 
