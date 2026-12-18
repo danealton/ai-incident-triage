@@ -277,9 +277,11 @@ def test_unavailable_error_hides_response_body(
 CHAIN_FAILURES = [503, 401, httpx2.ConnectError, httpx2.ReadTimeout, "error-event", "midstream-drop"]
 
 
+
 # Ни одна ошибка адаптера не держит исключение SDK в атрибутах: трекер ошибок пишет и их.
 ADAPTER_FAILURES = [
-    *[pytest.param(lambda failure=failure: FailingLLM(failure).client(), id=str(failure)) for failure in CHAIN_FAILURES],
+    *[pytest.param(lambda failure=failure: FailingLLM(failure).client(), id=getattr(failure, "__name__", str(failure)))
+      for failure in CHAIN_FAILURES],
     pytest.param(lambda: ReplayLLM(broken_frame_response(streamed(json.dumps(MODEL_ANSWER))[:2])).client(), id="broken-frame"),
 ]
 

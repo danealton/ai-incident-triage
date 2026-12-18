@@ -165,17 +165,17 @@ def test_logs_failed_call_once_with_error_and_latency(
 
 
 class ExcInfoAtEmit(logging.Handler):
-    """Запоминает исключение, которое обрабатывается в момент записи: его видит handler трекера ошибок."""
+    """Запоминает исключение, которое обрабатывается в момент записи, и `exc_info` записи: их видит handler трекера."""
 
     def __init__(self) -> None:
         super().__init__()
-        self.handled: list[type[BaseException] | None] = []
+        self.handled: list[tuple[type[BaseException] | None, object]] = []
 
     def emit(self, record: logging.LogRecord) -> None:
-        self.handled.append(sys.exc_info()[0])
+        self.handled.append((sys.exc_info()[0], record.exc_info))
 
 
-# LLM02: запись внутри `except` — handler, читающий текущее исключение, достал бы исключение SDK с телом или кадром.
+# LLM02: запись внутри `except` или с `exc_info` — handler трекера достал бы исключение SDK с телом или кадром.
 FAILED_CALLS = [
     pytest.param(lambda: ReplayLLM(broken_frame_response(ANSWER[:2])).client(), id="broken-frame"),
 ]
@@ -194,7 +194,7 @@ def test_logs_failed_call_with_no_exception_being_handled(
     finally:
         llm_logger.removeHandler(handler)
 
-    assert handler.handled == [None]
+    assert handler.handled == [(None, None)]
 
 
 def test_escapes_provider_values_so_they_cannot_forge_log_lines(
