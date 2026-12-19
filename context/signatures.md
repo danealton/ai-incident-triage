@@ -57,26 +57,26 @@
 
 ### Классы
 
-- **`class Severity(StrEnum)`** (L10)
+- **`class Severity(StrEnum)`** (L11)
   - `LOW = 'low'`
   - `MEDIUM = 'medium'`
   - `HIGH = 'high'`
   - `CRITICAL = 'critical'`
-- **`class IncidentIn(BaseModel)`** (L17)
+- **`class IncidentIn(BaseModel)`** (L18)
   - `title: str = Field(min_length=1, max_length=200)`
   - `description: str = Field(min_length=1, max_length=10000)`
   - `source: str = Field(default='manual', max_length=100)`
   - `severity: Severity = Severity.MEDIUM`
-- **`class Category(StrEnum)`** (L24)
+- **`class Category(StrEnum)`** (L25)
   - `AUTH = 'auth'`
   - `DATABASE = 'database'`
   - `API = 'api'`
   - `INFRASTRUCTURE = 'infrastructure'`
   - `OTHER = 'other'`
-- **`class TriagerKind(StrEnum)`** (L32)
+- **`class TriagerKind(StrEnum)`** (L33)
   - `LLM = 'llm'`
   - `HEURISTIC = 'heuristic'`
-- **`class TriageResult(BaseModel)`** (L37)
+- **`class TriageResult(BaseModel)`** (L38)
   - `incident_id: str`
   - `category: Category`
   - `severity: Severity`
@@ -85,12 +85,12 @@
   - `assignee: str | None`
   - `confidence: float = Field(ge=0, le=1)`
   - `triager: TriagerKind`
-- **`class IncidentStatus(StrEnum)`** (L50)
+- **`class IncidentStatus(StrEnum)`** (L51)
   - `NEW = 'new'`
   - `TRIAGING = 'triaging'`
   - `TRIAGED = 'triaged'`
   - `RESOLVED = 'resolved'`
-- **`class Incident(IncidentIn)`** (L57)
+- **`class Incident(IncidentIn)`** (L58)
   - `id: str`
   - `status: IncidentStatus = IncidentStatus.NEW`
   - `created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))`
@@ -214,9 +214,13 @@
 
 ## `triage.infrastructure.llm.schemas` — [src/triage/infrastructure/llm/schemas.py](../src/triage/infrastructure/llm/schemas.py)
 
+### Объекты модуля
+
+- `RANK = {severity: rank for rank, severity in enumerate(Severity)}`
+
 ### Классы
 
-- **`class LLMTriage(BaseModel)`** (L10) — Поля, которые выбирает модель; `incident_id`, `assignee` и `triager` ставит адаптер (LLM05).
+- **`class LLMTriage(BaseModel)`** (L13) — Поля, которые выбирает модель; `incident_id`, `assignee` и `triager` ставит адаптер (LLM05).
   - `model_config = ConfigDict(extra='forbid')`
   - `reasoning: str = Field(min_length=1, max_length=600)`
   - `severity: Severity`
@@ -224,6 +228,12 @@
   - `summary: str = Field(min_length=1, max_length=200)`
   - `suggested_actions: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(min_length=1, max_length=5)`
   - `confidence: float = Field(ge=0, le=1)`
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `LLMTriage.not_below_declared` | `not_below_declared(cls, severity: Severity, info: ValidationInfo) -> Severity` | `@field_validator('severity')`, `@classmethod` | L29 |
 
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 

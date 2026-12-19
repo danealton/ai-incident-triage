@@ -1,10 +1,13 @@
 """Wire-DTO ответа модели: `LLMTriage` — то, что модель обязана вернуть."""
 
-from typing import Annotated
+from typing import Annotated, cast
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationInfo, field_validator
 
 from triage.domain.models import Category, Severity
+
+# Шкала по порядку объявления: `StrEnum` сравнивается по строкам ("high" < "low").
+RANK = {severity: rank for rank, severity in enumerate(Severity)}
 
 
 class LLMTriage(BaseModel):
@@ -18,3 +21,14 @@ class LLMTriage(BaseModel):
     summary: str = Field(min_length=1, max_length=200)
     suggested_actions: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(min_length=1, max_length=5)
     confidence: float = Field(ge=0, le=1)
+
+    # Не model_validator(mode="after"): он не запускается, если невалидно другое поле, а повтор один — модель
+    # должна увидеть обе ошибки сразу.
+    @field_validator("severity")
+    @classmethod  # pragma: no mutate — без него pydantic сам обернёт функцию с `cls` в classmethod
+    def not_below_declared(cls, severity: Severity, info: ValidationInfo) -> Severity:
+        """Модель не понижает `severity`, заявленную клиентом (спека 04, раздел 3.2); порог — в контексте."""
+        declared = cast(dict[str, Severity], info.context)["declared"]
+        if RANK[severity] < RANK[declared]:
+            raise ValueError(f"severity must not be below the declared {declared}")
+        return severity

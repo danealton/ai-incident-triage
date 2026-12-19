@@ -7,6 +7,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field
 
 
+# Порядок объявления — шкала тяжести: по нему сравнивает оценки LLM-адаптер (`RANK` в `llm/schemas.py`).
 class Severity(StrEnum):
     LOW = "low"
     MEDIUM = "medium"

@@ -100,7 +100,7 @@ class LLMTriager:
             # модели); повтор и `raise` — вне блока: иначе в `__context__` ошибки и в `sys.exc_info()` записи
             # попытки 2 была бы ValidationError с ответом.
             try:
-                answer = LLMTriage.model_validate_json(content)
+                answer = LLMTriage.model_validate_json(content, context={"declared": incident.severity})
             except pydantic.ValidationError as invalid:
                 feedback = invalid.json(include_input=False, include_url=False)
             else:
