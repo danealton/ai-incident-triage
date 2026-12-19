@@ -186,7 +186,8 @@ def test_invalid_call_neither_counts_as_failure_nor_resets_series(name: str) -> 
 
 
 def test_logs_carry_nothing_of_invalid_calls(caplog: pytest.LogCaptureFixture) -> None:
-    tools = [asks(f'{{"category":"{VALUE}","{KEY}":1}}'), asks(AUTH, name="restart_service")]
+    # Третий вызов — вывод длиннее 2000 символов (раздел 4.3).
+    tools = [asks(f'{{"category":"{VALUE}","{KEY}":1}}'), *(asks(AUTH, name=name) for name in ("restart_service", "x" * 3000))]
     fake = ReplayLLM(answer_response(), tools=tools)
 
     with caplog.at_level(logging.DEBUG):
@@ -194,7 +195,7 @@ def test_logs_carry_nothing_of_invalid_calls(caplog: pytest.LogCaptureFixture) -
 
     # Все поля записи, в том числе `args`, `exc_info` и `extra`: трекер хранит их отдельно от текста.
     lines = [f"{record.getMessage()} {record.__dict__!r}" for record in caplog.records]
-    secrets = (VALUE, KEY, "restart_service", "unknown tool", "invalid arguments")
+    secrets = (VALUE, KEY, "restart_service", "xxxx", "unknown tool", "invalid arguments")
     assert (result, [text for text in secrets if any(text in line for line in lines)]) == (OK, [])
 
 
