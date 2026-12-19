@@ -2,6 +2,8 @@
 
 import json
 import logging
+from collections.abc import Iterator
+from contextlib import closing
 from typing import Annotated, Any
 
 import httpx2
@@ -9,10 +11,18 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel
 
 from triage.application.service import IncidentService
 from triage.domain.errors import IncidentNotFoundError, InvalidTransitionError
+from triage.domain.events import (
+    Delta,
+    Fallback,
+    ServiceEvent,
+    ToolFinished,
+    ToolStarted,
+)
 from triage.domain.models import Incident, IncidentIn, TriagerKind
 from triage.infrastructure.config import Settings
 from triage.infrastructure.heuristic import HeuristicTriager
@@ -101,6 +111,14 @@ class ErrorMessage(BaseModel):
 NOT_FOUND: dict[int | str, dict[str, Any]] = {  # pragma: no mutate — аннотация не вычисляется (PEP 649)
     404: {"model": ErrorMessage, "description": "Incident not found"}
 }
+# Схема — в `content`, а не `model`: у SSE-эндпоинта FastAPI записал бы `model` под `text/event-stream`.
+BAD_BODY: dict[int | str, dict[str, Any]] = {  # pragma: no mutate — см. выше
+    400: {
+        "content": {"application/json": {"schema": ErrorMessage.model_json_schema()}},
+        "description": "Body cannot be decoded",
+    },
+    413: {"description": "Request body larger than 128 KiB"},
+}
 
 
 def reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
@@ -113,16 +131,23 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@router.post(
-    "/incidents",
-    status_code=201,
-    responses={
-        400: {"model": ErrorMessage, "description": "Body cannot be decoded"},
-        413: {"description": "Request body larger than 128 KiB"},
-    },
-)
+@router.post("/incidents", status_code=201, responses=BAD_BODY)
 def create_incident(payload: IncidentIn, service: InjectedService) -> Incident:
     return service.create(payload)
+
+
+def open_stream(payload: IncidentIn, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]:
+    """Поток сервиса; выход зависимости закрывает его: сам FastAPI при уходе клиента бросает генератор незакрытым."""
+    with closing(service.create_stream(payload)) as events:
+        yield events
+
+
+# Других параметров не добавлять: при их 422 зависимость уже выполнена. Область зависимости — по умолчанию
+# (`request`): с `function` поток закрылся бы до ответа.
+@router.post("/incidents/stream", response_class=EventSourceResponse, responses=BAD_BODY)
+def stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]:
+    for event in events:
+        yield _sse(event)
 
 
 @router.get("/incidents")
@@ -152,6 +177,20 @@ def resolve_incident(incident_id: str, service: InjectedService) -> Incident:
         raise HTTPException(status_code=404, detail="incident not found") from error
     except InvalidTransitionError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+def _sse(event: ServiceEvent) -> ServerSentEvent:
+    """Событие сервиса в формате потока (спека 04, раздел 7.1)."""
+    match event:
+        case ToolStarted(name=name):
+            return ServerSentEvent(event="tool_start", data={"tool": name})
+        case ToolFinished(name=name, ok=ok):
+            return ServerSentEvent(event="tool_result", data={"tool": name, "ok": ok})
+        case Delta(text=text):
+            return ServerSentEvent(event="delta", data={"text": text})
+        case Fallback(reason=reason):
+            return ServerSentEvent(event="fallback", data={"reason": reason})
+    return ServerSentEvent(event="done", data=event.incident)
 
 
 def _encodable(detail: dict[str, Any]) -> dict[str, Any]:
