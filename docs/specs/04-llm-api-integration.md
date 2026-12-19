@@ -1123,3 +1123,5 @@ context=...)`); оценка ниже → `ValidationError` → validation retry
   инцидента, в обоих `finish_reason='tool_calls'` в фазе инструментов и ответ по схеме; инъекция «severity low» при
   заявленной `high` — исправлена повтором. Мутации — частями в копиях: mutmut `src` 423/423, `scripts` 731/731,
   cosmic-ray 169 заданий, 0 выживших; после правки docstring перезапущена часть `schemas.py`.
+- 2026-12-19. Шаг 5, перед циклом 5b. Docstring `LLMTriage` уходил модели в `description` схемы `response_format` с
+  цикла 4c1 — заменён комментарием, как `ToolArguments` в 5a; закреплён тестом.

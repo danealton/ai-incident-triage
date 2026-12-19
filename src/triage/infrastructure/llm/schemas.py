@@ -10,9 +10,9 @@ from triage.domain.models import Category, Severity
 RANK = {severity: rank for rank, severity in enumerate(Severity)}
 
 
+# Поля, которые выбирает модель; `incident_id`, `assignee` и `triager` ставит адаптер (LLM05).
+# Комментарий, а не docstring: его pydantic положил бы в схему, и он ушёл бы модели.
 class LLMTriage(BaseModel):
-    """Поля, которые выбирает модель; `incident_id`, `assignee` и `triager` ставит адаптер (LLM05)."""
-
     model_config = ConfigDict(extra="forbid")
 
     reasoning: str = Field(min_length=1, max_length=600)
@@ -35,7 +35,7 @@ class LLMTriage(BaseModel):
 
 
 # Аргументы инструментов: категория из перечисления, а не адрес или путь (спека 04, раздел 4.1).
-# Комментарий, а не docstring: его pydantic положил бы в схему, и он ушёл бы модели.
+# Комментарий, а не docstring — как у `LLMTriage`.
 class ToolArguments(BaseModel):
     model_config = ConfigDict(extra="forbid")
 

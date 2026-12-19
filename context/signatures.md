@@ -238,7 +238,7 @@
 
 ### Классы
 
-- **`class LLMTriage(BaseModel)`** (L13) — Поля, которые выбирает модель; `incident_id`, `assignee` и `triager` ставит адаптер (LLM05).
+- **`class LLMTriage(BaseModel)`** (L15)
   - `model_config = ConfigDict(extra='forbid')`
   - `reasoning: str = Field(min_length=1, max_length=600)`
   - `severity: Severity`
