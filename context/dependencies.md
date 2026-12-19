@@ -22,6 +22,7 @@ graph LR
     triage_infrastructure_llm_breaker["triage.infrastructure.llm.breaker"]
     triage_infrastructure_llm_client["triage.infrastructure.llm.client"]
     triage_infrastructure_llm_errors["triage.infrastructure.llm.errors"]
+    triage_infrastructure_llm_prompt["triage.infrastructure.llm.prompt"]
     triage_infrastructure_llm_schemas["triage.infrastructure.llm.schemas"]
     triage_infrastructure_memory["triage.infrastructure.memory"]
     triage_main["triage.main"]
@@ -42,8 +43,10 @@ graph LR
     triage_infrastructure_llm_client --> triage_infrastructure_config
     triage_infrastructure_llm_client --> triage_infrastructure_llm_breaker
     triage_infrastructure_llm_client --> triage_infrastructure_llm_errors
+    triage_infrastructure_llm_client --> triage_infrastructure_llm_prompt
     triage_infrastructure_llm_client --> triage_infrastructure_llm_schemas
     triage_infrastructure_llm_errors --> triage_domain_errors
+    triage_infrastructure_llm_prompt --> triage_domain_models
     triage_infrastructure_llm_schemas --> triage_domain_models
     triage_infrastructure_memory --> triage_domain_models
     triage_main --> triage_application_service
@@ -56,7 +59,7 @@ graph LR
 ```
 
 - **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.main`
-- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (10), `triage.domain.errors` (4), `triage.domain.owners` (2), `triage.infrastructure.config` (2)
+- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (11), `triage.domain.errors` (4), `triage.domain.owners` (2), `triage.infrastructure.config` (2)
 
 ## Сторонние пакеты
 

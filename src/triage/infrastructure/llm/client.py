@@ -22,6 +22,7 @@ from triage.infrastructure.llm.errors import (
     LLMContractError,
     LLMUnavailableError,
 )
+from triage.infrastructure.llm.prompt import SYSTEM_PROMPT, incident_message
 from triage.infrastructure.llm.schemas import LLMTriage
 
 # Без явного ключа SDK взял бы OPENAI_API_KEY: чужой ключ ушёл бы на наш base_url.
@@ -29,8 +30,6 @@ NO_KEY = "not-set"
 CONNECT_TIMEOUT_SECONDS = 5
 # Решение спеки, а не умолчание SDK: три попытки на повторяемый отказ.
 MAX_RETRIES = 2
-# Поля инцидента для модели; id и created_at ей не нужны.
-INCIDENT_FIELDS = {"title", "description", "source", "severity"}
 # Переменные, которыми SDK сам меняет запрос на наш base_url (журнал спеки 2026-12-16):
 # заголовки и Authorization в обход Settings. Остальные OPENAI_* запрос не меняют —
 # инвентаризация в tests/test_llm.py.
@@ -92,8 +91,10 @@ class LLMTriager:
         if not self._breaker.allow():
             logger.info("llm call rejected incident_id=%s model=%s error=%s", incident.id, self._model, CIRCUIT_OPEN)
             raise LLMUnavailableError(CIRCUIT_OPEN)
-        data = incident.model_dump_json(include=INCIDENT_FIELDS)
-        messages: list[ChatCompletionMessageParam] = [{"role": "user", "content": f"<incident>{data}</incident>"}]
+        messages: list[ChatCompletionMessageParam] = [
+            {"role": "system", "content": SYSTEM_PROMPT},
+            {"role": "user", "content": incident_message(incident)},
+        ]
         for attempt in ATTEMPTS:
             content = self._request(incident, messages, attempt)
             # В `except` — только текст ошибок без `input` (в `loc` бывает имя ключа из ответа — текст идёт только

@@ -182,7 +182,6 @@
 - `NO_KEY = 'not-set'`
 - `CONNECT_TIMEOUT_SECONDS = 5`
 - `MAX_RETRIES = 2`
-- `INCIDENT_FIELDS = {'title', 'description', 'source', 'severity'}`
 - `FOREIGN_SDK_ENV = ('OPENAI_CUSTOM_HEADERS', 'OPENAI_ORG_ID', 'OPENAI_PROJECT_ID')`
 - `CIRCUIT_OPEN = 'circuit open'`
 - `REFUSAL = 'refusal'`
@@ -195,14 +194,14 @@
 
 ### Классы
 
-- **`class LLMTriager`** (L61) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
+- **`class LLMTriager`** (L60) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L64 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L91 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L63 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L90 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 
@@ -211,6 +210,20 @@
 - **`class LLMConfigError(Exception)`** (L7) — Окружение меняет запрос SDK в обход `Settings`: адаптер не собирается.
 - **`class LLMUnavailableError(TriagerError)`** (L11) — Провайдер не ответил (`openai.APIError`): сеть, таймаут, HTTP-статус (после ретраев SDK, где они положены), обрыв или событие ошибки в стриме; без тела ответа.
 - **`class LLMContractError(TriagerError)`** (L15) — Ответ провайдера нарушает контракт: отказ модели, `finish_reason` `length` / `content_filter`, кадр стрима не декодируется, ответ не по схеме и после validation retry; без текста ответа.
+
+## `triage.infrastructure.llm.prompt` — [src/triage/infrastructure/llm/prompt.py](../src/triage/infrastructure/llm/prompt.py)
+
+### Объекты модуля
+
+- `INCIDENT_FIELDS = {'title', 'description', 'source', 'severity'}`
+- `ESCAPED_LT = '\\u003c'`
+- `SYSTEM_PROMPT = …`
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `incident_message` | `incident_message(incident: Incident) -> str` | — | L28 |
 
 ## `triage.infrastructure.llm.schemas` — [src/triage/infrastructure/llm/schemas.py](../src/triage/infrastructure/llm/schemas.py)
 
