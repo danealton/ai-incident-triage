@@ -174,6 +174,16 @@ def limits(prop: dict[str, Any]) -> dict[str, Any]:
     return {key: value for key, value in prop.items() if key in LIMITS}
 
 
+def test_schema_of_answer_carries_no_developer_notes() -> None:
+    # Docstring модели pydantic кладёт в `description` схемы: пояснение для разработчика ушло бы провайдеру.
+    fake = ReplayLLM(answer_response())
+
+    LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(INCIDENT)
+
+    schema = json.loads(fake.requests[0].content)["response_format"]["json_schema"]["schema"]
+    assert schema.get("description") is None
+
+
 def test_request_asks_strict_json_schema_of_answer() -> None:
     fake = ReplayLLM(answer_response())
 
