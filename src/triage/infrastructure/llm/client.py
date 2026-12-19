@@ -14,8 +14,11 @@ from openai.types import CompletionUsage
 from openai.types.chat import (
     ChatCompletionChunk,
     ChatCompletionFunctionToolParam,
+    ChatCompletionMessageFunctionToolCallParam,
     ChatCompletionMessageParam,
+    ChatCompletionToolMessageParam,
 )
+from openai.types.chat.chat_completion_chunk import ChoiceDeltaToolCall
 from openai.types.shared_params import ResponseFormatJSONSchema
 
 from triage.domain.models import Incident, TriageResult, TriagerKind
@@ -29,7 +32,7 @@ from triage.infrastructure.llm.errors import (
 )
 from triage.infrastructure.llm.prompt import SYSTEM_PROMPT, incident_message
 from triage.infrastructure.llm.schemas import LLMTriage
-from triage.infrastructure.llm.tools import TOOLS
+from triage.infrastructure.llm.tools import TOOLS, run_tool
 
 # Без явного ключа SDK взял бы OPENAI_API_KEY: чужой ключ ушёл бы на наш base_url.
 NO_KEY = "not-set"
@@ -52,6 +55,8 @@ BROKEN_FRAME = "broken stream frame"
 INVALID_ANSWER = "invalid answer"
 # Попытки structured output (спека 04, раздел 3.3): ответ и один validation retry; номер — в записи `triage.llm`.
 ATTEMPTS = (1, 2)
+# Запросы фазы инструментов (спека 04, раздел 4.2): вызовы последнего исполняются, следующего запроса нет.
+ROUNDS = (1, 2, 3)
 # Structured output (спека 04, раздел 3.1): схема `LLMTriage` в strict-режиме на каждой попытке; общий словарь
 # модуля — SDK его не меняет.
 RESPONSE_FORMAT: ResponseFormatJSONSchema = {
@@ -64,12 +69,13 @@ logger = logging.getLogger("triage.llm")
 
 
 class Reply(NamedTuple):
-    """Дочитанный стрим: склеенные `content` и `refusal`, `finish_reason` и `usage`."""
+    """Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`."""
 
     content: str
     refusal: str
     finish_reason: str | None
     usage: CompletionUsage | None
+    tool_calls: list[ChatCompletionMessageFunctionToolCallParam]
 
 
 class LLMTriager:
@@ -110,10 +116,27 @@ class LLMTriager:
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": incident_message(incident)},
         ]
-        # Без `response_format`: с ним модель инструменты не вызывает. Текст фазы — не ответ, проверять в нём нечего;
-        # успех здесь серию отказов breaker'а не обнуляет: иначе он не открылся бы, когда падает только ответ.
-        self._request(incident, messages, "phase=tools round=1", tools=TOOLS)
-        return self._answer(incident, messages)
+        return self._answer(incident, self._look_up(incident, messages))
+
+    def _look_up(
+        self, incident: Incident, messages: list[ChatCompletionMessageParam]
+    ) -> list[ChatCompletionMessageParam]:
+        """История для ответа: сообщения триажа, вызовы модели и вывод инструментов.
+
+        Без `response_format`: с ним модель инструменты не вызывает. Текст фазы — не ответ, проверять в нём нечего;
+        успех здесь серию отказов breaker'а не обнуляет: иначе он не открылся бы, когда падает только ответ.
+        """
+        for number in ROUNDS:
+            reply = self._request(incident, messages, f"phase=tools round={number}", tools=TOOLS)
+            # По вызовам, а не по `finish_reason`: его значение — дело провайдера.
+            if not reply.tool_calls:
+                break
+            messages = [
+                *messages,
+                {"role": "assistant", "tool_calls": reply.tool_calls},
+                *(_tool_message(call) for call in reply.tool_calls),
+            ]
+        return messages
 
     def _answer(self, incident: Incident, messages: list[ChatCompletionMessageParam]) -> TriageResult:
         """Ответ модели по схеме `LLMTriage`, не больше одного validation retry."""
@@ -223,6 +246,7 @@ class LLMTriager:
         refusals: list[str] = []
         finish_reason: str | None = None
         usage: CompletionUsage | None = None
+        calls: dict[int, ChatCompletionMessageFunctionToolCallParam] = {}
         # Обрыв стрима, событие ошибки в нём и битый кадр SDK бросает здесь, при чтении.
         for chunk in stream:
             # usage и finish_reason — последнего чанка (с choices — для finish_reason): так их шлют
@@ -234,8 +258,24 @@ class LLMTriager:
                 parts.append(chunk.choices[0].delta.content or "")
                 refusals.append(chunk.choices[0].delta.refusal or "")
                 finish_reason = chunk.choices[0].finish_reason
-        return Reply("".join(parts), "".join(refusals), finish_reason, usage)
+                for part in chunk.choices[0].delta.tool_calls or ():
+                    _add_part(calls, part)
+        return Reply("".join(parts), "".join(refusals), finish_reason, usage, list(calls.values()))
 
     def _elapsed_ms(self, start: float) -> int:
         """Миллисекунды от `start`: с ретраями и паузами SDK, до конца чтения стрима или отказа."""
         return round((self._clock() - start) * 1000)
+
+
+def _tool_message(call: ChatCompletionMessageFunctionToolCallParam) -> ChatCompletionToolMessageParam:
+    """Вывод инструмента для модели — ответ на её вызов `id`."""
+    return {"role": "tool", "tool_call_id": call["id"], "content": run_tool(call["function"]["arguments"])}
+
+
+def _add_part(calls: dict[int, ChatCompletionMessageFunctionToolCallParam], part: ChoiceDeltaToolCall) -> None:
+    """Часть вызова — к вызову с тем же `index`: OpenAI режет `arguments`, `id` и `name` шлёт один раз."""
+    call = calls.setdefault(part.index, {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+    call["id"] += part.id or ""
+    if part.function is not None:
+        call["function"]["name"] += part.function.name or ""
+        call["function"]["arguments"] += part.function.arguments or ""

@@ -189,24 +189,26 @@
 - `BROKEN_FRAME = 'broken stream frame'`
 - `INVALID_ANSWER = 'invalid answer'`
 - `ATTEMPTS = (1, 2)`
+- `ROUNDS = (1, 2, 3)`
 - `RESPONSE_FORMAT: ResponseFormatJSONSchema = …`
 - `logger = logging.getLogger('triage.llm')`
 
 ### Классы
 
-- **`class Reply(NamedTuple)`** (L66) — Дочитанный стрим: склеенные `content` и `refusal`, `finish_reason` и `usage`.
+- **`class Reply(NamedTuple)`** (L71) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
   - `content: str`
   - `refusal: str`
   - `finish_reason: str | None`
   - `usage: CompletionUsage | None`
-- **`class LLMTriager`** (L75) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
+  - `tool_calls: list[ChatCompletionMessageFunctionToolCallParam]`
+- **`class LLMTriager`** (L81) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L78 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L105 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L84 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L111 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 
@@ -261,6 +263,12 @@
 ### Объекты модуля
 
 - `TOOLS: list[ChatCompletionFunctionToolParam] = …`
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `run_tool` | `run_tool(arguments: str) -> str` | — | L23 |
 
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 
