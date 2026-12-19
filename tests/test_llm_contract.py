@@ -2,6 +2,7 @@
 ответ не по схеме и validation retry."""
 
 import json
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -235,9 +236,9 @@ def declared(severity: Severity) -> Incident:
     return INCIDENT.model_copy(update={"severity": severity})
 
 
-def rated(severity: Severity) -> httpx2.Response:
-    """Ответ `MODEL_ANSWER` с оценкой `severity`."""
-    return answer_response(json.dumps({**MODEL_ANSWER, "severity": severity}))
+def rated(severity: Severity, **fields: Any) -> httpx2.Response:
+    """Ответ `MODEL_ANSWER` с оценкой `severity` и заменой полей."""
+    return answer_response(json.dumps({**MODEL_ANSWER, "severity": severity, **fields}))
 
 
 # Оценка не ниже заявленной (спека 3.2): равная и выше. Как строки "high" < "low" и "critical" < "high".
@@ -297,6 +298,100 @@ def test_retry_request_repeats_first_and_adds_raw_answer_and_errors_without_inpu
         [*original["messages"], {"role": "assistant", "content": raw}],
         ("user", errors),
     )
+
+
+# Оценка ниже заявленной (спека 3.2). Как строки "medium" > "high" — сравнение строк пропустило бы high-medium.
+BELOW_DECLARED = [
+    pytest.param(Severity.MEDIUM, Severity.LOW, id="medium-low"),
+    pytest.param(Severity.HIGH, Severity.MEDIUM, id="high-medium"),
+    pytest.param(Severity.CRITICAL, Severity.HIGH, id="critical-high"),
+    pytest.param(Severity.CRITICAL, Severity.MEDIUM, id="critical-medium"),
+    pytest.param(Severity.CRITICAL, Severity.LOW, id="critical-low"),
+]
+
+
+@pytest.mark.parametrize(("stated", "answer"), BELOW_DECLARED)
+def test_severity_below_declared_is_retried_and_second_answer_is_the_result(stated: Severity, answer: Severity) -> None:
+    # Второй ответ выше заявленной (кроме critical): результат — оценка модели, а не подставленная заявленная.
+    fake = ReplayLLM(rated(answer), rated(Severity.CRITICAL))
+
+    result = LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(declared(stated))
+
+    assert (result.severity, len(fake.requests)) == (Severity.CRITICAL, 2)
+
+
+# Повтор один на ответ, а не на вид ошибки: оценка ниже заявленной (high) дважды и вперемешку с не-JSON.
+INVALID_TWICE = [
+    pytest.param(lambda: [rated(Severity.LOW), rated(Severity.MEDIUM)], id="below-below"),
+    pytest.param(lambda: [rated(Severity.LOW), answer_response("not json")], id="below-not-json"),
+    pytest.param(lambda: [answer_response("not json"), rated(Severity.LOW)], id="not-json-below"),
+]
+
+
+@pytest.mark.parametrize("answers", INVALID_TWICE)
+def test_severity_below_declared_shares_single_retry_with_other_errors(
+    answers: Callable[[], list[httpx2.Response]],
+) -> None:
+    # Третий ответ — чтобы лишний запрос краснел на утверждении, а не на «нет ответа» фейка.
+    fake = ReplayLLM(*answers(), rated(Severity.CRITICAL))
+    triager = LLMTriager(ExplicitSettings(), http_client=fake.client())
+
+    assert (outcome(triager, declared(Severity.HIGH)), len(fake.requests)) == (INVALID_ANSWER, 2)
+
+
+@pytest.mark.parametrize("stated", [Severity.MEDIUM, Severity.HIGH, Severity.CRITICAL])
+def test_retry_names_declared_severity_along_with_other_errors_without_input(stated: Severity) -> None:
+    # Две ошибки в одном ответе: повтор один, поэтому модель должна узнать об обеих сразу.
+    fake = ReplayLLM(rated(Severity.LOW, category="databse"), rated(Severity.CRITICAL))
+
+    outcome(LLMTriager(ExplicitSettings(), http_client=fake.client()), declared(stated))
+
+    bodies = [json.loads(request.content) for request in fake.requests]
+    feedback = (bodies[1:] or [{}])[0].get("messages", [{}])[-1]
+    errors = parsed(feedback.get("content", "")) or []
+    # Уровни в тексте ошибки severity — целыми словами ("higher" — не порог); оценку самой модели назвать можно.
+    named = [set(re.findall(r"\w+", e["msg"])) & set(Severity) - {"low"} for e in errors if e["loc"] == ["severity"]]
+    assert ([error["loc"] for error in errors], [error for error in errors if "input" in error], named) == (
+        [["severity"], ["category"]],
+        [],
+        [{stated}],
+    )
+
+
+# Один адаптер, два инцидента подряд, первая оценка каждого — medium: заявленные и ответы по порядку запросов.
+# Лишний последний ответ — чтобы порог чужого инцидента краснел на утверждении, а не на «нет ответа» фейка.
+LOW_THEN_HIGH = [Severity.LOW, Severity.HIGH], [Severity.MEDIUM, Severity.MEDIUM, Severity.HIGH, Severity.CRITICAL]
+HIGH_THEN_LOW = [Severity.HIGH, Severity.LOW], [Severity.MEDIUM, Severity.HIGH, Severity.MEDIUM, Severity.CRITICAL]
+
+
+@pytest.mark.parametrize(
+    ("stated", "answers", "expected"),
+    [
+        pytest.param(*LOW_THEN_HIGH, [(OK, 1), (OK, 3)], id="low-then-high"),
+        pytest.param(*HIGH_THEN_LOW, [(OK, 2), (OK, 3)], id="high-then-low"),
+    ],
+)
+def test_severity_is_checked_against_its_own_incident(
+    stated: list[Severity], answers: list[Severity], expected: list[tuple[str, int]]
+) -> None:
+    fake = ReplayLLM(*(rated(answer) for answer in answers))
+    triager = LLMTriager(ExplicitSettings(), http_client=fake.client())
+
+    assert [(outcome(triager, declared(severity)), len(fake.requests)) for severity in stated] == expected
+
+
+def test_declared_severity_is_not_shared_with_nested_call_of_another_incident() -> None:
+    # Вложенный вызов (заявлена low) — пока в полёте запрос 1 внешнего (заявлена high): порог внешнего — свой.
+    nested: list[str] = []
+    fake = ReplayLLM(
+        rated(Severity.MEDIUM),
+        rated(Severity.MEDIUM),
+        rated(Severity.CRITICAL),
+        on_request={1: lambda: nested.append(outcome(triager, declared(Severity.LOW)))},
+    )
+    triager = LLMTriager(ExplicitSettings(), http_client=fake.client())
+
+    assert (outcome(triager, declared(Severity.HIGH)), nested, len(fake.requests)) == (OK, [OK], 3)
 
 
 def test_second_answer_off_schema_raises_contract_error_without_third_request() -> None:
