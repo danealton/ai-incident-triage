@@ -1,4 +1,4 @@
-"""Wire-DTO ответа модели: `LLMTriage` — то, что модель обязана вернуть."""
+"""Wire-DTO модели: ответ `LLMTriage` — то, что она обязана вернуть, и аргументы инструментов."""
 
 from typing import Annotated, cast
 
@@ -32,3 +32,11 @@ class LLMTriage(BaseModel):
         if RANK[severity] < RANK[declared]:
             raise ValueError(f"severity must not be below the declared {declared}")
         return severity
+
+
+# Аргументы инструментов: категория из перечисления, а не адрес или путь (спека 04, раздел 4.1).
+# Комментарий, а не docstring: его pydantic положил бы в схему, и он ушёл бы модели.
+class ToolArguments(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    category: Category

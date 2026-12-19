@@ -83,10 +83,13 @@ def test_offered_tool_takes_only_category_from_enum() -> None:
     parameters = [tool["function"]["parameters"] for tool in tools]
     categories = [enum_of(schema, "category") for schema in parameters]
     limits = [(list(s["properties"]), s.get("required"), s.get("additionalProperties")) for s in parameters]
-    assert (named, categories, limits) == (
+    # Docstring модели аргументов pydantic кладёт в `description` схемы: пояснение для разработчика ушло бы модели.
+    leaked = [schema["description"] for schema in parameters if "description" in schema]
+    assert (named, categories, limits, leaked) == (
         [("function", "get_service_owner", True)],
         [list(Category)],
         [(["category"], ["category"], False)],
+        [],
     )
 
 

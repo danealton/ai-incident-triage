@@ -36,9 +36,10 @@ graph TD
   всегда эвристики. LLM-адаптер бросает `LLMUnavailableError` (`TriagerError`) на
   любой `openai.APIError`: сеть, таймаут, HTTP-статус — после ретраев SDK, где они положены (`401` — сразу); обрыв или
   событие ошибки посреди стрима — сразу (их SDK не повторяет). После 3 отказов провайдера подряд circuit breaker (`llm/breaker.py`) 30 с
-  бросает `LLMUnavailableError("circuit open")` без запроса, затем пропускает одну пробу на окно 30 с. Отказ модели (`refusal`),
-  `finish_reason` `length` / `content_filter` и SSE-кадр, который не декодируется, — `LLMContractError` (`TriagerError`)
-  без повтора. Ответ не по схеме — один validation retry, вторая неудача — `LLMContractError("invalid answer")`
+  бросает `LLMUnavailableError("circuit open")` без запроса, затем пропускает одну пробу на окно 30 с. В фазе ответа отказ модели (`refusal`),
+  `finish_reason` `length` / `content_filter`, а в любой фазе SSE-кадр, который не декодируется, — `LLMContractError` (`TriagerError`)
+  без повтора. Перед ответом — запрос фазы инструментов (`tools`, без схемы ответа; вызовы пока не исполняются, цикл 5a):
+  её текст отбрасывается, отказ провайдера и битый кадр прерывают триаж. Ответ не по схеме — один validation retry, вторая неудача — `LLMContractError("invalid answer")`
   (шаг 4, цикл 4b); кадр валидного JSON чужой формы — `500`, инцидент в `triaging` (ограничение, журнал спеки 04, цикл 4a2). `openai` импортирует только `triage.infrastructure.llm`
   (контракт `import-linter`).
 - `IncidentRepository` — `get`, `list`, `save` (вставка или замена по

@@ -194,19 +194,19 @@
 
 ### Классы
 
-- **`class Reply(NamedTuple)`** (L61) — Дочитанный стрим: склеенные `content` и `refusal`, `finish_reason` и `usage`.
+- **`class Reply(NamedTuple)`** (L66) — Дочитанный стрим: склеенные `content` и `refusal`, `finish_reason` и `usage`.
   - `content: str`
   - `refusal: str`
   - `finish_reason: str | None`
   - `usage: CompletionUsage | None`
-- **`class LLMTriager`** (L70) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
+- **`class LLMTriager`** (L75) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L73 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L100 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L78 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L105 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 
@@ -246,12 +246,21 @@
   - `summary: str = Field(min_length=1, max_length=200)`
   - `suggested_actions: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(min_length=1, max_length=5)`
   - `confidence: float = Field(ge=0, le=1)`
+- **`class ToolArguments(BaseModel)`** (L39)
+  - `model_config = ConfigDict(extra='forbid')`
+  - `category: Category`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `LLMTriage.not_below_declared` | `not_below_declared(cls, severity: Severity, info: ValidationInfo) -> Severity` | `@field_validator('severity')`, `@classmethod` | L29 |
+
+## `triage.infrastructure.llm.tools` — [src/triage/infrastructure/llm/tools.py](../src/triage/infrastructure/llm/tools.py)
+
+### Объекты модуля
+
+- `TOOLS: list[ChatCompletionFunctionToolParam] = …`
 
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 

@@ -24,6 +24,7 @@ graph LR
     triage_infrastructure_llm_errors["triage.infrastructure.llm.errors"]
     triage_infrastructure_llm_prompt["triage.infrastructure.llm.prompt"]
     triage_infrastructure_llm_schemas["triage.infrastructure.llm.schemas"]
+    triage_infrastructure_llm_tools["triage.infrastructure.llm.tools"]
     triage_infrastructure_memory["triage.infrastructure.memory"]
     triage_main["triage.main"]
     triage_application_service --> triage_domain
@@ -45,9 +46,11 @@ graph LR
     triage_infrastructure_llm_client --> triage_infrastructure_llm_errors
     triage_infrastructure_llm_client --> triage_infrastructure_llm_prompt
     triage_infrastructure_llm_client --> triage_infrastructure_llm_schemas
+    triage_infrastructure_llm_client --> triage_infrastructure_llm_tools
     triage_infrastructure_llm_errors --> triage_domain_errors
     triage_infrastructure_llm_prompt --> triage_domain_models
     triage_infrastructure_llm_schemas --> triage_domain_models
+    triage_infrastructure_llm_tools --> triage_infrastructure_llm_schemas
     triage_infrastructure_memory --> triage_domain_models
     triage_main --> triage_application_service
     triage_main --> triage_domain_errors
@@ -59,7 +62,7 @@ graph LR
 ```
 
 - **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.main`
-- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (11), `triage.domain.errors` (4), `triage.domain.owners` (2), `triage.infrastructure.config` (2)
+- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (11), `triage.domain.errors` (4), `triage.domain.owners` (2), `triage.infrastructure.config` (2), `triage.infrastructure.llm.schemas` (2)
 
 ## Сторонние пакеты
 
@@ -69,7 +72,7 @@ graph LR
 | :--- | :--- | :--- | :--- | :--- |
 | `fastapi` | runtime | `>=0.165.0` | 0.165.0 | `src/triage/main.py`, `tests/test_api.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_llm_breaker.py`, `tests/test_properties.py`, `tests/test_validation.py` |
 | `httpx2` | runtime | `>=2.16.2` | 2.16.2 | `src/triage/infrastructure/llm/client.py`, `src/triage/main.py`, `tests/llm_fakes.py`, `tests/test_app.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_llm_tools.py` |
-| `openai` | runtime | `==3.66.0` | 3.66.0 | `src/triage/infrastructure/llm/client.py`, `tests/test_llm.py` |
+| `openai` | runtime | `==3.66.0` | 3.66.0 | `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/tools.py`, `tests/test_llm.py` |
 | `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/domain/models.py`, `src/triage/infrastructure/config.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/schemas.py`, `src/triage/main.py`, `tests/test_app.py`, `tests/test_config.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_models.py` |
 | `pydantic-settings` | runtime | `>=2.16.3` | 2.16.3 | `src/triage/infrastructure/config.py`, `tests/apps.py` |
 | `uvicorn` | runtime | `>=0.54.0` | 0.54.0 | `src/triage/__init__.py` |

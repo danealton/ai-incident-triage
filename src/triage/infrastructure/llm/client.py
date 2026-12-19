@@ -11,7 +11,11 @@ import httpx2
 import openai
 import pydantic
 from openai.types import CompletionUsage
-from openai.types.chat import ChatCompletionChunk, ChatCompletionMessageParam
+from openai.types.chat import (
+    ChatCompletionChunk,
+    ChatCompletionFunctionToolParam,
+    ChatCompletionMessageParam,
+)
 from openai.types.shared_params import ResponseFormatJSONSchema
 
 from triage.domain.models import Incident, TriageResult, TriagerKind
@@ -25,6 +29,7 @@ from triage.infrastructure.llm.errors import (
 )
 from triage.infrastructure.llm.prompt import SYSTEM_PROMPT, incident_message
 from triage.infrastructure.llm.schemas import LLMTriage
+from triage.infrastructure.llm.tools import TOOLS
 
 # Без явного ключа SDK взял бы OPENAI_API_KEY: чужой ключ ушёл бы на наш base_url.
 NO_KEY = "not-set"
@@ -105,12 +110,15 @@ class LLMTriager:
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": incident_message(incident)},
         ]
+        # Без `response_format`: с ним модель инструменты не вызывает. Текст фазы — не ответ, проверять в нём нечего;
+        # успех здесь серию отказов breaker'а не обнуляет: иначе он не открылся бы, когда падает только ответ.
+        self._request(incident, messages, "phase=tools round=1", tools=TOOLS)
         return self._answer(incident, messages)
 
     def _answer(self, incident: Incident, messages: list[ChatCompletionMessageParam]) -> TriageResult:
         """Ответ модели по схеме `LLMTriage`, не больше одного validation retry."""
         for attempt in ATTEMPTS:
-            reply = self._request(incident, messages, attempt)
+            reply = self._request(incident, messages, f"phase=answer attempt={attempt}", response_format=RESPONSE_FORMAT)
             # Провайдер ответил: ответ не по схеме — ошибка контракта, а не отказ (спека 04, раздел 2.4).
             self._breaker.succeeded()
             # До разбора: обрезанный или отклонённый ответ — не повод для validation retry.
@@ -143,8 +151,19 @@ class LLMTriager:
             ]
         raise LLMContractError(INVALID_ANSWER)
 
-    def _request(self, incident: Incident, messages: list[ChatCompletionMessageParam], attempt: int) -> Reply:
-        """Один вызов модели с записью `triage.llm`; отказ провайдера и битый кадр — ошибка адаптера."""
+    def _request(
+        self,
+        incident: Incident,
+        messages: list[ChatCompletionMessageParam],
+        step: str,
+        *,
+        tools: list[ChatCompletionFunctionToolParam] | openai.Omit = openai.omit,
+        response_format: ResponseFormatJSONSchema | openai.Omit = openai.omit,
+    ) -> Reply:
+        """Один вызов модели с записью `triage.llm`; отказ провайдера и битый кадр — ошибка адаптера.
+
+        `step` — фаза и номер вызова в ней, как они идут в запись.
+        """
         start = self._clock()
         # Ошибка адаптера создаётся в `except`, а записывается и поднимается после `try`: исключение SDK хранит
         # тело ответа (`.body`, `.response`) или кадр (`.doc`, `.object`), а `raise` и запись внутри `except` отдали
@@ -158,7 +177,8 @@ class LLMTriager:
                 temperature=0,
                 # None ушёл бы в тело как null: облачной модели без reasoning параметр не нужен.
                 reasoning_effort=openai.omit if self._reasoning_effort is None else self._reasoning_effort,
-                response_format=RESPONSE_FORMAT,
+                tools=tools,
+                response_format=response_format,
                 stream=True,
                 # Без опции Ollama не шлёт usage в стриме; с ней — отдельным последним чанком без choices.
                 stream_options={"include_usage": True},
@@ -175,10 +195,10 @@ class LLMTriager:
             adapter_error = LLMContractError(BROKEN_FRAME)
         if adapter_error is not None:
             logger.info(
-                "llm call failed incident_id=%s model=%s attempt=%d error=%s latency_ms=%d",
+                "llm call failed incident_id=%s model=%s %s error=%s latency_ms=%d",
                 incident.id,
                 self._model,
-                attempt,
+                step,
                 adapter_error,
                 self._elapsed_ms(start),
             )
@@ -186,10 +206,10 @@ class LLMTriager:
         # Значения провайдера — через %r: SDK стрим не валидирует, перевод строки подделал бы запись.
         # Запись — до проверок и разбора ответа: вызов модели удался, даже если ответ нарушает контракт.
         logger.info(
-            "llm call incident_id=%s model=%s attempt=%d finish_reason=%r latency_ms=%d input_tokens=%r output_tokens=%r",
+            "llm call incident_id=%s model=%s %s finish_reason=%r latency_ms=%d input_tokens=%r output_tokens=%r",
             incident.id,
             self._model,
-            attempt,
+            step,
             reply.finish_reason,
             self._elapsed_ms(start),
             None if reply.usage is None else reply.usage.prompt_tokens,
