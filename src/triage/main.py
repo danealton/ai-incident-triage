@@ -39,8 +39,10 @@ def create_app(
         version="0.1.0",  # pragma: no mutate — без аргумента FastAPI ставит тот же "0.1.0"
         max_body_size=MAX_BODY_BYTES,
     )
+    # Один на сервис и адаптер: инструмент модели ищет прошлые инциденты там, куда их пишет сервис.
+    repository = InMemoryIncidentRepository()
     triager = (
-        LLMTriager(settings, llm_http_client)
+        LLMTriager(settings, repository, llm_http_client)
         # cosmic-ray: `==` для члена Enum равносилен `is`; `>=` — StrEnum сравнивает строки, а
         # при двух значениях "heuristic" < "llm" выбор тот же. Pragma скрывает и неэквивалентного
         # мутанта `is not` у mutmut: его ловят test_llm_setting_hands_triage_to_model и
@@ -49,7 +51,7 @@ def create_app(
         else HeuristicTriager()
     )
     app.state.service = IncidentService(
-        InMemoryIncidentRepository(),
+        repository,
         triager,
         HeuristicTriager(),
     )

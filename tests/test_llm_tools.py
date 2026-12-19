@@ -30,11 +30,12 @@ from test_llm import INCIDENT
 from test_llm_breaker import BROKEN, FAILED, OK, REJECTED, outcome, outcomes
 
 from triage.domain.models import Category
+from triage.domain.ports import IncidentRepository
 from triage.infrastructure.llm.client import LLMTriager
 
 
-def adapter(fake: ReplayLLM) -> LLMTriager:
-    return llm_triager(http_client=fake.client())
+def adapter(fake: ReplayLLM, repository: IncidentRepository | None = None) -> LLMTriager:
+    return llm_triager(http_client=fake.client(), repository=repository)
 
 
 def bodies(requests: list[httpx2.Request]) -> list[dict[str, Any]]:
@@ -73,7 +74,7 @@ def enum_of(schema: dict[str, Any], name: str) -> list[str] | None:
     return values
 
 
-def test_offered_tool_takes_only_category_from_enum() -> None:
+def test_offered_tools_take_only_category_from_enum() -> None:
     fake = ReplayLLM(answer_response())
 
     outcome(adapter(fake))
@@ -87,9 +88,9 @@ def test_offered_tool_takes_only_category_from_enum() -> None:
     # Docstring модели аргументов pydantic кладёт в `description` схемы: пояснение для разработчика ушло бы модели.
     leaked = [schema["description"] for schema in parameters if "description" in schema]
     assert (named, categories, limits, leaked) == (
-        [("function", "get_service_owner", True)],
-        [list(Category)],
-        [(["category"], ["category"], False)],
+        [("function", "get_service_owner", True), ("function", "lookup_recent_incidents", True)],
+        [list(Category)] * 2,
+        [(["category"], ["category"], False)] * 2,
         [],
     )
 

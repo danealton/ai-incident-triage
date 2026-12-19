@@ -41,6 +41,7 @@ graph LR
     triage_infrastructure_heuristic --> triage_domain_owners
     triage_infrastructure_llm_client --> triage_domain_models
     triage_infrastructure_llm_client --> triage_domain_owners
+    triage_infrastructure_llm_client --> triage_domain_ports
     triage_infrastructure_llm_client --> triage_infrastructure_config
     triage_infrastructure_llm_client --> triage_infrastructure_llm_breaker
     triage_infrastructure_llm_client --> triage_infrastructure_llm_errors
@@ -63,7 +64,7 @@ graph LR
 ```
 
 - **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.main`
-- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (11), `triage.domain.errors` (4), `triage.domain.owners` (3), `triage.infrastructure.config` (2), `triage.infrastructure.llm.schemas` (2)
+- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (11), `triage.domain.errors` (4), `triage.domain.owners` (3), `triage.domain.ports` (2), `triage.infrastructure.config` (2), `triage.infrastructure.llm.schemas` (2)
 
 ## Сторонние пакеты
 
@@ -71,7 +72,7 @@ graph LR
 
 | Пакет | Группа | Ограничение | Версия | Где используется |
 | :--- | :--- | :--- | :--- | :--- |
-| `fastapi` | runtime | `>=0.165.0` | 0.165.0 | `src/triage/main.py`, `tests/test_api.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_llm_breaker.py`, `tests/test_properties.py`, `tests/test_validation.py` |
+| `fastapi` | runtime | `>=0.165.0` | 0.165.0 | `src/triage/main.py`, `tests/test_api.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_llm_breaker.py`, `tests/test_llm_recent_incidents.py`, `tests/test_properties.py`, `tests/test_validation.py` |
 | `httpx2` | runtime | `>=2.16.2` | 2.16.2 | `src/triage/infrastructure/llm/client.py`, `src/triage/main.py`, `tests/apps.py`, `tests/llm_fakes.py`, `tests/test_app.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tools.py` |
 | `openai` | runtime | `==3.66.0` | 3.66.0 | `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/tools.py`, `tests/test_llm.py` |
 | `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/domain/models.py`, `src/triage/infrastructure/config.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/schemas.py`, `src/triage/infrastructure/llm/tools.py`, `src/triage/main.py`, `tests/test_app.py`, `tests/test_config.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_models.py` |
@@ -84,18 +85,19 @@ graph LR
 | `mutmut` | dev | `>=3.9.0` | 3.9.0 | CLI в `Makefile` |
 | `mypy` | dev | `>=2.4.1` | 2.4.1 | CLI в `Makefile` |
 | `pip-audit` | dev | `>=2.10.1` | 2.10.1 | CLI в `Makefile` |
-| `pytest` | dev | `>=9.2.0` | 9.2.0 | `tests/conftest.py`, `tests/llm_fakes.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_config.py`, `tests/test_lifecycle.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`, `tests/test_llm_tools.py`, `tests/test_models.py`, `tests/test_properties.py`, `tests/test_service.py`, `tests/test_validation.py` |
+| `pytest` | dev | `>=9.2.0` | 9.2.0 | `tests/conftest.py`, `tests/llm_fakes.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_config.py`, `tests/test_lifecycle.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`, `tests/test_llm_tools.py`, `tests/test_models.py`, `tests/test_properties.py`, `tests/test_service.py`, `tests/test_validation.py` |
 | `ruff` | dev | `>=0.17.6` | 0.17.6 | CLI в `Makefile` |
 | `schemathesis` | dev | `==4.34.4` | 4.34.4 | `tests/test_api_fuzz.py` |
 
 ## Импортируются, но не объявлены в `pyproject.toml`
 
-- `apps` — в `tests/conftest.py`, `tests/test_api.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tools.py`, `tests/test_properties.py`, `tests/test_validation.py`
+- `apps` — в `tests/conftest.py`, `tests/test_api.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tools.py`, `tests/test_properties.py`, `tests/test_validation.py`
 - `fakes` — в `tests/test_service.py`
-- `llm_fakes` — в `tests/conftest.py`, `tests/test_app.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`, `tests/test_llm_tools.py`
+- `llm_fakes` — в `tests/conftest.py`, `tests/test_app.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`, `tests/test_llm_tools.py`
 - `llm_records` — в `tests/test_app.py`, `tests/test_llm_breaker.py`, `tests/test_llm_log.py`, `tests/test_llm_tool_calls.py`
 - `test_app` — в `tests/test_llm_breaker.py`
-- `test_llm` — в `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tools.py`
-- `test_llm_breaker` — в `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`, `tests/test_llm_tools.py`
-- `test_llm_tool_calls` — в `tests/test_llm_surrogates.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`
-- `test_llm_tools` — в `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`
+- `test_llm` — в `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tools.py`
+- `test_llm_breaker` — в `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`, `tests/test_llm_tools.py`
+- `test_llm_tool_calls` — в `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`
+- `test_llm_tool_output` — в `tests/test_llm_recent_incidents.py`
+- `test_llm_tools` — в `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`

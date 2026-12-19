@@ -23,6 +23,7 @@ from openai.types.shared_params import ResponseFormatJSONSchema
 
 from triage.domain.models import Incident, TriageResult, TriagerKind
 from triage.domain.owners import OWNERS
+from triage.domain.ports import IncidentRepository
 from triage.infrastructure.config import Settings
 from triage.infrastructure.llm.breaker import CircuitBreaker
 from triage.infrastructure.llm.errors import (
@@ -86,6 +87,7 @@ class LLMTriager:
     def __init__(
         self,
         settings: Settings,
+        repository: IncidentRepository,
         http_client: httpx2.Client | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
