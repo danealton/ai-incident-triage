@@ -29,9 +29,9 @@
 | `IncidentService.__init__` | `__init__(self, repository: IncidentRepository, triager: Triager, fallback: Triager) -> None` | — | L19 |
 | `IncidentService.create` | `create(self, data: IncidentIn) -> Incident` | — | L26 |
 | `IncidentService.create_stream` | `create_stream(self, data: IncidentIn) -> Generator[ServiceEvent]` | — | L31 |
-| `IncidentService.get` | `get(self, incident_id: str) -> Incident \| None` | — | L46 |
-| `IncidentService.list` | `list(self) -> list[Incident]` | — | L49 |
-| `IncidentService.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L52 |
+| `IncidentService.get` | `get(self, incident_id: str) -> Incident \| None` | — | L61 |
+| `IncidentService.list` | `list(self) -> list[Incident]` | — | L64 |
+| `IncidentService.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L67 |
 
 ## `triage.domain` — [src/triage/domain/__init__.py](../src/triage/domain/__init__.py)
 

@@ -23,7 +23,7 @@ graph TD
 | --- | --- | --- |
 | Вход | `src/triage/main.py` | маршруты, коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
 | Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
-| Приложение | `src/triage/application/service.py` | `IncidentService`: сценарии `create`, `get`, `list`, `resolve` |
+| Приложение | `src/triage/application/service.py` | `IncidentService`: сценарии `create`, `create_stream`, `get`, `list`, `resolve` |
 | Домен | `src/triage/domain/` | сущности и DTO (`models.py`), события хода триажа (`events.py`), правила переходов (`lifecycle.py`), реестр владельцев (`owners.py`), порты (`ports.py`), ошибки (`errors.py`) |
 
 Контракт ядра — [спека](../docs/specs/01-core-module.md).
@@ -83,8 +83,9 @@ graph TD
 4. `lifecycle.start_triage` → `triaging`; сервис сохраняет инцидент.
 5. `Triager.stream` до конца: триажёр оценивает категорию, серьёзность и действия;
    ответственного по категории даёт реестр `triage.domain.owners`.
-   Триажёр бросил `TriagerError` → `WARNING` с классом ошибки и
-   результат fallback (`HeuristicTriager`); другие исключения — баг:
+   Триажёр бросил `TriagerError` → `WARNING` с классом ошибки, событие
+   `Fallback` и результат fallback (`HeuristicTriager`); поток закрыли (клиент ушёл) —
+   инцидент завершает fallback; другие исключения — баг:
    `500`, инцидент остаётся в `triaging`.
 6. `lifecycle.complete_triage` → `triaged` с `TriageResult`; сервис
    сохраняет инцидент.
