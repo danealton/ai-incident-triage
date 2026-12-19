@@ -5,6 +5,7 @@ import logging
 import os
 import time
 from collections.abc import Callable
+from typing import NamedTuple
 
 import httpx2
 import openai
@@ -57,6 +58,15 @@ RESPONSE_FORMAT: ResponseFormatJSONSchema = {
 logger = logging.getLogger("triage.llm")
 
 
+class Reply(NamedTuple):
+    """Дочитанный стрим: склеенные `content` и `refusal`, `finish_reason` и `usage`."""
+
+    content: str
+    refusal: str
+    finish_reason: str | None
+    usage: CompletionUsage | None
+
+
 class LLMTriager:
     """Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов."""
 
@@ -95,13 +105,24 @@ class LLMTriager:
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": incident_message(incident)},
         ]
+        return self._answer(incident, messages)
+
+    def _answer(self, incident: Incident, messages: list[ChatCompletionMessageParam]) -> TriageResult:
+        """Ответ модели по схеме `LLMTriage`, не больше одного validation retry."""
         for attempt in ATTEMPTS:
-            content = self._request(incident, messages, attempt)
+            reply = self._request(incident, messages, attempt)
+            # Провайдер ответил: ответ не по схеме — ошибка контракта, а не отказ (спека 04, раздел 2.4).
+            self._breaker.succeeded()
+            # До разбора: обрезанный или отклонённый ответ — не повод для validation retry.
+            if reply.refusal:
+                raise LLMContractError(REFUSAL)
+            if reply.finish_reason in STOPPED:
+                raise LLMContractError(STOPPED[reply.finish_reason])
             # В `except` — только текст ошибок без `input` (в `loc` бывает имя ключа из ответа — текст идёт только
             # модели); повтор и `raise` — вне блока: иначе в `__context__` ошибки и в `sys.exc_info()` записи
             # попытки 2 была бы ValidationError с ответом.
             try:
-                answer = LLMTriage.model_validate_json(content, context={"declared": incident.severity})
+                answer = LLMTriage.model_validate_json(reply.content, context={"declared": incident.severity})
             except pydantic.ValidationError as invalid:
                 feedback = invalid.json(include_input=False, include_url=False)
             else:
@@ -115,11 +136,15 @@ class LLMTriager:
                     assignee=OWNERS[answer.category],
                     triager=TriagerKind.LLM,
                 )
-            messages = [*messages, {"role": "assistant", "content": content}, {"role": "user", "content": feedback}]
+            messages = [
+                *messages,
+                {"role": "assistant", "content": reply.content},
+                {"role": "user", "content": feedback},
+            ]
         raise LLMContractError(INVALID_ANSWER)
 
-    def _request(self, incident: Incident, messages: list[ChatCompletionMessageParam], attempt: int) -> str:
-        """Один вызов модели с записью `triage.llm`: склеенный `content` дочитанного стрима без отказа и остановки."""
+    def _request(self, incident: Incident, messages: list[ChatCompletionMessageParam], attempt: int) -> Reply:
+        """Один вызов модели с записью `triage.llm`; отказ провайдера и битый кадр — ошибка адаптера."""
         start = self._clock()
         # Ошибка адаптера создаётся в `except`, а записывается и поднимается после `try`: исключение SDK хранит
         # тело ответа (`.body`, `.response`) или кадр (`.doc`, `.object`), а `raise` и запись внутри `except` отдали
@@ -138,7 +163,7 @@ class LLMTriager:
                 # Без опции Ollama не шлёт usage в стриме; с ней — отдельным последним чанком без choices.
                 stream_options={"include_usage": True},
             )
-            content, refusal, finish_reason, usage = self._read_stream(stream)
+            reply = self._read_stream(stream)
         except openai.APIError as error:
             # Базовый APIError, а не три класса спеки: событие ошибки посреди стрима — голый APIError.
             # В сообщении — класс и код, без тела ответа.
@@ -158,8 +183,6 @@ class LLMTriager:
                 self._elapsed_ms(start),
             )
             raise adapter_error
-        # Провайдер ответил: ответ не по схеме — ошибка контракта, а не отказ (спека 04, раздел 2.4).
-        self._breaker.succeeded()
         # Значения провайдера — через %r: SDK стрим не валидирует, перевод строки подделал бы запись.
         # Запись — до проверок и разбора ответа: вызов модели удался, даже если ответ нарушает контракт.
         logger.info(
@@ -167,22 +190,15 @@ class LLMTriager:
             incident.id,
             self._model,
             attempt,
-            finish_reason,
+            reply.finish_reason,
             self._elapsed_ms(start),
-            None if usage is None else usage.prompt_tokens,
-            None if usage is None else usage.completion_tokens,
+            None if reply.usage is None else reply.usage.prompt_tokens,
+            None if reply.usage is None else reply.usage.completion_tokens,
         )
-        # До разбора: обрезанный или отклонённый ответ — не повод для validation retry.
-        if refusal:
-            raise LLMContractError(REFUSAL)
-        if finish_reason in STOPPED:
-            raise LLMContractError(STOPPED[finish_reason])
-        return content
+        return reply
 
-    def _read_stream(
-        self, stream: openai.Stream[ChatCompletionChunk]
-    ) -> tuple[str, str, str | None, CompletionUsage | None]:
-        """Склеенные `content` и `refusal`, `finish_reason` и `usage` дочитанного стрима."""
+    def _read_stream(self, stream: openai.Stream[ChatCompletionChunk]) -> Reply:
+        """Стрим до конца, чанки склеены."""
         parts: list[str] = []
         refusals: list[str] = []
         finish_reason: str | None = None
@@ -198,7 +214,7 @@ class LLMTriager:
                 parts.append(chunk.choices[0].delta.content or "")
                 refusals.append(chunk.choices[0].delta.refusal or "")
                 finish_reason = chunk.choices[0].finish_reason
-        return "".join(parts), "".join(refusals), finish_reason, usage
+        return Reply("".join(parts), "".join(refusals), finish_reason, usage)
 
     def _elapsed_ms(self, start: float) -> int:
         """Миллисекунды от `start`: с ретраями и паузами SDK, до конца чтения стрима или отказа."""

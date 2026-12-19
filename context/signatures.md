@@ -194,14 +194,19 @@
 
 ### Классы
 
-- **`class LLMTriager`** (L60) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
+- **`class Reply(NamedTuple)`** (L61) — Дочитанный стрим: склеенные `content` и `refusal`, `finish_reason` и `usage`.
+  - `content: str`
+  - `refusal: str`
+  - `finish_reason: str | None`
+  - `usage: CompletionUsage | None`
+- **`class LLMTriager`** (L70) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L63 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L90 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L73 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L100 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 
