@@ -138,6 +138,28 @@ def test_answer_off_schema_is_retried_once_and_second_answer_is_the_result(first
     assert (outcome(LLMTriager(ExplicitSettings(), http_client=fake.client())), len(fake.requests)) == (OK, 2)
 
 
+# Ответ на границах схемы `LLMTriage` (спека 3.1): одно поле на границе, остальное — из `MODEL_ANSWER`.
+BOUNDARY_ANSWERS = [
+    pytest.param({"reasoning": "r"}, id="reasoning-1"),
+    pytest.param({"reasoning": "r" * 600}, id="reasoning-600"),
+    pytest.param({"summary": "s"}, id="summary-1"),
+    pytest.param({"summary": "s" * 200}, id="summary-200"),
+    pytest.param({"suggested_actions": ["a"]}, id="actions-1"),
+    pytest.param({"suggested_actions": ["a"] * 5}, id="actions-5"),
+    pytest.param({"suggested_actions": ["a" * 200]}, id="action-200"),
+    pytest.param({"confidence": 0}, id="confidence-0"),
+    pytest.param({"confidence": 1}, id="confidence-1"),
+]
+
+
+@pytest.mark.parametrize("field", BOUNDARY_ANSWERS)
+def test_answer_on_schema_boundary_is_accepted_without_retry(field: dict[str, Any]) -> None:
+    # Второй ответ — чтобы суженная граница краснела на утверждении `(OK, 2)`, а не на «нет ответа» фейка.
+    fake = ReplayLLM(answer_response(json.dumps({**MODEL_ANSWER, **field})), answer_response())
+
+    assert (outcome(LLMTriager(ExplicitSettings(), http_client=fake.client())), len(fake.requests)) == (OK, 1)
+
+
 def parsed(text: str) -> Any:
     """JSON из `text` или None: не-JSON в сообщении краснеет на сравнении, а не на исключении."""
     try:
