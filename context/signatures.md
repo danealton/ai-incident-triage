@@ -209,7 +209,7 @@
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `LLMTriager.__init__` | `__init__(self, settings: Settings, repository: IncidentRepository, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L87 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L115 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L116 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 
@@ -264,11 +264,13 @@
 ### Объекты модуля
 
 - `TOOLS: list[ChatCompletionFunctionToolParam] = …`
+- `MAX_INCIDENTS = 5`
 - `MAX_OUTPUT_CHARS = 2000`
+- `RUNNERS: dict[str, Callable[[Category, IncidentRepository], dict[str, object]]] = …`
 
 ### Классы
 
-- **`class ToolRun(NamedTuple)`** (L27) — Итог вызова: `arguments` — для истории, `output` — вывод для модели.
+- **`class ToolRun(NamedTuple)`** (L41) — Итог вызова: `arguments` — для истории, `output` — вывод для модели.
   - `arguments: str`
   - `output: str`
 
@@ -276,7 +278,7 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `run_tool` | `run_tool(name: str, arguments: str) -> ToolRun` | — | L37 |
+| `run_tool` | `run_tool(name: str, arguments: str, repository: IncidentRepository) -> ToolRun` | — | L82 |
 
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 

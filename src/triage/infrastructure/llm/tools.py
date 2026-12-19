@@ -1,12 +1,15 @@
 """Инструменты модели (только чтение): описания для запроса фазы инструментов и исполнение."""
 
 import json
+from collections.abc import Callable
 from typing import NamedTuple
 
 import pydantic
 from openai.types.chat import ChatCompletionFunctionToolParam
 
+from triage.domain.models import Category
 from triage.domain.owners import OWNERS
+from triage.domain.ports import IncidentRepository
 from triage.infrastructure.llm.schemas import ToolArguments
 
 # Схема аргументов — из той же модели, что их проверяет.
@@ -18,8 +21,19 @@ TOOLS: list[ChatCompletionFunctionToolParam] = [
             "description": "On-call team that owns incidents of the category.",
             "parameters": ToolArguments.model_json_schema(),
         },
-    }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "lookup_recent_incidents",
+            # «A few» — не украшение: без него `qwen3:8b` инструмент не звала (журнал спеки 04, цикл 5d2).
+            "description": "A few most recent past incidents of the category, newest first.",
+            "parameters": ToolArguments.model_json_schema(),
+        },
+    },
 ]
+# Сколько прошлых инцидентов видит модель (спека 04, раздел 4.1).
+MAX_INCIDENTS = 5
 # Предел вывода в символах (спека 04, раздел 4.3): длинный съел бы контекст модели.
 MAX_OUTPUT_CHARS = 2000
 
@@ -34,9 +48,40 @@ class ToolRun(NamedTuple):
     output: str
 
 
-def run_tool(name: str, arguments: str) -> ToolRun:
-    """Вывод `get_service_owner` — владелец категории; неизвестное имя и неверные аргументы — ошибка для модели."""
-    if name != "get_service_owner":
+def _service_owner(category: Category, _repository: IncidentRepository) -> dict[str, object]:
+    return {"owner": OWNERS[category]}
+
+
+def _recent_incidents(category: Category, repository: IncidentRepository) -> dict[str, object]:
+    """Последние инциденты категории, новые первыми: обрезка вывода отрежет старые.
+
+    Категорию и `severity` даёт триаж. У текущего инцидента его ещё нет — сам себя он не найдёт.
+    Без `description`: провайдеру уходит только нужное (LLM02).
+    """
+    found = [
+        {
+            "id": incident.id,
+            "title": incident.title,
+            "severity": incident.triage.severity,
+            "status": incident.status,
+            "created_at": incident.created_at.isoformat(),
+        }
+        for incident in reversed(repository.list())
+        if incident.triage is not None and incident.triage.category is category
+    ]
+    return {"incidents": found[:MAX_INCIDENTS]}
+
+
+# Allowlist: имя не отсюда — неизвестный инструмент.
+RUNNERS: dict[str, Callable[[Category, IncidentRepository], dict[str, object]]] = {
+    "get_service_owner": _service_owner,
+    "lookup_recent_incidents": _recent_incidents,
+}
+
+
+def run_tool(name: str, arguments: str, repository: IncidentRepository) -> ToolRun:
+    """Вызов инструмента из `RUNNERS`; неизвестное имя и неверные аргументы — ошибка для модели."""
+    if name not in RUNNERS:
         return ToolRun("{}", _output({"error": f"unknown tool: {name}"}))
     try:
         category = ToolArguments.model_validate_json(arguments).category
@@ -44,7 +89,7 @@ def run_tool(name: str, arguments: str) -> ToolRun:
         # Без значений модели; в `loc` бывает имя ключа, придуманное ею, — список идёт только модели, не в логи.
         fields = invalid.errors(include_url=False, include_context=False, include_input=False)
     else:
-        return ToolRun(arguments, _output({"owner": OWNERS[category]}))
+        return ToolRun(arguments, _output(RUNNERS[name](category, repository)))
     return ToolRun("{}", _output({"error": "invalid arguments", "fields": fields}))
 
 

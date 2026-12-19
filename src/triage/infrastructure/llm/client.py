@@ -109,6 +109,7 @@ class LLMTriager:
         self._model = settings.llm_model
         self._max_tokens = settings.llm_max_tokens
         self._reasoning_effort = settings.llm_reasoning_effort
+        self._repository = repository
         self._clock = clock
         self._breaker = CircuitBreaker(clock)
 
@@ -135,7 +136,7 @@ class LLMTriager:
             # По вызовам, а не по `finish_reason`: его значение — дело провайдера.
             if not reply.tool_calls:
                 break
-            messages = [*messages, *_executed(reply.tool_calls)]
+            messages = [*messages, *_executed(reply.tool_calls, self._repository)]
         return messages
 
     def _answer(self, incident: Incident, messages: list[ChatCompletionMessageParam]) -> TriageResult:
@@ -285,13 +286,15 @@ def _well_formed_call(call: ChatCompletionMessageFunctionToolCallParam) -> ChatC
     }
 
 
-def _executed(calls: list[ChatCompletionMessageFunctionToolCallParam]) -> list[ChatCompletionMessageParam]:
+def _executed(
+    calls: list[ChatCompletionMessageFunctionToolCallParam], repository: IncidentRepository
+) -> list[ChatCompletionMessageParam]:
     """Вызовы раунда и вывод на каждый — сообщения истории."""
     history: list[ChatCompletionMessageFunctionToolCallParam] = []
     outputs: list[ChatCompletionToolMessageParam] = []
     for call in calls:
         name = call["function"]["name"]
-        run = run_tool(name, call["function"]["arguments"])
+        run = run_tool(name, call["function"]["arguments"], repository)
         history.append({**call, "function": {"name": name, "arguments": run.arguments}})
         outputs.append({"role": "tool", "tool_call_id": call["id"], "content": run.output})
     return [{"role": "assistant", "tool_calls": history}, *outputs]
