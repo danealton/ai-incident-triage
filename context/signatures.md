@@ -190,25 +190,26 @@
 - `INVALID_ANSWER = 'invalid answer'`
 - `ATTEMPTS = (1, 2)`
 - `ROUNDS = (1, 2, 3)`
+- `UTF_16 = 'utf-16'`
 - `RESPONSE_FORMAT: ResponseFormatJSONSchema = …`
 - `logger = logging.getLogger('triage.llm')`
 
 ### Классы
 
-- **`class Reply(NamedTuple)`** (L71) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
+- **`class Reply(NamedTuple)`** (L73) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
   - `content: str`
   - `refusal: str`
   - `finish_reason: str | None`
   - `usage: CompletionUsage | None`
   - `tool_calls: list[ChatCompletionMessageFunctionToolCallParam]`
-- **`class LLMTriager`** (L81) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
+- **`class LLMTriager`** (L83) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L84 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L111 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L86 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L113 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 

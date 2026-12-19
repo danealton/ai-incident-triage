@@ -57,6 +57,8 @@ INVALID_ANSWER = "invalid answer"
 ATTEMPTS = (1, 2)
 # Запросы фазы инструментов (спека 04, раздел 4.2): вызовы последнего исполняются, следующего запроса нет.
 ROUNDS = (1, 2, 3)
+# Константа, а не литерал: регистр имени кодека неразличим — эквивалентные мутанты `"UTF-16"`.
+UTF_16 = "utf-16"
 # Structured output (спека 04, раздел 3.1): схема `LLMTriage` в strict-режиме на каждой попытке; общий словарь
 # модуля — SDK его не меняет.
 RESPONSE_FORMAT: ResponseFormatJSONSchema = {
@@ -256,11 +258,29 @@ class LLMTriager:
                 finish_reason = chunk.choices[0].finish_reason
                 for part in chunk.choices[0].delta.tool_calls or ():
                     _add_part(calls, part)
-        return Reply("".join(parts), "".join(refusals), finish_reason, usage, list(calls.values()))
+        tool_calls = [_well_formed_call(call) for call in calls.values()]
+        return Reply(_well_formed("".join(parts)), "".join(refusals), finish_reason, usage, tool_calls)
 
     def _elapsed_ms(self, start: float) -> int:
         """Миллисекунды от `start`: с ретраями и паузами SDK, до конца чтения стрима или отказа."""
         return round((self._clock() - start) * 1000)
+
+
+def _well_formed(text: str) -> str:
+    """Текст, который кодируется в UTF-8: пара суррогатов — один символ, одиночный — U+FFFD.
+
+    Только после склейки: пару провайдер режет между чанками.
+    """
+    return text.encode(UTF_16, "surrogatepass").decode(UTF_16, "replace")
+
+
+def _well_formed_call(call: ChatCompletionMessageFunctionToolCallParam) -> ChatCompletionMessageFunctionToolCallParam:
+    function = call["function"]
+    return {
+        **call,
+        "id": _well_formed(call["id"]),
+        "function": {"name": _well_formed(function["name"]), "arguments": _well_formed(function["arguments"])},
+    }
 
 
 def _executed(calls: list[ChatCompletionMessageFunctionToolCallParam]) -> list[ChatCompletionMessageParam]:
