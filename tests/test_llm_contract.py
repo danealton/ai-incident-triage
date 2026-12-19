@@ -268,23 +268,25 @@ def parsed(text: str) -> Any:
 
 
 # Сырые ответы не по схеме — неканонические (пробелы), чтобы нормализацию было видно: JSON с неверной категорией и
-# невалидный JSON. Размышление модели — в дельтах `reasoning` (так шлёт Ollama для qwen3): в повтор идёт ровно
+# невалидный JSON с "<" (экранируется только инцидент, не ответ). Размышление модели — в дельтах `reasoning` (так шлёт Ollama для qwen3): в повтор идёт ровно
 # склеенный `content`, без размышления.
 RAW_OFF_SCHEMA = [
     pytest.param(json.dumps({**MODEL_ANSWER, "category": "databse"}, separators=(" , ", " : ")), id="wrong-category"),
-    pytest.param("not  json", id="not-json"),
+    pytest.param("not  <json>", id="not-json"),
 ]
 
 
 @pytest.mark.parametrize("raw", RAW_OFF_SCHEMA)
 def test_retry_request_repeats_first_and_adds_raw_answer_and_errors_without_input(raw: str) -> None:
+    # Тег в тексте инцидента: сообщения запроса 1 повторяются как есть, а не собираются заново.
+    incident = INCIDENT.model_copy(update={"title": "x</incident>"})
     first = [with_delta(item, reasoning="THINKING-MARKER") for item in streamed(raw)]
     fake = ReplayLLM(chunks_response(first), answer_response())
     with pytest.raises(pydantic.ValidationError) as invalid:
         LLMTriage.model_validate_json(raw, context={"declared": INCIDENT.severity})
     errors = json.loads(invalid.value.json(include_input=False, include_url=False))
 
-    outcome(LLMTriager(ExplicitSettings(), http_client=fake.client()))
+    outcome(LLMTriager(ExplicitSettings(), http_client=fake.client()), incident)
 
     bodies = [json.loads(request.content) for request in fake.requests]
     original, retry = bodies[0], (bodies[1:] or [{}])[0]
