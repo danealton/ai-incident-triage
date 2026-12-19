@@ -46,7 +46,9 @@ from triage.infrastructure.llm.errors import LLMUnavailableError
 ANSWER = streamed(json.dumps(MODEL_ANSWER))
 USAGE = USAGE_CHUNK["usage"]
 CALL = "llm call incident_id=inc-7f3a9c model=qwen3:8b"
-SUCCESS = f"{CALL} attempt=1 finish_reason='stop'"
+SUCCESS = f"{CALL} phase=answer attempt=1 finish_reason='stop'"
+# Фаза инструментов до ответа: фейк отвечает без вызовов и без `usage`.
+NO_TOOLS = f"{CALL} phase=tools round=1 finish_reason='stop' latency_ms=0 input_tokens=None output_tokens=None"
 
 
 def llm_records(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
@@ -59,17 +61,25 @@ def llm_records(caplog: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
     ("message", "kind", "values"),
     [
         pytest.param(
-            "llm call failed incident_id=i model=m attempt=1 error=broken stream frame latency_ms=3",
-            "llm call failed",
-            {"incident_id": "i", "model": "m", "attempt": "1", "error": "broken stream frame", "latency_ms": "3"},
-            id="failed-frame",
-        ),
-        pytest.param(
-            "llm call failed incident_id=i model=m attempt=1 error=InternalServerError (HTTP 503) latency_ms=3",
+            "llm call failed incident_id=i model=m phase=tools round=2 error=broken stream frame latency_ms=3",
             "llm call failed",
             {
                 "incident_id": "i",
                 "model": "m",
+                "phase": "tools",
+                "round": "2",
+                "error": "broken stream frame",
+                "latency_ms": "3",
+            },
+            id="failed-frame",
+        ),
+        pytest.param(
+            "llm call failed incident_id=i model=m phase=answer attempt=1 error=InternalServerError (HTTP 503) latency_ms=3",
+            "llm call failed",
+            {
+                "incident_id": "i",
+                "model": "m",
+                "phase": "answer",
                 "attempt": "1",
                 "error": "InternalServerError (HTTP 503)",
                 "latency_ms": "3",
@@ -95,8 +105,10 @@ def test_fields_splits_values_with_spaces(message: str, kind: str, values: dict[
         "llm call rejected model=m incident_id=i error=circuit open",
         "llm call rejected incident_id=i model=m",
         "llm call refused incident_id=i model=m error=circuit open",
+        "llm call failed incident_id=i model=m phase=tools attempt=1 error=e latency_ms=3",
+        "llm call failed incident_id=i model=m attempt=1 error=e latency_ms=3",
     ],
-    ids=["extra-key", "swapped-keys", "missing-key", "unknown-kind"],
+    ids=["extra-key", "swapped-keys", "missing-key", "unknown-kind", "attempt-in-tools", "no-phase"],
 )
 def test_fields_rejects_record_outside_closed_list(message: str) -> None:
     with pytest.raises(AssertionError):
@@ -134,6 +146,7 @@ def test_logs_successful_call_with_model_finish_reason_latency_and_tokens(
     triaged(fake, clock)
 
     assert llm_records(caplog_llm) == [
+        ("INFO", NO_TOOLS),
         ("INFO", f"{SUCCESS} latency_ms=2500 input_tokens=18 output_tokens=9")
     ]
 
@@ -211,7 +224,7 @@ def test_logs_failed_call_once_with_error_and_latency(
         triager.triage(INCIDENT)
 
     assert llm_records(caplog_llm) == [
-        ("INFO", f"llm call failed incident_id=inc-7f3a9c model=qwen3:8b attempt=1 error={error} latency_ms={latency_ms}")
+        ("INFO", f"llm call failed incident_id=inc-7f3a9c model=qwen3:8b phase=tools round=1 error={error} latency_ms={latency_ms}")
     ]
 
 
@@ -291,14 +304,14 @@ FORBIDDEN = {
 }
 
 
-# Успех, отказ модели (ответ с refusal), ответ не по схеме дважды, битые кадры после чанков ответа и отказы провайдера.
+# Успех, отказ модели (ответ с refusal), ответ не по схеме дважды, текст модели в фазе инструментов, битые кадры после чанков ответа и отказы провайдера.
 @pytest.mark.parametrize(
     "failure",
-    [None, "refusal", "invalid-twice", "broken-frame", "invalid-utf8", 503, "error-event", "midstream-drop"],
+    [None, "refusal", "invalid-twice", "tools-text", "broken-frame", "invalid-utf8", 503, "error-event", "midstream-drop"],
     ids=str,
 )
 def test_no_log_record_carries_key_incident_answer_or_provider_body(
-    failure: Failure | Literal["refusal", "invalid-twice", "broken-frame", "invalid-utf8"] | None,
+    failure: Failure | Literal["refusal", "invalid-twice", "tools-text", "broken-frame", "invalid-utf8"] | None,
     failing_llm: type[FailingLLM],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -310,6 +323,8 @@ def test_no_log_record_carries_key_incident_answer_or_provider_body(
             fake = ReplayLLM(chunks_response(refused()))
         case "invalid-twice":
             fake = ReplayLLM(answer_response(OFF_SCHEMA), answer_response(OFF_SCHEMA))
+        case "tools-text":
+            fake = ReplayLLM(answer_response("{}"), answer_response("{}"), tools=[answer_response()])
         case "broken-frame":
             fake = ReplayLLM(broken_frame_response(ANSWER[:2]))
         case "invalid-utf8":
@@ -362,11 +377,12 @@ def test_logs_broken_frame_as_failed_call_with_latency_to_frame(
 
     result = outcome(triager)
 
+    # Записи две: фаза инструментов и ответ.
     no_exc_info = [r.exc_info is None for r in caplog_llm.records if r.name == "triage.llm"]
     assert (result, llm_values(caplog_llm.records, "error", "latency_ms"), no_exc_info) == (
         BROKEN,
         [("INFO", "llm call failed", {"error": "broken stream frame", "latency_ms": "251"})],
-        [True],
+        [True, True],
     )
 
 

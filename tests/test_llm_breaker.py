@@ -302,7 +302,8 @@ def test_logs_rejected_call_without_model_call(clock: FakeClock, caplog: pytest.
     outcomes(adapter(ReplayLLM(*failures(3)), clock), 4)
 
     # Отказы — по значениям, отказ breaker'а — точной строкой (формат записи `rejected`).
-    rejected = [r.getMessage() for r in caplog.records if r.name == "triage.llm"][3:]
+    # До него — три триажа по две записи: фаза инструментов и отказ ответа.
+    rejected = [r.getMessage() for r in caplog.records if r.name == "triage.llm"][6:]
     assert (llm_values(caplog.records, "error"), rejected) == (
         [*[("INFO", "llm call failed", {"error": "APIError"})] * 3, ("INFO", "llm call rejected", {"error": "circuit open"})],
         ["llm call rejected incident_id=inc-7f3a9c model=qwen3:8b error=circuit open"],

@@ -2,7 +2,7 @@
 
 import itertools
 import json
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from typing import Any, Literal
 
 import httpx2
@@ -228,13 +228,20 @@ class ReplayLLM:
 
     `on_request[k]` вызывается на k-м запросе (с 1) после выбора ответа на него, пока вызов в полёте:
     вложенные вызовы получают следующие заготовки — ответы идут в порядке поступления запросов.
-    Запросы фазы инструментов заготовок и номеров не тратят: они в `tool_requests`, модель инструментов не просит.
+    Запросы фазы инструментов заготовок и номеров не тратят: они в `tool_requests`, ответы на них — `tools` по
+    порядку, сверх них модель инструментов не просит.
     """
 
-    def __init__(self, *responses: httpx2.Response, on_request: dict[int, Callable[[], None]] | None = None) -> None:
+    def __init__(
+        self,
+        *responses: httpx2.Response,
+        on_request: dict[int, Callable[[], None]] | None = None,
+        tools: Sequence[httpx2.Response] = (),
+    ) -> None:
         self.requests: list[httpx2.Request] = []
         self.tool_requests: list[httpx2.Request] = []
         self._responses = iter(responses)
+        self._tools = iter(tools)
         self._on_request = on_request or {}
 
     def client(self) -> httpx2.Client:
@@ -243,7 +250,7 @@ class ReplayLLM:
     def _respond(self, request: httpx2.Request) -> httpx2.Response:
         if asks_tools(request):
             self.tool_requests.append(request)
-            return no_tool_calls()
+            return next(self._tools, None) or no_tool_calls()
         self.requests.append(request)
         response = next(self._responses, None)
         if response is None:
