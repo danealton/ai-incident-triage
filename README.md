@@ -5,14 +5,14 @@
 
 Сервис принимает багрепорты/алерты, сопоставляет их с логами, документацией
 и кодовой базой и предлагает первичное решение, теги и ответственного инженера.
-На неделе 1 — каркас: HTTP API, структуры данных, in-memory хранилище,
-правиловые эвристики триажа. LLM и RAG подключаются на неделях 3–4.
+Сейчас: HTTP API, in-memory хранилище, триаж моделью (облако или Ollama) с
+fallback на правиловые эвристики. RAG подключается на неделе 4.
 
 ## Дорожная карта
 
 - **Неделя 1 (Done):** HTTP API каркас, базовые модели, in-memory store, эвристический триаж, `make check`
-- **Неделя 2:** TDD и устойчивое ядро: статусы жизненного цикла инцидента, сохранение результата триажа, изоляция стора через DI; хранилище in-memory, БД (SQLite/SQLModel) отложена — DI позволит заменить стор без правок эндпоинтов
-- **Неделя 3:** Интеграция LLM: структурированный вывод (JSON mode / Tool calling), промпт-инжиниринг триажа, fallback на эвристики
+- **Неделя 2 (Done):** TDD и устойчивое ядро: статусы жизненного цикла инцидента, сохранение результата триажа, изоляция стора через DI; хранилище in-memory, БД (SQLite/SQLModel) отложена — DI позволит заменить стор без правок эндпоинтов
+- **Неделя 3 (Done):** Интеграция LLM: ответ по JSON Schema, read-only инструменты, поток SSE, fallback на эвристики — [ADR-0002](docs/adr/0002-llm-adapter.md)
 - **Неделя 4:** RAG и инструменты: поиск по истории похожих инцидентов и документации, MCP-интеграция (GitHub/Slack/Jira)
 - **Неделя 5:** Evals & Benchmarks: датасет инцидентов, метрики точности триажа (Precision/Recall назначения), нагрузочные смоук-тесты
 
@@ -31,6 +31,40 @@ make check-full         # + мутации (mutmut, cosmic-ray) — перед �
 make dev                # uvicorn --factory --reload на :8000, настройки из .env
 ```
 
+Тестам и гейтам ключ и модель не нужны: вместо провайдера — фейк транспорта.
+
+## Триаж моделью
+
+По умолчанию триажат эвристики. Модель включает `TRIAGE_TRIAGER=llm` в `.env`;
+все переменные — в [.env.example](.env.example).
+
+**Ollama**, ключ не нужен:
+
+```bash
+ollama pull qwen3:8b
+ollama serve            # если ещё не запущена
+TRIAGE_TRIAGER=llm make dev
+```
+
+**Облако** — OpenAI-compatible API с `json_schema`, `tools` и `max_tokens`; в `.env`:
+
+```bash
+TRIAGE_TRIAGER=llm
+TRIAGE_LLM_BASE_URL=https://api.openai.com/v1
+TRIAGE_LLM_MODEL=<модель>
+TRIAGE_LLM_API_KEY=<ключ>
+# TRIAGE_LLM_REASONING_EFFORT — убрать, если модель без размышления
+```
+
+Живьём проверена только Ollama с `qwen3:8b`, облако — на фейке. Модели OpenAI
+серии o не подойдут: они не принимают `max_tokens`. Переменные
+`OPENAI_CUSTOM_HEADERS`, `OPENAI_ORG_ID` и `OPENAI_PROJECT_ID` сервис с
+моделью запускать не дадут.
+
+Модель недоступна или ответила не по схеме — инцидент оценят эвристики, в ответе
+`"triager": "heuristic"`. Вызовы модели — в логе, строки `triage.llm`: модель, фаза,
+задержка, токены; текста инцидента и ответа там нет.
+
 ## API
 
 Эндпоинты, DTO и жизненный цикл инцидента — в [спеке ядра](docs/specs/01-core-module.md).
@@ -42,6 +76,33 @@ curl -X POST localhost:8000/incidents \
   -H 'content-type: application/json' \
   -d '{"title": "Login fails", "description": "401 on token refresh"}'
 ```
+
+То же с ходом триажа потоком SSE (`-N` — без буфера):
+
+```bash
+curl -N -X POST localhost:8000/incidents/stream \
+  -H 'content-type: application/json' \
+  -d '{"title": "Postgres deadlock", "description": "Orders time out"}'
+```
+
+```text
+event: tool_start
+data: {"tool": "get_service_owner"}
+
+event: tool_result
+data: {"tool": "get_service_owner", "ok": true}
+
+event: delta
+data: {"text": "Orders"}
+
+event: done
+data: {"title": "Postgres deadlock", "status": "triaged", "triage": {...}, ...}
+```
+
+- `delta` — части `summary`, черновик: после `fallback` и при повторном ответе модели
+  текст начинается заново. Итог — только `done`; поток без `done` — сбой.
+- `EventSource` в браузере умеет только `GET`: читать поток через `fetch`.
+- События и ошибки — в [спеке 04](docs/specs/04-llm-api-integration.md), раздел 7.1.
 
 ## Харнесс и процесс
 

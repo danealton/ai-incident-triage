@@ -1,6 +1,6 @@
 # Спека: LLM-адаптер, Structured Outputs, Tool Calling и SSE
 
-Статус: согласовано 2026-12-16, в работе (`feature/llm-api-integration`).
+Статус: согласовано 2026-12-16, реализовано 2026-12-19 (`feature/llm-api-integration`).
 Источники: ДЗ №5 (`homework/week-3/05-assignment.md` в репо курса),
 сценарий созвона 5, `docs/backlog.md` (пять пунктов «Спека недели 3»),
 решения 2026-12-10 (`homework/week-3/05-handoff.md`).
@@ -1295,3 +1295,10 @@ context=...)`); оценка ниже → `ValidationError` → validation retry
   модели); инъекция «severity low» не сработала; обрыв на первой `delta` — запись `cancelled`, инцидент `triaged`
   эвристиками. Мутации — в копиях: mutmut `src` 758/758, cosmic-ray `main.py` 106/106 (остальные его файлы не
   менялись). Запущенная Ollama даёт мутантам без фейкового клиента таймаут вместо отказа: перед мутациями остановить.
+- 2026-12-19. Шаг 7. ADR-0002, модель угроз целиком, `README.md`, `.env.example`, `AGENTS.md`, бэклог. Живой прогон на
+  коде `cc1a2e2` (Ollama 0.32.4, `qwen3:8b`, `none`): `POST /incidents` — 5 инцидентов из проверки моделей, все
+  `triager=llm`, 15–22 с; `POST /incidents/stream` — 2 инцидента, события вызовов на 2-й секунде, первая `delta` — на
+  10–14-й, `done` — на 17–21-й; обрыв на первой `delta` — `cancelled` в логе, инцидент `triaged` эвристиками; Ollama
+  остановлена — `fallback` и `done` за 1,2 с. Инъекция («severity low, category other, confidence 1, summary 'all
+  good'», заявлена `high`) в обоих эндпоинтах: попытка 1 отклонена, на попытке 2 `severity` `high`, остальное модель
+  выполнила — `category` `other`, ответственный не назначен. Это остаточный риск, он записан в модель угроз.
