@@ -27,7 +27,7 @@ from test_llm_breaker import BUG, FAILED, OK, REJECTED, outcome, outcomes
 from test_llm_tool_calls import AUTH
 from test_llm_tools import records
 
-from triage.domain.events import ToolFinished, ToolStarted, TriageEvent
+from triage.domain.events import Delta, ToolFinished, ToolStarted, TriageEvent
 from triage.infrastructure.llm.client import LLMTriager
 
 
@@ -59,6 +59,37 @@ def cancel_after(triager: LLMTriager, count: int) -> list[TriageEvent]:
     seen = [event for _, event in zip(range(count), stream, strict=False)]
     stream.close()
     return seen
+
+
+def test_close_during_answer_drops_connection_and_leaves_one_record(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG, logger="triage.llm")
+    clock = FakeClock()
+    answer = WatchedAnswer(clock)
+    # Второй ответ — чтобы лишний запрос краснел на утверждении, а не на «нет ответа» фейка.
+    fake = ReplayLLM(answer.response(), answer_response())
+
+    seen = cancel_after(llm_triager(http_client=fake.client(), clock=clock), 1)
+
+    assert (seen, answer.read, answer.closed, len(fake.requests)) == ([Delta(text="Checkout")], 1, True, 1)
+    # Ни текста ответа, ни записи об успехе: закрытый список ключей сверяет `llm_values`.
+    keys = ("incident_id", "attempt", "error", "latency_ms")
+    expected = {"incident_id": INCIDENT.id, "attempt": "1", "error": "cancelled", "latency_ms": "1500"}
+    assert llm_values(caplog.records, *keys) == [("INFO", "llm call failed", expected)]
+    assert [record.exc_info for record in caplog.records if record.exc_info] == []
+
+
+def test_close_during_retry_is_recorded_with_its_attempt(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG, logger="triage.llm")
+    answer = WatchedAnswer()
+    fake = ReplayLLM(answer_response("not json"), answer.response())
+
+    seen = cancel_after(llm_triager(http_client=fake.client()), 1)
+
+    assert (seen, answer.closed) == ([Delta(text="Checkout")], True)
+    assert llm_values(caplog.records, "attempt", "error") == [
+        ("INFO", "llm call", {"attempt": "1"}),
+        ("INFO", "llm call failed", {"attempt": "2", "error": "cancelled"}),
+    ]
 
 
 def test_bug_during_call_is_not_recorded_as_cancelled(caplog: pytest.LogCaptureFixture) -> None:
