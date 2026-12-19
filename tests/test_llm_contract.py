@@ -123,11 +123,36 @@ def test_broken_stream_frame_raises_contract_error_without_retry(items: list[dic
     assert outcome(LLMTriager(ExplicitSettings(), http_client=fake.client())) == BROKEN
 
 
+def off_schema(**fields: Any) -> Callable[[], httpx2.Response]:
+    """Ответ `MODEL_ANSWER` с заменой полей; `None` — поле убрано."""
+    answer = {key: value for key, value in {**MODEL_ANSWER, **fields}.items() if value is not None}
+    return lambda: answer_response(json.dumps(answer))
+
+
 # Ответ модели не по схеме (спека 3.3): невалидный JSON в `content` (не битый кадр), значение не из схемы, пустой ответ.
 OFF_SCHEMA_ANSWERS = [
     pytest.param(lambda: answer_response("not json"), id="not-json"),
-    pytest.param(lambda: answer_response(json.dumps({**MODEL_ANSWER, "category": "databse"})), id="wrong-category"),
+    pytest.param(off_schema(category="databse"), id="wrong-category"),
     pytest.param(lambda: chunks_response([]), id="empty-stream"),
+    # Обоснование модели (спека 3.1): обязательно и ограничено.
+    pytest.param(off_schema(reasoning=None), id="no-reasoning"),
+    pytest.param(off_schema(reasoning=""), id="reasoning-empty"),
+    pytest.param(off_schema(reasoning="r" * 601), id="reasoning-601"),
+    # Лишний ключ (`additionalProperties: false`).
+    pytest.param(off_schema(INVENTED=1), id="extra-key"),
+    # Границы полей результата: без них в схеме ответа `TriageResult(...)` падал вне validation retry — 500.
+    pytest.param(off_schema(summary=""), id="summary-empty"),
+    pytest.param(off_schema(summary="s" * 201), id="summary-201"),
+    pytest.param(off_schema(suggested_actions=[]), id="actions-0"),
+    pytest.param(off_schema(suggested_actions=["a"] * 6), id="actions-6"),
+    pytest.param(off_schema(suggested_actions=[""]), id="action-empty"),
+    pytest.param(off_schema(suggested_actions=["a" * 201]), id="action-201"),
+    pytest.param(off_schema(confidence=-0.01), id="confidence-below-0"),
+    pytest.param(off_schema(confidence=1.01), id="confidence-above-1"),
+    # Литералы NaN/Infinity — не JSON по RFC, но json.dumps и парсер pydantic их знают.
+    pytest.param(off_schema(confidence=float("nan")), id="confidence-nan"),
+    pytest.param(off_schema(confidence=float("inf")), id="confidence-infinity"),
+    pytest.param(off_schema(confidence=float("-inf")), id="confidence-minus-infinity"),
 ]
 
 
@@ -136,6 +161,49 @@ def test_answer_off_schema_is_retried_once_and_second_answer_is_the_result(first
     fake = ReplayLLM(first(), answer_response())
 
     assert (outcome(LLMTriager(ExplicitSettings(), http_client=fake.client())), len(fake.requests)) == (OK, 2)
+
+
+LIMITS = ("type", "minLength", "maxLength", "minItems", "maxItems", "minimum", "maximum")
+
+
+def limits(prop: dict[str, Any]) -> dict[str, Any]:
+    """Тип и границы свойства JSON Schema — то, что strict-режим провайдера применяет к ответу."""
+    return {key: value for key, value in prop.items() if key in LIMITS}
+
+
+def test_request_asks_strict_json_schema_of_answer() -> None:
+    fake = ReplayLLM(answer_response())
+
+    LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(INCIDENT)
+
+    response_format = json.loads(fake.requests[0].content).get("response_format") or {}
+    schema = response_format.get("json_schema", {}).get("schema", {})
+    properties = schema.get("properties", {})
+    fields = ["reasoning", "severity", "category", "summary", "suggested_actions", "confidence"]
+    # Сравнение со схемой модели — проводка; литералы — содержание схемы, не выводимое из реализации:
+    # порядок полей (обоснование до вердикта; сравнение словарей порядок не видит), типы и границы.
+    assert (
+        response_format,
+        list(properties),
+        schema.get("additionalProperties"),
+        set(schema.get("required", [])),
+        {name: limits(prop) for name, prop in properties.items()},
+        limits(properties.get("suggested_actions", {}).get("items", {})),
+    ) == (
+        {"type": "json_schema", "json_schema": {"name": "triage", "strict": True, "schema": LLMTriage.model_json_schema()}},
+        fields,
+        False,
+        set(fields),
+        {
+            "reasoning": {"type": "string", "minLength": 1, "maxLength": 600},
+            "severity": {},
+            "category": {},
+            "summary": {"type": "string", "minLength": 1, "maxLength": 200},
+            "suggested_actions": {"type": "array", "minItems": 1, "maxItems": 5},
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        },
+        {"type": "string", "minLength": 1, "maxLength": 200},
+    )
 
 
 # Ответ на границах схемы `LLMTriage` (спека 3.1): одно поле на границе, остальное — из `MODEL_ANSWER`.
