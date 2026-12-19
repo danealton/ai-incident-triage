@@ -10,21 +10,25 @@ import httpx2
 import pytest
 from apps import ExplicitSettings
 from llm_fakes import (
+    REFUSAL_TEXT,
     ReplayLLM,
     answer_response,
     broken_frame_response,
     call_part,
     calling,
+    chunk,
     chunks_response,
     error_event_response,
     owner_call,
+    with_delta,
 )
 from llm_records import fields
 from test_llm import INCIDENT
 from test_llm_breaker import BROKEN, FAILED, OK, REJECTED, outcome, outcomes
 from test_llm_tools import adapter, bodies, records, without
 
-from triage.domain.models import Incident, Severity
+from triage.domain.models import Category, Incident, Severity
+from triage.domain.owners import OWNERS
 from triage.infrastructure.llm.client import LLMTriager
 
 # Компактный JSON, не как у `json.dumps`: в историю аргументы идут дословно.
@@ -118,7 +122,11 @@ def test_every_call_of_round_is_executed_under_its_own_id(deltas: list[list[dict
 
 
 # Вызов есть, когда он есть в дельтах, что бы ни говорил `finish_reason`; текст рядом с ним отбрасывается.
-@pytest.mark.parametrize(("text", "finish_reason"), [(None, "stop"), ("Let me look it up", "tool_calls")])
+# Остановка фазы вызов не отменяет: целые аргументы исполняются.
+@pytest.mark.parametrize(
+    ("text", "finish_reason"),
+    [(None, "stop"), ("Let me look it up", "tool_calls"), (None, "length"), (None, "content_filter")],
+)
 def test_call_is_executed_whatever_surrounds_it(text: str | None, finish_reason: str) -> None:
     reply = calling([call_part(0, AUTH, call_id="call_a")], text=text, finish_reason=finish_reason)
     fake = ReplayLLM(answer_response(), tools=[chunks_response(reply)])
@@ -127,6 +135,25 @@ def test_call_is_executed_whatever_surrounds_it(text: str | None, finish_reason:
 
     [answer] = bodies(fake.requests) or [{"messages": []}]
     assert (result, after_incident(answer)) == (OK, [called(("call_a", AUTH)), output("call_a", "oncall-auth")])
+
+
+def test_call_is_executed_next_to_refusal() -> None:
+    reply = calling([call_part(0, AUTH, call_id="call_a")])
+    fake = ReplayLLM(answer_response(), tools=[chunks_response([with_delta(chunk(), refusal=REFUSAL_TEXT), *reply])])
+
+    result = outcome(adapter(fake))
+
+    [answer] = bodies(fake.requests) or [{"messages": []}]
+    assert (result, after_incident(answer)) == (OK, [called(("call_a", AUTH)), output("call_a", "oncall-auth")])
+
+
+def test_bug_in_tool_is_not_reported_to_model_as_its_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Категория без строки в реестре — баг кода, а не вызова: исключение выходит наружу (спека 04, раздел 4.3).
+    monkeypatch.delitem(OWNERS, Category.AUTH)
+    fake = ReplayLLM(answer_response(), tools=[owner_call("call_a", "auth")])
+
+    with pytest.raises(KeyError):
+        adapter(fake).triage(INCIDENT)
 
 
 def three_rounds() -> ReplayLLM:
