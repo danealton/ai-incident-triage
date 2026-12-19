@@ -11,6 +11,7 @@ import openai
 import pydantic
 from openai.types import CompletionUsage
 from openai.types.chat import ChatCompletionChunk, ChatCompletionMessageParam
+from openai.types.shared_params import ResponseFormatJSONSchema
 
 from triage.domain.models import Incident, TriageResult, TriagerKind
 from triage.domain.owners import OWNERS
@@ -46,6 +47,12 @@ BROKEN_FRAME = "broken stream frame"
 INVALID_ANSWER = "invalid answer"
 # Попытки structured output (спека 04, раздел 3.3): ответ и один validation retry; номер — в записи `triage.llm`.
 ATTEMPTS = (1, 2)
+# Structured output (спека 04, раздел 3.1): схема `LLMTriage` в strict-режиме на каждой попытке; общий словарь
+# модуля — SDK его не меняет.
+RESPONSE_FORMAT: ResponseFormatJSONSchema = {
+    "type": "json_schema",
+    "json_schema": {"name": "triage", "strict": True, "schema": LLMTriage.model_json_schema()},
+}
 
 # Имя из спеки (раздел 2.3), а не __name__: по нему записи вызовов модели находят в логе.
 logger = logging.getLogger("triage.llm")
@@ -89,8 +96,9 @@ class LLMTriager:
         messages: list[ChatCompletionMessageParam] = [{"role": "user", "content": f"<incident>{data}</incident>"}]
         for attempt in ATTEMPTS:
             content = self._request(incident, messages, attempt)
-            # В `except` — только текст ошибок без `input` (ответа модели); повтор и `raise` — вне блока: иначе
-            # в `__context__` ошибки и в `sys.exc_info()` записи попытки 2 была бы ValidationError с ответом.
+            # В `except` — только текст ошибок без `input` (в `loc` бывает имя ключа из ответа — текст идёт только
+            # модели); повтор и `raise` — вне блока: иначе в `__context__` ошибки и в `sys.exc_info()` записи
+            # попытки 2 была бы ValidationError с ответом.
             try:
                 answer = LLMTriage.model_validate_json(content)
             except pydantic.ValidationError as invalid:
@@ -98,7 +106,11 @@ class LLMTriager:
             else:
                 return TriageResult(
                     incident_id=incident.id,
-                    **answer.model_dump(),
+                    severity=answer.severity,
+                    category=answer.category,
+                    summary=answer.summary,
+                    suggested_actions=answer.suggested_actions,
+                    confidence=answer.confidence,
                     assignee=OWNERS[answer.category],
                     triager=TriagerKind.LLM,
                 )
@@ -120,6 +132,7 @@ class LLMTriager:
                 temperature=0,
                 # None ушёл бы в тело как null: облачной модели без reasoning параметр не нужен.
                 reasoning_effort=openai.omit if self._reasoning_effort is None else self._reasoning_effort,
+                response_format=RESPONSE_FORMAT,
                 stream=True,
                 # Без опции Ollama не шлёт usage в стриме; с ней — отдельным последним чанком без choices.
                 stream_options={"include_usage": True},

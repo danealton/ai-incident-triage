@@ -190,18 +190,19 @@
 - `BROKEN_FRAME = 'broken stream frame'`
 - `INVALID_ANSWER = 'invalid answer'`
 - `ATTEMPTS = (1, 2)`
+- `RESPONSE_FORMAT: ResponseFormatJSONSchema = …`
 - `logger = logging.getLogger('triage.llm')`
 
 ### Классы
 
-- **`class LLMTriager`** (L54) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
+- **`class LLMTriager`** (L61) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L57 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L84 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L64 |
+| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L91 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 
@@ -215,12 +216,14 @@
 
 ### Классы
 
-- **`class LLMTriage(BaseModel)`** (L8) — Поля, которые выбирает модель; `incident_id`, `assignee` и `triager` ставит адаптер (LLM05).
+- **`class LLMTriage(BaseModel)`** (L10) — Поля, которые выбирает модель; `incident_id`, `assignee` и `triager` ставит адаптер (LLM05).
+  - `model_config = ConfigDict(extra='forbid')`
+  - `reasoning: str = Field(min_length=1, max_length=600)`
   - `severity: Severity`
   - `category: Category`
-  - `summary: str`
-  - `suggested_actions: list[str]`
-  - `confidence: float`
+  - `summary: str = Field(min_length=1, max_length=200)`
+  - `suggested_actions: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(min_length=1, max_length=5)`
+  - `confidence: float = Field(ge=0, le=1)`
 
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 

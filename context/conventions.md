@@ -30,8 +30,10 @@
 - Ошибки LLM-адаптера: в `except` — только запоминание ошибки (и учёт в breaker'е), запись и `raise` — после
   `try`. Исключение SDK хранит тело ответа (`.body`, `.response`) или кадр (`.doc`, `.object`): `raise` внутри
   `except`, даже `from None`, оставил бы его в `__context__`, запись — в `sys.exc_info()` handler'а трекера.
-  Запоминанием считается и производное значение без тела и ответа (текст ошибок `ValidationError` без `input`
-  для validation retry); повторный запрос — тоже после `try`: `ValidationError` хранит ответ модели.
+  Запоминанием считается и производное значение без тела ответа (текст ошибок `ValidationError` без `input`
+  для validation retry; в `loc` ошибки `extra_forbidden` — имя ключа, придуманного моделью, поэтому текст идёт
+  только модели, не в записи и сообщения ошибок); повторный запрос — тоже после `try`: `ValidationError`
+  хранит ответ модели.
 - Широкий `except Exception` / `BaseException` запрещает `ruff` (`BLE`). Узкий `except`
   (например, `ValueError`) вокруг чтения стрима или разбора ответа `BLE` не ловит: перехват битого кадра —
   ровно `(json.JSONDecodeError, UnicodeDecodeError)`, замена на `ValueError` тесты не роняет — держится на ревью.
