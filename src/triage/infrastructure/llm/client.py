@@ -131,11 +131,7 @@ class LLMTriager:
             # По вызовам, а не по `finish_reason`: его значение — дело провайдера.
             if not reply.tool_calls:
                 break
-            messages = [
-                *messages,
-                {"role": "assistant", "tool_calls": reply.tool_calls},
-                *(_tool_message(call) for call in reply.tool_calls),
-            ]
+            messages = [*messages, *_executed(reply.tool_calls)]
         return messages
 
     def _answer(self, incident: Incident, messages: list[ChatCompletionMessageParam]) -> TriageResult:
@@ -267,9 +263,16 @@ class LLMTriager:
         return round((self._clock() - start) * 1000)
 
 
-def _tool_message(call: ChatCompletionMessageFunctionToolCallParam) -> ChatCompletionToolMessageParam:
-    """Вывод инструмента для модели — ответ на её вызов `id`."""
-    return {"role": "tool", "tool_call_id": call["id"], "content": run_tool(call["function"]["arguments"])}
+def _executed(calls: list[ChatCompletionMessageFunctionToolCallParam]) -> list[ChatCompletionMessageParam]:
+    """Вызовы раунда и вывод на каждый — сообщения истории."""
+    history: list[ChatCompletionMessageFunctionToolCallParam] = []
+    outputs: list[ChatCompletionToolMessageParam] = []
+    for call in calls:
+        name = call["function"]["name"]
+        run = run_tool(name, call["function"]["arguments"])
+        history.append({**call, "function": {"name": name, "arguments": run.arguments}})
+        outputs.append({"role": "tool", "tool_call_id": call["id"], "content": run.output})
+    return [{"role": "assistant", "tool_calls": history}, *outputs]
 
 
 def _add_part(calls: dict[int, ChatCompletionMessageFunctionToolCallParam], part: ChoiceDeltaToolCall) -> None:

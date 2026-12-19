@@ -264,11 +264,17 @@
 
 - `TOOLS: list[ChatCompletionFunctionToolParam] = …`
 
+### Классы
+
+- **`class ToolRun(NamedTuple)`** (L25) — Итог вызова: `arguments` — для истории, `output` — вывод для модели.
+  - `arguments: str`
+  - `output: str`
+
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `run_tool` | `run_tool(arguments: str) -> str` | — | L23 |
+| `run_tool` | `run_tool(name: str, arguments: str) -> ToolRun` | — | L35 |
 
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 
