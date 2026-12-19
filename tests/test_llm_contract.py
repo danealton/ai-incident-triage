@@ -133,6 +133,8 @@ def off_schema(**fields: Any) -> Callable[[], httpx2.Response]:
 OFF_SCHEMA_ANSWERS = [
     pytest.param(lambda: answer_response("not json"), id="not-json"),
     pytest.param(off_schema(category="databse"), id="wrong-category"),
+    # Вне шкалы: сравнить с заявленной нельзя — обычная ошибка схемы, а не сбой сравнения.
+    pytest.param(off_schema(severity="urgent"), id="wrong-severity"),
     pytest.param(lambda: chunks_response([]), id="empty-stream"),
     # Обоснование модели (спека 3.1): обязательно и ограничено.
     pytest.param(off_schema(reasoning=None), id="no-reasoning"),
