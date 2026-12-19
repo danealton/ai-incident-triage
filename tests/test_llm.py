@@ -224,10 +224,14 @@ def test_sends_incident_fields_inside_incident_tags() -> None:
 
     [request] = fake.requests
     [user] = [m for m in json.loads(request.content)["messages"] if m["role"] == "user"]
-    tagged = re.search(r"<incident>(.*)</incident>", user["content"], flags=re.DOTALL)
+    tagged = re.fullmatch(r"<incident>(.*)</incident>", user["content"], flags=re.DOTALL)
     assert tagged is not None
-    fields = ("Checkout fails", "deadlock detected in orders", "pagerduty", "medium")
-    assert [value for value in fields if value not in tagged.group(1)] == []
+    assert json.loads(tagged.group(1)) == {
+        "title": "Checkout fails",
+        "description": "deadlock detected in orders",
+        "source": "pagerduty",
+        "severity": "medium",
+    }
 
 
 def test_never_sends_incident_id_to_model() -> None:
