@@ -145,17 +145,34 @@ class TrickleStream(httpx2.SyncByteStream):
             yield self._body[index : index + 1]
 
 
+def asks_tools(request: httpx2.Request) -> bool:
+    """Запрос фазы инструментов (спека 04, раздел 4.2): в теле есть `tools`."""
+    return "tools" in json.loads(request.content)
+
+
+def no_tool_calls() -> httpx2.Response:
+    """Модель не просит инструментов: фаза окончена, текст — не ответ."""
+    return answer_response("no lookups needed")
+
+
 class FakeLLM:
-    """Отвечает на каждый запрос текстом `text` в SSE и запоминает запросы."""
+    """Отвечает на каждый запрос текстом `text` в SSE и запоминает запросы.
+
+    Запросы фазы инструментов — отдельно, в `tool_requests`: на них модель инструментов не просит.
+    """
 
     def __init__(self, text: str = json.dumps(MODEL_ANSWER)) -> None:
         self.requests: list[httpx2.Request] = []
+        self.tool_requests: list[httpx2.Request] = []
         self._text = text
 
     def client(self) -> httpx2.Client:
         return httpx2.Client(transport=httpx2.MockTransport(self._respond))
 
     def _respond(self, request: httpx2.Request) -> httpx2.Response:
+        if asks_tools(request):
+            self.tool_requests.append(request)
+            return no_tool_calls()
         self.requests.append(request)
         return answer_response(self._text, include_usage=wants_usage(request))
 
@@ -211,10 +228,12 @@ class ReplayLLM:
 
     `on_request[k]` вызывается на k-м запросе (с 1) после выбора ответа на него, пока вызов в полёте:
     вложенные вызовы получают следующие заготовки — ответы идут в порядке поступления запросов.
+    Запросы фазы инструментов заготовок и номеров не тратят: они в `tool_requests`, модель инструментов не просит.
     """
 
     def __init__(self, *responses: httpx2.Response, on_request: dict[int, Callable[[], None]] | None = None) -> None:
         self.requests: list[httpx2.Request] = []
+        self.tool_requests: list[httpx2.Request] = []
         self._responses = iter(responses)
         self._on_request = on_request or {}
 
@@ -222,6 +241,9 @@ class ReplayLLM:
         return httpx2.Client(transport=httpx2.MockTransport(self._respond))
 
     def _respond(self, request: httpx2.Request) -> httpx2.Response:
+        if asks_tools(request):
+            self.tool_requests.append(request)
+            return no_tool_calls()
         self.requests.append(request)
         response = next(self._responses, None)
         if response is None:
@@ -276,16 +298,21 @@ class ScriptedLLM:
     """Отвечает по сценарию: статус — отказ, None — успешный ответ; запоминает запросы.
 
     Запрос сверх сценария роняет тест: `pytest.fail` — BaseException, SDK его не перехватит.
+    Запросы фазы инструментов — вне сценария, в `tool_requests`.
     """
 
     def __init__(self, steps: list[int | None]) -> None:
         self.requests: list[httpx2.Request] = []
+        self.tool_requests: list[httpx2.Request] = []
         self._steps = iter(steps)
 
     def client(self) -> httpx2.Client:
         return httpx2.Client(transport=httpx2.MockTransport(self._respond))
 
     def _respond(self, request: httpx2.Request) -> httpx2.Response:
+        if asks_tools(request):
+            self.tool_requests.append(request)
+            return no_tool_calls()
         self.requests.append(request)
         step = next(self._steps, "exhausted")
         if isinstance(step, str):
