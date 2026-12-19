@@ -41,9 +41,9 @@ make dev                # uvicorn --factory --reload на :8000, настрой�
 **Ollama**, ключ не нужен:
 
 ```bash
+ollama serve            # если ещё не запущена; в отдельном терминале
 ollama pull qwen3:8b
-ollama serve            # если ещё не запущена
-TRIAGE_TRIAGER=llm make dev
+TRIAGE_TRIAGER=llm TRIAGE_LLM_REASONING_EFFORT=none make dev   # с размышлением — в 3–5 раз медленнее
 ```
 
 **Облако** — OpenAI-compatible API с `json_schema`, `tools` и `max_tokens`; в `.env`:
@@ -56,8 +56,8 @@ TRIAGE_LLM_API_KEY=<ключ>
 # TRIAGE_LLM_REASONING_EFFORT — убрать, если модель без размышления
 ```
 
-Живьём проверена только Ollama с `qwen3:8b`, облако — на фейке. Модели OpenAI
-серии o не подойдут: они не принимают `max_tokens`. Переменные
+Живьём проверена только Ollama с `qwen3:8b`, облако — на фейке. Не подойдут
+модели, которые не принимают `max_tokens`, — по документации SDK это серия o у OpenAI. Переменные
 `OPENAI_CUSTOM_HEADERS`, `OPENAI_ORG_ID` и `OPENAI_PROJECT_ID` сервис с
 моделью запускать не дадут.
 
@@ -99,8 +99,9 @@ event: done
 data: {"title": "Postgres deadlock", "status": "triaged", "triage": {...}, ...}
 ```
 
-- `delta` — части `summary`, черновик: после `fallback` и при повторном ответе модели
-  текст начинается заново. Итог — только `done`; поток без `done` — сбой.
+- `delta` — части `summary`, черновик. После `fallback` их больше не будет; если модель
+  отвечает повторно, они идут с начала без отдельного события. Итог — только `done`;
+  поток без `done` — сбой.
 - `EventSource` в браузере умеет только `GET`: читать поток через `fetch`.
 - События и ошибки — в [спеке 04](docs/specs/04-llm-api-integration.md), раздел 7.1.
 

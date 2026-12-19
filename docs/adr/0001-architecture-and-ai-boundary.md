@@ -1,6 +1,6 @@
 # ADR-0001: слои и порт под AI-триаж
 
-- **Status:** Accepted
+- **Status:** Accepted; сигнатуру порта `Triager` (пункт 2) изменил [ADR-0002](0002-llm-adapter.md)
 - **Date:** 2026-12-04, спека — [03-architecture-security.md](../specs/03-architecture-security.md)
 
 ## Context

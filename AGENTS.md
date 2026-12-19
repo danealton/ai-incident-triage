@@ -71,7 +71,7 @@ Read it before writing the spec for a new week; remove an item in the PR that do
 - `make check` — fast gate: lint (incl. `ruff` `S` security rules) + typecheck + layer boundaries + tests under coverage (incl. Hypothesis properties) + docs-check. **Must pass before every commit**
   (the only exception is a TDD red commit, see Git workflow).
 - `make check-full` — `make check` + dependency audit + secrets scan of git history + mutation testing
-  (~4.5 min). **Must pass before every push to a PR**;
+  (~9 min). **Must pass before every push to a PR**;
   CI runs it on every PR and push to `main` (`.github/workflows/check.yml`).
 - `make boundaries` — `lint-imports`: layer contracts from `pyproject.toml`. Layers `main` → `infrastructure` →
   `application` → `domain`, exhaustive: every new module in `triage` must belong to a layer. Domain and
