@@ -1,8 +1,13 @@
 """Приложение и настройки для тестов: только явные значения, без `.env` и `TRIAGE_*` из окружения."""
 
+import time
+from collections.abc import Callable
+
+import httpx2
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
 
 from triage.infrastructure.config import Settings
+from triage.infrastructure.llm.client import LLMTriager
 from triage.main import create_app
 
 
@@ -19,6 +24,16 @@ class ExplicitSettings(Settings):
         file_secret_settings: PydanticBaseSettingsSource,
     ) -> tuple[PydanticBaseSettingsSource, ...]:
         return (init_settings,)
+
+
+def llm_triager(
+    settings: Settings | None = None,
+    *,
+    http_client: httpx2.Client,
+    clock: Callable[[], float] = time.monotonic,
+) -> LLMTriager:
+    """LLM-адаптер на фейке транспорта; сборка — в одном месте, настройки — умолчания `Settings`."""
+    return LLMTriager(settings or ExplicitSettings(), http_client=http_client, clock=clock)
 
 
 # Общее приложение тестов HTTP: собрано фабрикой из явных настроек.

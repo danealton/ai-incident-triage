@@ -9,7 +9,7 @@ from typing import Any
 import httpx2
 import pydantic
 import pytest
-from apps import ExplicitSettings
+from apps import llm_triager
 from llm_fakes import (
     BROKEN_FRAME,
     INVALID_UTF8_FRAME,
@@ -40,7 +40,6 @@ from test_llm_breaker import (
 )
 
 from triage.domain.models import Incident, Severity, TriageResult, TriagerKind
-from triage.infrastructure.llm.client import LLMTriager
 from triage.infrastructure.llm.schemas import LLMTriage
 
 ANSWER = streamed(json.dumps(MODEL_ANSWER))
@@ -51,7 +50,7 @@ def test_empty_refusal_in_every_chunk_is_not_a_refusal(empty: str | None) -> Non
     # OpenAI шлёт `refusal: null` в каждой дельте; пустая строка — тоже не отказ (спека 3.3: «не пуст»).
     fake = ReplayLLM(chunks_response([with_delta(item, refusal=empty) for item in ANSWER]))
 
-    result = LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(INCIDENT)
+    result = llm_triager(http_client=fake.client()).triage(INCIDENT)
 
     assert (result.triager, result.summary) == (TriagerKind.LLM, MODEL_ANSWER["summary"])
 
@@ -61,7 +60,7 @@ def test_empty_refusal_in_every_chunk_is_not_a_refusal(empty: str | None) -> Non
 def test_other_finish_reason_leaves_answer_to_parsing(reason: str | None) -> None:
     fake = ReplayLLM(chunks_response([*ANSWER[:-1], chunk(finish_reason=reason)]))
 
-    result = LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(INCIDENT)
+    result = llm_triager(http_client=fake.client()).triage(INCIDENT)
 
     assert (result.triager, result.summary) == (TriagerKind.LLM, MODEL_ANSWER["summary"])
 
@@ -102,7 +101,7 @@ def test_answer_that_retry_cannot_fix_raises_contract_error_without_retry(
     # Без повтора — страж на validation retry (цикл 4b): второй запрос фейк роняет pytest.fail.
     fake = ReplayLLM(chunks_response(items))
 
-    assert outcome(LLMTriager(ExplicitSettings(), http_client=fake.client())) == error
+    assert outcome(llm_triager(http_client=fake.client())) == error
 
 
 # Кадр, который не декодируется (спека 3.3): нарушение протокола, а не ответ модели — без validation retry.
@@ -121,7 +120,7 @@ BROKEN_FRAMES = [
 def test_broken_stream_frame_raises_contract_error_without_retry(items: list[dict[str, Any]], frame: bytes) -> None:
     fake = ReplayLLM(broken_frame_response(items, frame))
 
-    assert outcome(LLMTriager(ExplicitSettings(), http_client=fake.client())) == BROKEN
+    assert outcome(llm_triager(http_client=fake.client())) == BROKEN
 
 
 def off_schema(**fields: Any) -> Callable[[], httpx2.Response]:
@@ -163,7 +162,7 @@ OFF_SCHEMA_ANSWERS = [
 def test_answer_off_schema_is_retried_once_and_second_answer_is_the_result(first: Callable[[], httpx2.Response]) -> None:
     fake = ReplayLLM(first(), answer_response())
 
-    assert (outcome(LLMTriager(ExplicitSettings(), http_client=fake.client())), len(fake.requests)) == (OK, 2)
+    assert (outcome(llm_triager(http_client=fake.client())), len(fake.requests)) == (OK, 2)
 
 
 LIMITS = ("type", "minLength", "maxLength", "minItems", "maxItems", "minimum", "maximum")
@@ -178,7 +177,7 @@ def test_schema_of_answer_carries_no_developer_notes() -> None:
     # Docstring модели pydantic кладёт в `description` схемы: пояснение для разработчика ушло бы провайдеру.
     fake = ReplayLLM(answer_response())
 
-    LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(INCIDENT)
+    llm_triager(http_client=fake.client()).triage(INCIDENT)
 
     schema = json.loads(fake.requests[0].content)["response_format"]["json_schema"]["schema"]
     assert schema.get("description") is None
@@ -187,7 +186,7 @@ def test_schema_of_answer_carries_no_developer_notes() -> None:
 def test_request_asks_strict_json_schema_of_answer() -> None:
     fake = ReplayLLM(answer_response())
 
-    LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(INCIDENT)
+    llm_triager(http_client=fake.client()).triage(INCIDENT)
 
     response_format = json.loads(fake.requests[0].content).get("response_format") or {}
     schema = response_format.get("json_schema", {}).get("schema", {})
@@ -238,7 +237,7 @@ def test_answer_on_schema_boundary_is_accepted_without_retry(field: dict[str, An
     # Второй ответ — чтобы суженная граница краснела на утверждении `(OK, 2)`, а не на «нет ответа» фейка.
     fake = ReplayLLM(answer_response(json.dumps({**MODEL_ANSWER, **field})), answer_response())
 
-    assert (outcome(LLMTriager(ExplicitSettings(), http_client=fake.client())), len(fake.requests)) == (OK, 1)
+    assert (outcome(llm_triager(http_client=fake.client())), len(fake.requests)) == (OK, 1)
 
 
 def declared(severity: Severity) -> Incident:
@@ -264,7 +263,7 @@ NOT_BELOW_DECLARED = [
 def test_severity_not_below_declared_is_accepted_without_retry(stated: Severity, answer: Severity) -> None:
     # Второй ответ — чтобы отвергнутая оценка краснела на утверждении `(OK, 2)`, а не на «нет ответа» фейка.
     fake = ReplayLLM(rated(answer), rated(Severity.CRITICAL))
-    triager = LLMTriager(ExplicitSettings(), http_client=fake.client())
+    triager = llm_triager(http_client=fake.client())
 
     assert (outcome(triager, declared(stated)), len(fake.requests)) == (OK, 1)
 
@@ -296,7 +295,7 @@ def test_retry_request_repeats_first_and_adds_raw_answer_and_errors_without_inpu
         LLMTriage.model_validate_json(raw, context={"declared": INCIDENT.severity})
     errors = json.loads(invalid.value.json(include_input=False, include_url=False))
 
-    outcome(LLMTriager(ExplicitSettings(), http_client=fake.client()), incident)
+    outcome(llm_triager(http_client=fake.client()), incident)
 
     bodies = [json.loads(request.content) for request in fake.requests]
     original, retry = bodies[0], (bodies[1:] or [{}])[0]
@@ -327,7 +326,7 @@ def test_severity_below_declared_is_retried_and_second_answer_is_the_result(stat
     # Второй ответ выше заявленной (кроме critical): результат — оценка модели, а не подставленная заявленная.
     fake = ReplayLLM(rated(answer), rated(Severity.CRITICAL))
 
-    result = LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(declared(stated))
+    result = llm_triager(http_client=fake.client()).triage(declared(stated))
 
     assert (result.severity, len(fake.requests)) == (Severity.CRITICAL, 2)
 
@@ -346,7 +345,7 @@ def test_severity_below_declared_shares_single_retry_with_other_errors(
 ) -> None:
     # Третий ответ — чтобы лишний запрос краснел на утверждении, а не на «нет ответа» фейка.
     fake = ReplayLLM(*answers(), rated(Severity.CRITICAL))
-    triager = LLMTriager(ExplicitSettings(), http_client=fake.client())
+    triager = llm_triager(http_client=fake.client())
 
     assert (outcome(triager, declared(Severity.HIGH)), len(fake.requests)) == (INVALID_ANSWER, 2)
 
@@ -356,7 +355,7 @@ def test_retry_names_declared_severity_along_with_other_errors_without_input(sta
     # Две ошибки в одном ответе: повтор один, поэтому модель должна узнать об обеих сразу.
     fake = ReplayLLM(rated(Severity.LOW, category="databse"), rated(Severity.CRITICAL))
 
-    outcome(LLMTriager(ExplicitSettings(), http_client=fake.client()), declared(stated))
+    outcome(llm_triager(http_client=fake.client()), declared(stated))
 
     bodies = [json.loads(request.content) for request in fake.requests]
     feedback = (bodies[1:] or [{}])[0].get("messages", [{}])[-1]
@@ -387,7 +386,7 @@ def test_severity_is_checked_against_its_own_incident(
     stated: list[Severity], answers: list[Severity], expected: list[tuple[str, int]]
 ) -> None:
     fake = ReplayLLM(*(rated(answer) for answer in answers))
-    triager = LLMTriager(ExplicitSettings(), http_client=fake.client())
+    triager = llm_triager(http_client=fake.client())
 
     assert [(outcome(triager, declared(severity)), len(fake.requests)) for severity in stated] == expected
 
@@ -401,7 +400,7 @@ def test_declared_severity_is_not_shared_with_nested_call_of_another_incident() 
         rated(Severity.CRITICAL),
         on_request={1: lambda: nested.append(outcome(triager, declared(Severity.LOW)))},
     )
-    triager = LLMTriager(ExplicitSettings(), http_client=fake.client())
+    triager = llm_triager(http_client=fake.client())
 
     assert (outcome(triager, declared(Severity.HIGH)), nested, len(fake.requests)) == (OK, [OK], 3)
 
@@ -410,7 +409,7 @@ def test_second_answer_off_schema_raises_contract_error_without_third_request() 
     # Третьего запроса нет: ReplayLLM роняет тест на запросе сверх заготовок.
     fake = ReplayLLM(answer_response("not json"), answer_response(OFF_SCHEMA))
 
-    assert outcome(LLMTriager(ExplicitSettings(), http_client=fake.client())) == INVALID_ANSWER
+    assert outcome(llm_triager(http_client=fake.client())) == INVALID_ANSWER
 
 
 # На попытке 2 — то же, что на первой: ответ, который повтор не исправит, битый кадр, отказ провайдера без ретраев SDK.
@@ -428,7 +427,7 @@ SECOND_ATTEMPT_FAILURES = [
 def test_failure_on_second_attempt_raises_its_own_error(second: Callable[[], httpx2.Response], error: str) -> None:
     fake = ReplayLLM(answer_response("not json"), second())
 
-    assert (outcome(LLMTriager(ExplicitSettings(), http_client=fake.client())), len(fake.requests)) == (error, 2)
+    assert (outcome(llm_triager(http_client=fake.client())), len(fake.requests)) == (error, 2)
 
 
 def test_retry_messages_are_not_shared_with_nested_call_of_another_incident() -> None:
@@ -441,7 +440,7 @@ def test_retry_messages_are_not_shared_with_nested_call_of_another_incident() ->
         answer_response(),
         on_request={1: lambda: nested.append(triager.triage(other))},
     )
-    triager = LLMTriager(ExplicitSettings(), http_client=fake.client())
+    triager = llm_triager(http_client=fake.client())
 
     result = outcome(triager)
 

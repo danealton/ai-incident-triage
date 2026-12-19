@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from apps import ExplicitSettings
+from apps import llm_triager
 from llm_fakes import (
     MODEL_ANSWER,
     USAGE_CHUNK,
@@ -34,7 +34,7 @@ from triage.infrastructure.llm.client import LLMTriager
 
 
 def adapter(fake: ReplayLLM) -> LLMTriager:
-    return LLMTriager(ExplicitSettings(), http_client=fake.client())
+    return llm_triager(http_client=fake.client())
 
 
 def bodies(requests: list[httpx2.Request]) -> list[dict[str, Any]]:
@@ -182,7 +182,7 @@ def test_logs_tools_phase_with_its_own_round_latency_and_tokens(caplog: pytest.L
         tools=[timed_response([*stopped("length"), USAGE_CHUNK], clock, 2.5)],
     )
 
-    LLMTriager(ExplicitSettings(), http_client=fake.client(), clock=clock).triage(INCIDENT)
+    llm_triager(http_client=fake.client(), clock=clock).triage(INCIDENT)
 
     call = "llm call incident_id=inc-7f3a9c model=qwen3:8b"
     assert records(caplog) == [
@@ -195,7 +195,7 @@ def test_logs_failed_answer_with_its_own_phase_after_tools_phase(caplog: pytest.
     caplog.set_level(logging.INFO, logger="triage.llm")
     fake = ReplayLLM(error_event_response())
 
-    result = outcome(LLMTriager(ExplicitSettings(), http_client=fake.client(), clock=FakeClock()))
+    result = outcome(llm_triager(http_client=fake.client(), clock=FakeClock()))
 
     _, failed = [*records(caplog), ""][:2]
     assert (result, failed) == (

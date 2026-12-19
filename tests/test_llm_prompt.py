@@ -5,18 +5,17 @@ import re
 from typing import Any
 
 import pytest
-from apps import ExplicitSettings
+from apps import llm_triager
 from llm_fakes import FakeLLM
 from test_llm import INCIDENT
 
 from triage.domain.models import Category, Incident, Severity
-from triage.infrastructure.llm.client import LLMTriager
 
 
 def sent_messages(incident: Incident) -> list[dict[str, Any]]:
     """Сообщения единственного запроса модели по инциденту."""
     fake = FakeLLM()
-    LLMTriager(ExplicitSettings(), http_client=fake.client()).triage(incident)
+    llm_triager(http_client=fake.client()).triage(incident)
     [request] = fake.requests
     messages: list[dict[str, Any]] = json.loads(request.content)["messages"]
     return messages

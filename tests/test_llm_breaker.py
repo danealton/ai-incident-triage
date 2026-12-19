@@ -8,7 +8,7 @@ from typing import Any
 import httpx2
 import pydantic
 import pytest
-from apps import ExplicitSettings
+from apps import ExplicitSettings, llm_triager
 from fastapi.testclient import TestClient
 from llm_fakes import (
     BROKEN_FRAME,
@@ -79,7 +79,7 @@ def clock() -> FakeClock:
 
 
 def adapter(fake: ReplayLLM | FailingLLM, clock: FakeClock) -> LLMTriager:
-    return LLMTriager(ExplicitSettings(), http_client=fake.client(), clock=clock)
+    return llm_triager(http_client=fake.client(), clock=clock)
 
 
 # Вид отказа и запросов на вызов: 503 и ConnectError SDK повторяет (3), остальные — нет (1).

@@ -10,7 +10,7 @@ from typing import Any, Literal
 
 import httpx2
 import pytest
-from apps import ExplicitSettings
+from apps import ExplicitSettings, llm_triager
 from llm_fakes import (
     BODY_MARKER,
     BROKEN_FRAME,
@@ -40,7 +40,6 @@ from test_llm import ADAPTER_FAILURES, CONFIGURED_KEY, INCIDENT, OFF_SCHEMA, UNC
 from test_llm_breaker import BROKEN, INVALID_ANSWER, LENGTH, REFUSED, outcome
 
 from triage.domain.errors import TriagerError
-from triage.infrastructure.llm.client import LLMTriager
 from triage.infrastructure.llm.errors import LLMUnavailableError
 
 ANSWER = streamed(json.dumps(MODEL_ANSWER))
@@ -135,7 +134,7 @@ def sleep_on_clock(clock: FakeClock, monkeypatch: pytest.MonkeyPatch) -> FakeClo
 
 
 def triaged(fake: ReplayLLM, clock: FakeClock) -> None:
-    LLMTriager(ExplicitSettings(), http_client=fake.client(), clock=clock).triage(INCIDENT)
+    llm_triager(http_client=fake.client(), clock=clock).triage(INCIDENT)
 
 
 def test_logs_successful_call_with_model_finish_reason_latency_and_tokens(
@@ -218,7 +217,7 @@ def test_logs_failed_call_once_with_error_and_latency(
     caplog_llm: pytest.LogCaptureFixture,
 ) -> None:
     fake = failing_llm(failure, clock=clock, seconds=0.2506)
-    triager = LLMTriager(ExplicitSettings(), http_client=fake.client(), clock=clock)
+    triager = llm_triager(http_client=fake.client(), clock=clock)
 
     with pytest.raises(LLMUnavailableError):
         triager.triage(INCIDENT)
@@ -253,7 +252,7 @@ def test_logs_failed_call_with_no_exception_being_handled(
     try:
         # Исключения без перехвата адаптером — только для красноты на сравнении; класс сверяет тест цепочки.
         with pytest.raises(UNCAUGHT):
-            LLMTriager(ExplicitSettings(), http_client=client()).triage(INCIDENT)
+            llm_triager(http_client=client()).triage(INCIDENT)
     finally:
         llm_logger.removeHandler(handler)
 
@@ -331,7 +330,7 @@ def test_no_log_record_carries_key_incident_answer_or_provider_body(
             fake = ReplayLLM(broken_frame_response(ANSWER[:2], INVALID_UTF8_FRAME))
         case _:
             fake = failing_llm(failure)
-    triager = LLMTriager(ExplicitSettings(llm_api_key=Secret(CONFIGURED_KEY)), http_client=fake.client())
+    triager = llm_triager(ExplicitSettings(llm_api_key=Secret(CONFIGURED_KEY)), http_client=fake.client())
 
     # Исключения без перехвата адаптером — чтобы тест краснел на предусловии, а не на исключении.
     with caplog.at_level(logging.DEBUG), contextlib.suppress(*UNCAUGHT):
@@ -347,7 +346,7 @@ def test_no_log_record_carries_key_incident_answer_or_provider_body(
 def test_logs_call_before_rejecting_truncated_answer(clock: FakeClock, caplog_llm: pytest.LogCaptureFixture) -> None:
     # Вызов модели удался, ответ обрезан лимитом: запись есть, затем ошибка контракта — до разбора ответа.
     truncated = [*stopped("length", json.dumps(MODEL_ANSWER)[:40]), USAGE_CHUNK]
-    triager = LLMTriager(ExplicitSettings(), http_client=ReplayLLM(chunks_response(truncated)).client(), clock=clock)
+    triager = llm_triager(http_client=ReplayLLM(chunks_response(truncated)).client(), clock=clock)
 
     assert (outcome(triager), llm_values(caplog_llm.records, "finish_reason")) == (
         LENGTH,
@@ -357,8 +356,8 @@ def test_logs_call_before_rejecting_truncated_answer(clock: FakeClock, caplog_ll
 
 def test_logs_call_before_rejecting_refusal(clock: FakeClock, caplog_llm: pytest.LogCaptureFixture) -> None:
     # Отказ модели — тоже ответ: запись успеха есть, затем ошибка контракта.
-    triager = LLMTriager(
-        ExplicitSettings(), http_client=ReplayLLM(chunks_response([*refused(), USAGE_CHUNK])).client(), clock=clock
+    triager = llm_triager(
+        http_client=ReplayLLM(chunks_response([*refused(), USAGE_CHUNK])).client(), clock=clock
     )
 
     assert (outcome(triager), llm_values(caplog_llm.records, "finish_reason")) == (
@@ -373,7 +372,7 @@ def test_logs_broken_frame_as_failed_call_with_latency_to_frame(
 ) -> None:
     # Часы сдвигаются перед битым кадром на 0,2506 с: латентность — до кадра, округлением (int дал бы 250).
     fake = ReplayLLM(timed_response(ANSWER[:2], clock, 0.2506, tail=frame))
-    triager = LLMTriager(ExplicitSettings(), http_client=fake.client(), clock=clock)
+    triager = llm_triager(http_client=fake.client(), clock=clock)
 
     result = outcome(triager)
 
@@ -391,7 +390,7 @@ def test_logs_each_call_with_empty_stream_before_validating_answer(
 ) -> None:
     # Провайдер закрыл стрим без единого чанка — дважды: вызовы были, значений нет (мутационный прогон цикла 4a2).
     fake = ReplayLLM(chunks_response([]), chunks_response([]))
-    triager = LLMTriager(ExplicitSettings(), http_client=fake.client(), clock=clock)
+    triager = llm_triager(http_client=fake.client(), clock=clock)
 
     result = outcome(triager)
 
@@ -428,7 +427,7 @@ def test_logs_each_attempt_with_its_own_number_latency_and_tokens(
         timed_response([*streamed("not json"), usage_chunk(10, 20)], clock, 2.5),
         timed_response(second, clock, 1.0),
     )
-    triager = LLMTriager(ExplicitSettings(), http_client=fake.client(), clock=clock)
+    triager = llm_triager(http_client=fake.client(), clock=clock)
 
     triaged_with = outcome(triager)
 
@@ -451,7 +450,7 @@ def test_logs_failure_on_second_attempt_with_its_number_and_latency(
         timed_response([], clock, 1.0, tail=sse_body([ERROR_BODY])),
     )
 
-    result = outcome(LLMTriager(ExplicitSettings(), http_client=fake.client(), clock=clock))
+    result = outcome(llm_triager(http_client=fake.client(), clock=clock))
 
     assert (result, llm_values(caplog_llm.records, "attempt", "error", "latency_ms")) == (
         "APIError",

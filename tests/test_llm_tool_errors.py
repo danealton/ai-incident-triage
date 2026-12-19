@@ -6,7 +6,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from apps import ExplicitSettings
+from apps import llm_triager
 from llm_fakes import (
     ReplayLLM,
     answer_response,
@@ -21,7 +21,6 @@ from test_llm_tool_calls import AUTH, after_incident, output
 from test_llm_tools import adapter, bodies
 
 from triage.domain.models import Category
-from triage.infrastructure.llm.client import LLMTriager
 
 OWNER = "get_service_owner"
 # Значение и имя ключа, придуманные моделью: значению не место в ошибке, обоим — в логах.
@@ -191,7 +190,7 @@ def test_logs_carry_nothing_of_invalid_calls(caplog: pytest.LogCaptureFixture) -
     fake = ReplayLLM(answer_response(), tools=tools)
 
     with caplog.at_level(logging.DEBUG):
-        result = outcome(LLMTriager(ExplicitSettings(), http_client=fake.client()))
+        result = outcome(llm_triager(http_client=fake.client()))
 
     # Все поля записи, в том числе `args`, `exc_info` и `extra`: трекер хранит их отдельно от текста.
     lines = [f"{record.getMessage()} {record.__dict__!r}" for record in caplog.records]

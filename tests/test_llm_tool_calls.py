@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx2
 import pytest
-from apps import ExplicitSettings
+from apps import llm_triager
 from llm_fakes import (
     REFUSAL_TEXT,
     ReplayLLM,
@@ -29,7 +29,6 @@ from test_llm_tools import adapter, bodies, records, without
 
 from triage.domain.models import Category, Incident, Severity
 from triage.domain.owners import OWNERS
-from triage.infrastructure.llm.client import LLMTriager
 
 # Компактный JSON, не как у `json.dumps`: в историю аргументы идут дословно.
 AUTH = '{"category":"auth"}'
@@ -265,7 +264,7 @@ def test_logs_number_every_round_and_carry_no_arguments_or_output(caplog: pytest
     fake = ReplayLLM(answer_response(), tools=tools)
 
     with caplog.at_level(logging.DEBUG):
-        result = outcome(LLMTriager(ExplicitSettings(), http_client=fake.client()))
+        result = outcome(llm_triager(http_client=fake.client()))
 
     steps = [re.findall(r"phase=\w+ \w+=\d+", record) for record in records(caplog)]
     messages = [record.getMessage() for record in caplog.records]
