@@ -203,6 +203,7 @@
 - `STOPPED: dict[str | None, str] = …`
 - `BROKEN_FRAME = 'broken stream frame'`
 - `INVALID_ANSWER = 'invalid answer'`
+- `CANCELLED = 'cancelled'`
 - `ATTEMPTS = (1, 2)`
 - `ROUNDS = (1, 2, 3)`
 - `UTF_16 = 'utf-16'`
@@ -211,20 +212,20 @@
 
 ### Классы
 
-- **`class Reply(NamedTuple)`** (L76) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
+- **`class Reply(NamedTuple)`** (L78) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
   - `content: str`
   - `refusal: str`
   - `finish_reason: str | None`
   - `usage: CompletionUsage | None`
   - `tool_calls: list[ChatCompletionMessageFunctionToolCallParam]`
-- **`class LLMTriager`** (L86) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
+- **`class LLMTriager`** (L88) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, repository: IncidentRepository, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L89 |
-| `LLMTriager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L118 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, repository: IncidentRepository, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L91 |
+| `LLMTriager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L120 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 

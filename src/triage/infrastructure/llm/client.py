@@ -56,6 +56,8 @@ STOPPED: dict[str | None, str] = {"length": "finish_reason length", "content_fil
 BROKEN_FRAME = "broken stream frame"
 # Ответ не по схеме и после validation retry (спека 04, раздел 3.3); текст ошибок — в запросе модели, не в сообщении.
 INVALID_ANSWER = "invalid answer"
+# Вызов модели прерван закрытием потока — клиент ушёл (спека 04, раздел 2.3).
+CANCELLED = "cancelled"
 # Попытки structured output (спека 04, раздел 3.3): ответ и один validation retry; номер — в записи `triage.llm`.
 ATTEMPTS = (1, 2)
 # Запросы фазы инструментов (спека 04, раздел 4.2): вызовы последнего исполняются, следующего запроса нет.
@@ -192,6 +194,8 @@ class LLMTriager:
     ) -> Generator[TriageEvent, None, Reply]:
         """Один вызов модели с записью `triage.llm`; отказ провайдера и битый кадр — ошибка адаптера.
 
+        Закрытие генератора отменяет вызов: соединение закрыто, в записи `cancelled`.
+
         `step` — фаза и номер вызова в ней, как они идут в запись.
         """
         start = self._clock()
@@ -213,8 +217,10 @@ class LLMTriager:
                 # Без опции Ollama не шлёт usage в стриме; с ней — отдельным последним чанком без choices.
                 stream_options={"include_usage": True},
             )
-            # Текст фазы инструментов — не ответ: клиенту его не показываем.
-            reply = yield from self._read_stream(stream, shows_summary=tools is openai.omit)
+            # `with`: при закрытии потока SDK сам соединение не закрывает — провайдер генерировал бы в пустоту.
+            with stream:
+                # Текст фазы инструментов — не ответ: клиенту его не показываем.
+                reply = yield from self._read_stream(stream, shows_summary=tools is openai.omit)
         except openai.APIError as error:
             # Базовый APIError, а не три класса спеки: событие ошибки посреди стрима — голый APIError.
             # В сообщении — класс и код, без тела ответа.
@@ -224,15 +230,12 @@ class LLMTriager:
         except (json.JSONDecodeError, UnicodeDecodeError):
             # Стрим не дочитан — не ответ; не openai.APIError — не отказ: breaker не меняется (спека 04, раздел 2.4).
             adapter_error = LLMContractError(BROKEN_FRAME)
+        except GeneratorExit:
+            # Запись — здесь: после `try` закрытый генератор не продолжится. Отказа нет — breaker не меняется.
+            self._log_failed(incident, step, CANCELLED, start)
+            raise
         if adapter_error is not None:
-            logger.info(
-                "llm call failed incident_id=%s model=%s %s error=%s latency_ms=%d",
-                incident.id,
-                self._model,
-                step,
-                adapter_error,
-                self._elapsed_ms(start),
-            )
+            self._log_failed(incident, step, adapter_error, start)
             raise adapter_error
         # Значения провайдера — через %r: SDK стрим не валидирует, перевод строки подделал бы запись.
         # Запись — до проверок и разбора ответа: вызов модели удался, даже если ответ нарушает контракт.
@@ -278,8 +281,18 @@ class LLMTriager:
         tool_calls = [_well_formed_call(call) for call in calls.values()]
         return Reply(_well_formed("".join(parts)), "".join(refusals), finish_reason, usage, tool_calls)
 
+    def _log_failed(self, incident: Incident, step: str, error: Exception | str, start: float) -> None:
+        logger.info(
+            "llm call failed incident_id=%s model=%s %s error=%s latency_ms=%d",
+            incident.id,
+            self._model,
+            step,
+            error,
+            self._elapsed_ms(start),
+        )
+
     def _elapsed_ms(self, start: float) -> int:
-        """Миллисекунды от `start`: с ретраями и паузами SDK, до конца чтения стрима или отказа, вместе с ожиданием потребителя событий."""
+        """Миллисекунды от `start`: с ретраями и паузами SDK, до конца чтения стрима, отказа или отмены, вместе с ожиданием потребителя событий."""
         return round((self._clock() - start) * 1000)
 
 
