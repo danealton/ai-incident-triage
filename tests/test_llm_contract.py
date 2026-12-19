@@ -38,7 +38,7 @@ from test_llm_breaker import (
     outcome,
 )
 
-from triage.domain.models import TriageResult, TriagerKind
+from triage.domain.models import Incident, Severity, TriageResult, TriagerKind
 from triage.infrastructure.llm.client import LLMTriager
 from triage.infrastructure.llm.schemas import LLMTriage
 
@@ -228,6 +228,34 @@ def test_answer_on_schema_boundary_is_accepted_without_retry(field: dict[str, An
     assert (outcome(LLMTriager(ExplicitSettings(), http_client=fake.client())), len(fake.requests)) == (OK, 1)
 
 
+def declared(severity: Severity) -> Incident:
+    """Инцидент, у которого клиент заявил `severity`."""
+    return INCIDENT.model_copy(update={"severity": severity})
+
+
+def rated(severity: Severity) -> httpx2.Response:
+    """Ответ `MODEL_ANSWER` с оценкой `severity`."""
+    return answer_response(json.dumps({**MODEL_ANSWER, "severity": severity}))
+
+
+# Оценка не ниже заявленной (спека 3.2): равная и выше. Как строки "high" < "low" и "critical" < "high".
+NOT_BELOW_DECLARED = [
+    pytest.param(Severity.MEDIUM, Severity.MEDIUM, id="medium-medium"),
+    pytest.param(Severity.LOW, Severity.HIGH, id="low-high"),
+    pytest.param(Severity.HIGH, Severity.CRITICAL, id="high-critical"),
+    pytest.param(Severity.CRITICAL, Severity.CRITICAL, id="critical-critical"),
+]
+
+
+@pytest.mark.parametrize(("stated", "answer"), NOT_BELOW_DECLARED)
+def test_severity_not_below_declared_is_accepted_without_retry(stated: Severity, answer: Severity) -> None:
+    # Второй ответ — чтобы отвергнутая оценка краснела на утверждении `(OK, 2)`, а не на «нет ответа» фейка.
+    fake = ReplayLLM(rated(answer), rated(Severity.CRITICAL))
+    triager = LLMTriager(ExplicitSettings(), http_client=fake.client())
+
+    assert (outcome(triager, declared(stated)), len(fake.requests)) == (OK, 1)
+
+
 def parsed(text: str) -> Any:
     """JSON из `text` или None: не-JSON в сообщении краснеет на сравнении, а не на исключении."""
     try:
@@ -250,7 +278,7 @@ def test_retry_request_repeats_first_and_adds_raw_answer_and_errors_without_inpu
     first = [with_delta(item, reasoning="THINKING-MARKER") for item in streamed(raw)]
     fake = ReplayLLM(chunks_response(first), answer_response())
     with pytest.raises(pydantic.ValidationError) as invalid:
-        LLMTriage.model_validate_json(raw)
+        LLMTriage.model_validate_json(raw, context={"declared": INCIDENT.severity})
     errors = json.loads(invalid.value.json(include_input=False, include_url=False))
 
     outcome(LLMTriager(ExplicitSettings(), http_client=fake.client()))

@@ -29,7 +29,7 @@ from llm_records import llm_values
 from test_app import INCIDENT as NEW_INCIDENT
 from test_llm import INCIDENT
 
-from triage.domain.models import TriagerKind
+from triage.domain.models import Incident, TriagerKind
 from triage.infrastructure.llm.client import LLMTriager
 from triage.infrastructure.llm.errors import LLMContractError, LLMUnavailableError
 from triage.main import create_app
@@ -48,10 +48,10 @@ BROKEN = "LLMContractError: broken stream frame"
 INVALID_ANSWER = "LLMContractError: invalid answer"
 
 
-def outcome(triager: LLMTriager) -> str:
+def outcome(triager: LLMTriager, incident: Incident = INCIDENT) -> str:
     """Исход одного вызова; `pytest.fail` фейка (лишний запрос) — BaseException, проходит наружу."""
     try:
-        triager.triage(INCIDENT)
+        triager.triage(incident)
     except LLMUnavailableError as error:
         return str(error)
     except LLMContractError as error:
