@@ -20,8 +20,9 @@ from openai.types.chat import (
 )
 from openai.types.chat.chat_completion_chunk import ChoiceDeltaToolCall
 from openai.types.shared_params import ResponseFormatJSONSchema
+from pydantic_core import from_json
 
-from triage.domain.events import TriageEvent
+from triage.domain.events import Delta, ToolFinished, ToolStarted, TriageEvent
 from triage.domain.models import Incident, TriageResult, TriagerKind
 from triage.domain.owners import OWNERS
 from triage.domain.ports import IncidentRepository
@@ -34,7 +35,7 @@ from triage.infrastructure.llm.errors import (
 )
 from triage.infrastructure.llm.prompt import SYSTEM_PROMPT, incident_message
 from triage.infrastructure.llm.schemas import LLMTriage
-from triage.infrastructure.llm.tools import TOOLS, run_tool
+from triage.infrastructure.llm.tools import TOOLS, public_name, run_tool
 
 # Без явного ключа SDK взял бы OPENAI_API_KEY: чужой ключ ушёл бы на наш base_url.
 NO_KEY = "not-set"
@@ -115,7 +116,6 @@ class LLMTriager:
         self._breaker = CircuitBreaker(clock)
 
     def stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]:
-        yield from ()
         if not self._breaker.allow():
             logger.info("llm call rejected incident_id=%s model=%s error=%s", incident.id, self._model, CIRCUIT_OPEN)
             raise LLMUnavailableError(CIRCUIT_OPEN)
@@ -123,28 +123,32 @@ class LLMTriager:
             {"role": "system", "content": SYSTEM_PROMPT},
             {"role": "user", "content": incident_message(incident)},
         ]
-        return self._answer(incident, self._look_up(incident, messages))
+        return (yield from self._answer(incident, (yield from self._look_up(incident, messages))))
 
     def _look_up(
         self, incident: Incident, messages: list[ChatCompletionMessageParam]
-    ) -> list[ChatCompletionMessageParam]:
+    ) -> Generator[TriageEvent, None, list[ChatCompletionMessageParam]]:
         """История для ответа: сообщения триажа, вызовы модели и вывод инструментов.
 
         Без `response_format`: с ним модель инструменты не вызывает. Текст фазы — не ответ, проверять в нём нечего;
         успех здесь серию отказов breaker'а не обнуляет: иначе он не открылся бы, когда падает только ответ.
         """
         for number in ROUNDS:
-            reply = self._request(incident, messages, f"phase=tools round={number}", tools=TOOLS)
+            reply = yield from self._request(incident, messages, f"phase=tools round={number}", tools=TOOLS)
             # По вызовам, а не по `finish_reason`: его значение — дело провайдера.
             if not reply.tool_calls:
                 break
-            messages = [*messages, *_executed(reply.tool_calls, self._repository)]
+            messages = [*messages, *(yield from _executed(reply.tool_calls, self._repository))]
         return messages
 
-    def _answer(self, incident: Incident, messages: list[ChatCompletionMessageParam]) -> TriageResult:
+    def _answer(
+        self, incident: Incident, messages: list[ChatCompletionMessageParam]
+    ) -> Generator[TriageEvent, None, TriageResult]:
         """Ответ модели по схеме `LLMTriage`, не больше одного validation retry."""
         for attempt in ATTEMPTS:
-            reply = self._request(incident, messages, f"phase=answer attempt={attempt}", response_format=RESPONSE_FORMAT)
+            reply = yield from self._request(
+                incident, messages, f"phase=answer attempt={attempt}", response_format=RESPONSE_FORMAT
+            )
             # Провайдер ответил: ответ не по схеме — ошибка контракта, а не отказ (спека 04, раздел 2.4).
             self._breaker.succeeded()
             # До разбора: обрезанный или отклонённый ответ — не повод для validation retry.
@@ -185,7 +189,7 @@ class LLMTriager:
         *,
         tools: list[ChatCompletionFunctionToolParam] | openai.Omit = openai.omit,
         response_format: ResponseFormatJSONSchema | openai.Omit = openai.omit,
-    ) -> Reply:
+    ) -> Generator[TriageEvent, None, Reply]:
         """Один вызов модели с записью `triage.llm`; отказ провайдера и битый кадр — ошибка адаптера.
 
         `step` — фаза и номер вызова в ней, как они идут в запись.
@@ -209,7 +213,8 @@ class LLMTriager:
                 # Без опции Ollama не шлёт usage в стриме; с ней — отдельным последним чанком без choices.
                 stream_options={"include_usage": True},
             )
-            reply = self._read_stream(stream)
+            # Текст фазы инструментов — не ответ: клиенту его не показываем.
+            reply = yield from self._read_stream(stream, shows_summary=tools is openai.omit)
         except openai.APIError as error:
             # Базовый APIError, а не три класса спеки: событие ошибки посреди стрима — голый APIError.
             # В сообщении — класс и код, без тела ответа.
@@ -243,8 +248,11 @@ class LLMTriager:
         )
         return reply
 
-    def _read_stream(self, stream: openai.Stream[ChatCompletionChunk]) -> Reply:
-        """Стрим до конца, чанки склеены."""
+    def _read_stream(
+        self, stream: openai.Stream[ChatCompletionChunk], *, shows_summary: bool
+    ) -> Generator[TriageEvent, None, Reply]:
+        """Стрим до конца, чанки склеены; с `shows_summary` — части `summary` по мере генерации."""
+        shown = 0
         parts: list[str] = []
         refusals: list[str] = []
         finish_reason: str | None = None
@@ -263,12 +271,26 @@ class LLMTriager:
                 finish_reason = chunk.choices[0].finish_reason
                 for part in chunk.choices[0].delta.tool_calls or ():
                     _add_part(calls, part)
+            draft = _draft_summary("".join(parts)) if shows_summary else ""
+            if len(draft) > shown:
+                yield Delta(text=draft[shown:])
+                shown = len(draft)
         tool_calls = [_well_formed_call(call) for call in calls.values()]
         return Reply(_well_formed("".join(parts)), "".join(refusals), finish_reason, usage, tool_calls)
 
     def _elapsed_ms(self, start: float) -> int:
-        """Миллисекунды от `start`: с ретраями и паузами SDK, до конца чтения стрима или отказа."""
+        """Миллисекунды от `start`: с ретраями и паузами SDK, до конца чтения стрима или отказа, вместе с ожиданием потребителя событий."""
         return round((self._clock() - start) * 1000)
+
+
+def _draft_summary(content: str) -> str:
+    """`summary` из начала JSON ответа; пустая строка, если его ещё нет или его не достать."""
+    try:
+        answer = from_json(_well_formed(content), allow_partial="trailing-strings")
+    except ValueError:
+        return ""
+    summary = answer.get("summary") if isinstance(answer, dict) else None
+    return summary if isinstance(summary, str) else ""
 
 
 def _well_formed(text: str) -> str:
@@ -290,13 +312,16 @@ def _well_formed_call(call: ChatCompletionMessageFunctionToolCallParam) -> ChatC
 
 def _executed(
     calls: list[ChatCompletionMessageFunctionToolCallParam], repository: IncidentRepository
-) -> list[ChatCompletionMessageParam]:
-    """Вызовы раунда и вывод на каждый — сообщения истории."""
+) -> Generator[TriageEvent, None, list[ChatCompletionMessageParam]]:
+    """Вызовы раунда и вывод на каждый — сообщения истории; вокруг исполнения — события."""
     history: list[ChatCompletionMessageFunctionToolCallParam] = []
     outputs: list[ChatCompletionToolMessageParam] = []
     for call in calls:
         name = call["function"]["name"]
+        shown = public_name(name)
+        yield ToolStarted(name=shown)
         run = run_tool(name, call["function"]["arguments"], repository)
+        yield ToolFinished(name=shown, ok=run.ok)
         history.append({**call, "function": {"name": name, "arguments": run.arguments}})
         outputs.append({"role": "tool", "tool_call_id": call["id"], "content": run.output})
     return [{"role": "assistant", "tool_calls": history}, *outputs]

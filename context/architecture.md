@@ -24,14 +24,15 @@ graph TD
 | Вход | `src/triage/main.py` | маршруты, коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
 | Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
 | Приложение | `src/triage/application/service.py` | `IncidentService`: сценарии `create`, `get`, `list`, `resolve` |
-| Домен | `src/triage/domain/` | сущности и DTO (`models.py`), правила переходов (`lifecycle.py`), реестр владельцев (`owners.py`), порты (`ports.py`), ошибки (`errors.py`) |
+| Домен | `src/triage/domain/` | сущности и DTO (`models.py`), события хода триажа (`events.py`), правила переходов (`lifecycle.py`), реестр владельцев (`owners.py`), порты (`ports.py`), ошибки (`errors.py`) |
 
 Контракт ядра — [спека](../docs/specs/01-core-module.md).
 
 ## Порты и DI
 
 - `Triager` — AI-порт: `stream(incident)` — генератор событий хода триажа, результат
-  (`TriageResult`) — его возвращаемое значение; отказ — `TriagerError`,
+  (`TriageResult`) — его возвращаемое значение: LLM-адаптер отдаёт вызовы инструментов и части `summary`,
+  эвристики событий не дают; отказ — `TriagerError`,
   сервис переходит на fallback. Адаптеры — эвристики и LLM;
   основной выбирает `TRIAGE_TRIAGER` (`heuristic` по умолчанию), fallback —
   всегда эвристики. LLM-адаптер бросает `LLMUnavailableError` (`TriagerError`) на

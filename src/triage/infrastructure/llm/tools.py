@@ -34,18 +34,21 @@ TOOLS: list[ChatCompletionFunctionToolParam] = [
 ]
 # Сколько прошлых инцидентов видит модель (спека 04, раздел 4.1).
 MAX_INCIDENTS = 5
+# Имя для клиента вместо придуманного моделью: его текст произвольный, длина — до `LLM_MAX_TOKENS`.
+UNKNOWN_TOOL = "unknown"
 # Предел вывода в символах (спека 04, раздел 4.3): длинный съел бы контекст модели.
 MAX_OUTPUT_CHARS = 2000
 
 
 class ToolRun(NamedTuple):
-    """Итог вызова: `arguments` — для истории, `output` — вывод для модели.
+    """Итог вызова: `arguments` — для истории, `output` — вывод для модели, `ok` — исполнен, а не отклонён.
 
     Не прошедшие проверку аргументы в истории — `{}`: на не-объект Ollama отвечает `400` каждому следующему запросу.
     """
 
     arguments: str
     output: str
+    ok: bool
 
 
 def _service_owner(category: Category, _repository: IncidentRepository) -> dict[str, object]:
@@ -82,15 +85,20 @@ RUNNERS: dict[str, Callable[[Category, IncidentRepository], dict[str, object]]] 
 def run_tool(name: str, arguments: str, repository: IncidentRepository) -> ToolRun:
     """Вызов инструмента из `RUNNERS`; неизвестное имя и неверные аргументы — ошибка для модели."""
     if name not in RUNNERS:
-        return ToolRun("{}", _output({"error": f"unknown tool: {name}"}))
+        return ToolRun("{}", _output({"error": f"unknown tool: {name}"}), ok=False)
     try:
         category = ToolArguments.model_validate_json(arguments).category
     except pydantic.ValidationError as invalid:
         # Без значений модели; в `loc` бывает имя ключа, придуманное ею, — список идёт только модели, не в логи.
         fields = invalid.errors(include_url=False, include_context=False, include_input=False)
     else:
-        return ToolRun(arguments, _output(RUNNERS[name](category, repository)))
-    return ToolRun("{}", _output({"error": "invalid arguments", "fields": fields}))
+        return ToolRun(arguments, _output(RUNNERS[name](category, repository)), ok=True)
+    return ToolRun("{}", _output({"error": "invalid arguments", "fields": fields}), ok=False)
+
+
+def public_name(name: str) -> str:
+    """Имя инструмента, которое можно показать клиенту."""
+    return name if name in RUNNERS else UNKNOWN_TOOL
 
 
 def _output(report: dict[str, object]) -> str:

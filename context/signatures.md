@@ -211,20 +211,20 @@
 
 ### Классы
 
-- **`class Reply(NamedTuple)`** (L75) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
+- **`class Reply(NamedTuple)`** (L76) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
   - `content: str`
   - `refusal: str`
   - `finish_reason: str | None`
   - `usage: CompletionUsage | None`
   - `tool_calls: list[ChatCompletionMessageFunctionToolCallParam]`
-- **`class LLMTriager`** (L85) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
+- **`class LLMTriager`** (L86) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, repository: IncidentRepository, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L88 |
-| `LLMTriager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L117 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, repository: IncidentRepository, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L89 |
+| `LLMTriager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L118 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 
@@ -280,20 +280,23 @@
 
 - `TOOLS: list[ChatCompletionFunctionToolParam] = …`
 - `MAX_INCIDENTS = 5`
+- `UNKNOWN_TOOL = 'unknown'`
 - `MAX_OUTPUT_CHARS = 2000`
 - `RUNNERS: dict[str, Callable[[Category, IncidentRepository], dict[str, object]]] = …`
 
 ### Классы
 
-- **`class ToolRun(NamedTuple)`** (L41) — Итог вызова: `arguments` — для истории, `output` — вывод для модели.
+- **`class ToolRun(NamedTuple)`** (L43) — Итог вызова: `arguments` — для истории, `output` — вывод для модели, `ok` — исполнен, а не отклонён.
   - `arguments: str`
   - `output: str`
+  - `ok: bool`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `run_tool` | `run_tool(name: str, arguments: str, repository: IncidentRepository) -> ToolRun` | — | L82 |
+| `run_tool` | `run_tool(name: str, arguments: str, repository: IncidentRepository) -> ToolRun` | — | L85 |
+| `public_name` | `public_name(name: str) -> str` | — | L99 |
 
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 
