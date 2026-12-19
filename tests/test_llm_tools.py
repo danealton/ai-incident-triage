@@ -16,6 +16,7 @@ from llm_fakes import (
     ReplayLLM,
     answer_response,
     broken_frame_response,
+    calling,
     chunk,
     chunks_response,
     error_event_response,
@@ -100,6 +101,8 @@ DISCARDED = [
     pytest.param(lambda: chunks_response(refused()), id="refusal"),
     pytest.param(lambda: chunks_response(stopped("length")), id="length"),
     pytest.param(lambda: chunks_response([chunk(finish_reason="content_filter")]), id="content-filter"),
+    # Обещаны `finish_reason`, но в дельтах их нет.
+    pytest.param(lambda: chunks_response(calling()), id="promised-calls"),
 ]
 
 
