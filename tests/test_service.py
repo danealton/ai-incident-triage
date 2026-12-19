@@ -13,12 +13,14 @@ from triage.domain.errors import (
 from triage.domain.events import (
     Created,
     Delta,
+    Fallback,
     ServiceEvent,
     ToolStarted,
     TriageEvent,
 )
 from triage.domain.models import IncidentIn
 from triage.domain.ports import Triager
+from triage.infrastructure.heuristic import HeuristicTriager
 from triage.infrastructure.memory import InMemoryIncidentRepository
 
 LOGIN_FAILS = IncidentIn(title="Login fails", description="401")
@@ -137,6 +139,14 @@ def statuses(service: IncidentService) -> list[str]:
     return [incident.status for incident in service.list()]
 
 
+def take(service: IncidentService, count: int) -> list[ServiceEvent]:
+    """Читает `count` событий и закрывает поток, как при уходе клиента."""
+    stream = service.create_stream(LOGIN_FAILS)
+    seen = [event for _, event in zip(range(count), stream, strict=False)]
+    stream.close()
+    return seen
+
+
 class TestCreateStream:
     def test_gives_events_of_triager_then_saved_incident(self) -> None:
         triager = FakeTriager(events=PROGRESS)
@@ -155,6 +165,21 @@ class TestCreateStream:
 
         assert seen == [("ToolStarted", ["triaging"]), ("Delta", ["triaging"]), ("Created", ["triaged"])]
 
+    @pytest.mark.parametrize("before", [[], PROGRESS], ids=["at-once", "after-events"])
+    def test_names_error_class_and_goes_on_with_fallback(
+        self, before: list[TriageEvent], caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # `events` у запасного — чтобы отличить его поток от одного результата.
+        fallback = FakeTriager(events=[Delta(text="Fallback")])
+        service = make_service(FailingTriager(ModelDown("secret detail"), before), fallback)
+
+        events = list(service.create_stream(LOGIN_FAILS))
+
+        [incident] = service.list()
+        assert events == [*before, Fallback(reason="ModelDown"), Delta(text="Fallback"), Created(incident=incident)]
+        assert (incident.status, len(fallback.seen)) == ("triaged", 1)
+        assert [record.getMessage() for record in caplog.records] == ["triager failed, using fallback: ModelDown"]
+
     def test_bug_in_triager_ends_stream_without_fallback(self) -> None:
         fallback = FakeTriager()
         service = make_service(FailingTriager(RuntimeError("bug"), PROGRESS), fallback)
@@ -165,6 +190,38 @@ class TestCreateStream:
                 seen += [event]
 
         assert (seen, statuses(service), fallback.seen) == (PROGRESS, ["triaging"], [])
+
+
+class TestCloseStream:
+    def test_stops_triager_and_finishes_incident_with_fallback(self, caplog: pytest.LogCaptureFixture) -> None:
+        triager, fallback = FakeTriager(events=PROGRESS), HeuristicTriager()
+        service = make_service(triager, fallback)
+
+        seen = take(service, 1)
+
+        [incident] = service.list()
+        assert (seen, triager.closed) == (PROGRESS[:1], True)
+        assert (incident.status, incident.triage) == ("triaged", result_of(fallback, incident))
+        # Триажёр не отказывал: записи об отказе нет.
+        assert caplog.records == []
+
+    def test_after_failure_runs_fallback_once(self, caplog: pytest.LogCaptureFixture) -> None:
+        fallback = FakeTriager()
+        service = make_service(FailingTriager(ModelDown("down")), fallback)
+
+        seen = take(service, 1)
+
+        assert (seen, statuses(service)) == ([Fallback(reason="ModelDown")], ["triaged"])
+        assert [incident.status for incident in fallback.seen] == ["triaging"]
+        assert [record.getMessage() for record in caplog.records] == ["triager failed, using fallback: ModelDown"]
+
+    def test_after_last_event_keeps_result_of_triager(self) -> None:
+        triager, fallback = FakeTriager(), FakeTriager()
+        service = make_service(triager, fallback)
+
+        [created] = take(service, 1)
+
+        assert (created, fallback.seen) == (Created(incident=service.list()[0]), [])
 
 
 def test_lists_incidents_in_creation_order() -> None:

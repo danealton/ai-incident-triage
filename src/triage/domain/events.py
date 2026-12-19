@@ -24,6 +24,12 @@ class Delta(BaseModel):
     text: str
 
 
+class Fallback(BaseModel):
+    """Триажёр отказал, дальше — запасной; `reason` — класс ошибки. Прежние `Delta` недействительны."""
+
+    reason: str
+
+
 class Created(BaseModel):
     """Инцидент создан и оценён; последнее событие."""
 
@@ -31,4 +37,4 @@ class Created(BaseModel):
 
 
 type TriageEvent = ToolStarted | ToolFinished | Delta
-type ServiceEvent = TriageEvent | Created
+type ServiceEvent = TriageEvent | Fallback | Created

@@ -2,7 +2,7 @@
 
 import logging
 import uuid
-from collections.abc import Iterator
+from collections.abc import Generator
 
 from triage.domain import lifecycle
 from triage.domain.errors import IncidentNotFoundError, TriagerError
@@ -28,7 +28,7 @@ class IncidentService:
         [incident] = [event.incident for event in self.create_stream(data) if isinstance(event, Created)]
         return incident
 
-    def create_stream(self, data: IncidentIn) -> Iterator[ServiceEvent]:
+    def create_stream(self, data: IncidentIn) -> Generator[ServiceEvent]:
         """Создание с триажем: события триажёра, в конце — `Created`."""
         incident = Incident(id=uuid.uuid4().hex, **data.model_dump())
         started = lifecycle.start_triage(incident)

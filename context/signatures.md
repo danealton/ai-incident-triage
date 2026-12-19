@@ -28,7 +28,7 @@
 | :--- | :--- | :--- | :--- |
 | `IncidentService.__init__` | `__init__(self, repository: IncidentRepository, triager: Triager, fallback: Triager) -> None` | — | L19 |
 | `IncidentService.create` | `create(self, data: IncidentIn) -> Incident` | — | L26 |
-| `IncidentService.create_stream` | `create_stream(self, data: IncidentIn) -> Iterator[ServiceEvent]` | — | L31 |
+| `IncidentService.create_stream` | `create_stream(self, data: IncidentIn) -> Generator[ServiceEvent]` | — | L31 |
 | `IncidentService.get` | `get(self, incident_id: str) -> Incident \| None` | — | L46 |
 | `IncidentService.list` | `list(self) -> list[Incident]` | — | L49 |
 | `IncidentService.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L52 |
@@ -55,7 +55,9 @@
   - `ok: bool`
 - **`class Delta(BaseModel)`** (L21) — Следующая часть краткого описания — черновик: проверен только итог.
   - `text: str`
-- **`class Created(BaseModel)`** (L27) — Инцидент создан и оценён; последнее событие.
+- **`class Fallback(BaseModel)`** (L27) — Триажёр отказал, дальше — запасной; `reason` — класс ошибки. Прежние `Delta` недействительны.
+  - `reason: str`
+- **`class Created(BaseModel)`** (L33) — Инцидент создан и оценён; последнее событие.
   - `incident: Incident`
 
 ## `triage.domain.lifecycle` — [src/triage/domain/lifecycle.py](../src/triage/domain/lifecycle.py)
