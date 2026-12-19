@@ -4,6 +4,7 @@ import json
 from typing import Any
 
 import pytest
+from fakes import result_of
 from llm_fakes import (
     MODEL_ANSWER,
     ReplayLLM,
@@ -87,7 +88,7 @@ def test_lone_surrogate_in_valid_answer_is_replaced_without_retry(text: str, sho
     # Второй ответ — чтобы лишний повтор краснел на утверждении, а не на «нет ответа» фейка.
     fake = ReplayLLM(answer_response(answer), answer_response())
 
-    result = adapter(fake).triage(INCIDENT)
+    result = result_of(adapter(fake), INCIDENT)
 
     assert (result.summary, len(fake.requests)) == (shown, 1)
 
@@ -97,7 +98,7 @@ def test_pair_split_between_chunks_of_answer_is_one_symbol() -> None:
     items = [chunk(before + HIGH), chunk(LOW + after), chunk(finish_reason="stop")]
     fake = ReplayLLM(chunks_response(items), answer_response())
 
-    result = adapter(fake).triage(INCIDENT)
+    result = result_of(adapter(fake), INCIDENT)
 
     assert (result.summary, len(fake.requests)) == ("S\U0001f600", 1)
 
@@ -127,7 +128,7 @@ def test_ordinary_symbols_reach_history_and_result_unchanged() -> None:
     answer = json.dumps({**MODEL_ANSWER, "summary": ORDINARY})
     fake = ReplayLLM(answer_response(ORDINARY), answer_response(answer))
 
-    result = adapter(fake).triage(INCIDENT)
+    result = result_of(adapter(fake), INCIDENT)
 
     assert (result.summary, history(fake)[0]) == (ORDINARY, ("assistant", ORDINARY))
 

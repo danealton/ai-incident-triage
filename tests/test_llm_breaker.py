@@ -9,6 +9,7 @@ import httpx2
 import pydantic
 import pytest
 from apps import ExplicitSettings, llm_triager
+from fakes import result_of
 from fastapi.testclient import TestClient
 from llm_fakes import (
     BROKEN_FRAME,
@@ -51,7 +52,7 @@ INVALID_ANSWER = "LLMContractError: invalid answer"
 def outcome(triager: LLMTriager, incident: Incident = INCIDENT) -> str:
     """Исход одного вызова; `pytest.fail` фейка (лишний запрос) — BaseException, проходит наружу."""
     try:
-        triager.triage(incident)
+        result_of(triager, incident)
     except LLMUnavailableError as error:
         return str(error)
     except LLMContractError as error:

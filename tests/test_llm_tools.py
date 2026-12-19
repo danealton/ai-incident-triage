@@ -9,6 +9,7 @@ from typing import Any
 import httpx2
 import pytest
 from apps import llm_triager
+from fakes import result_of
 from llm_fakes import (
     MODEL_ANSWER,
     USAGE_CHUNK,
@@ -111,7 +112,7 @@ DISCARDED = [
 def test_reply_without_calls_is_discarded_and_answer_phase_gives_result(reply: Callable[[], httpx2.Response]) -> None:
     fake = ReplayLLM(answer_response(), tools=[reply()])
 
-    result = adapter(fake).triage(INCIDENT)
+    result = result_of(adapter(fake), INCIDENT)
 
     roles = [[message["role"] for message in body["messages"]] for body in bodies(fake.requests)]
     assert (result.summary, len(fake.tool_requests), roles) == (MODEL_ANSWER["summary"], 1, [["system", "user"]])
@@ -183,7 +184,7 @@ def test_logs_tools_phase_with_its_own_round_latency_and_tokens(caplog: pytest.L
         tools=[timed_response([*stopped("length"), USAGE_CHUNK], clock, 2.5)],
     )
 
-    llm_triager(http_client=fake.client(), clock=clock).triage(INCIDENT)
+    result_of(llm_triager(http_client=fake.client(), clock=clock), INCIDENT)
 
     call = "llm call incident_id=inc-7f3a9c model=qwen3:8b"
     assert records(caplog) == [

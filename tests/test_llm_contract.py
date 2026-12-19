@@ -10,6 +10,7 @@ import httpx2
 import pydantic
 import pytest
 from apps import llm_triager
+from fakes import result_of
 from llm_fakes import (
     BROKEN_FRAME,
     INVALID_UTF8_FRAME,
@@ -50,7 +51,7 @@ def test_empty_refusal_in_every_chunk_is_not_a_refusal(empty: str | None) -> Non
     # OpenAI шлёт `refusal: null` в каждой дельте; пустая строка — тоже не отказ (спека 3.3: «не пуст»).
     fake = ReplayLLM(chunks_response([with_delta(item, refusal=empty) for item in ANSWER]))
 
-    result = llm_triager(http_client=fake.client()).triage(INCIDENT)
+    result = result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     assert (result.triager, result.summary) == (TriagerKind.LLM, MODEL_ANSWER["summary"])
 
@@ -60,7 +61,7 @@ def test_empty_refusal_in_every_chunk_is_not_a_refusal(empty: str | None) -> Non
 def test_other_finish_reason_leaves_answer_to_parsing(reason: str | None) -> None:
     fake = ReplayLLM(chunks_response([*ANSWER[:-1], chunk(finish_reason=reason)]))
 
-    result = llm_triager(http_client=fake.client()).triage(INCIDENT)
+    result = result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     assert (result.triager, result.summary) == (TriagerKind.LLM, MODEL_ANSWER["summary"])
 
@@ -177,7 +178,7 @@ def test_schema_of_answer_carries_no_developer_notes() -> None:
     # Docstring модели pydantic кладёт в `description` схемы: пояснение для разработчика ушло бы провайдеру.
     fake = ReplayLLM(answer_response())
 
-    llm_triager(http_client=fake.client()).triage(INCIDENT)
+    result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     schema = json.loads(fake.requests[0].content)["response_format"]["json_schema"]["schema"]
     assert schema.get("description") is None
@@ -186,7 +187,7 @@ def test_schema_of_answer_carries_no_developer_notes() -> None:
 def test_request_asks_strict_json_schema_of_answer() -> None:
     fake = ReplayLLM(answer_response())
 
-    llm_triager(http_client=fake.client()).triage(INCIDENT)
+    result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     response_format = json.loads(fake.requests[0].content).get("response_format") or {}
     schema = response_format.get("json_schema", {}).get("schema", {})
@@ -326,7 +327,7 @@ def test_severity_below_declared_is_retried_and_second_answer_is_the_result(stat
     # Второй ответ выше заявленной (кроме critical): результат — оценка модели, а не подставленная заявленная.
     fake = ReplayLLM(rated(answer), rated(Severity.CRITICAL))
 
-    result = llm_triager(http_client=fake.client()).triage(declared(stated))
+    result = result_of(llm_triager(http_client=fake.client()), declared(stated))
 
     assert (result.severity, len(fake.requests)) == (Severity.CRITICAL, 2)
 
@@ -438,7 +439,7 @@ def test_retry_messages_are_not_shared_with_nested_call_of_another_incident() ->
         answer_response("not json"),
         answer_response(),
         answer_response(),
-        on_request={1: lambda: nested.append(triager.triage(other))},
+        on_request={1: lambda: nested.append(result_of(triager, other))},
     )
     triager = llm_triager(http_client=fake.client())
 

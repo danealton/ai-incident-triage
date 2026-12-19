@@ -16,6 +16,7 @@ import openai
 import pydantic
 import pytest
 from apps import ExplicitSettings, llm_triager
+from fakes import result_of
 from llm_fakes import (
     BODY_MARKER,
     INVALID_UTF8_FRAME,
@@ -65,7 +66,7 @@ CONFIGURED_KEY = "sk-test-" + "x" * 24
 def test_returns_model_triage_with_id_owner_and_kind_set_by_code() -> None:
     triager = llm_triager(http_client=FakeLLM().client())
 
-    result = triager.triage(INCIDENT)
+    result = result_of(triager, INCIDENT)
 
     assert result == TriageResult(
         incident_id="inc-7f3a9c",
@@ -87,7 +88,7 @@ def test_reads_utf8_text_split_mid_character_between_stream_chunks() -> None:
     body = "".join(f"data: {json.dumps(item, ensure_ascii=False)}\n\n" for item in items).encode() + b"data: [DONE]\n\n"
     fake = ReplayLLM(httpx2.Response(200, headers=SSE, stream=TrickleStream(body)))
 
-    result = llm_triager(http_client=fake.client()).triage(INCIDENT)
+    result = result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     assert (result.triager, result.summary) == (TriagerKind.LLM, answer["summary"])
 
@@ -95,7 +96,7 @@ def test_reads_utf8_text_split_mid_character_between_stream_chunks() -> None:
 def test_sends_default_model_and_limits_to_default_url() -> None:
     fake = FakeLLM()
 
-    llm_triager(http_client=fake.client()).triage(INCIDENT)
+    result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     [request] = fake.requests
     body = json.loads(request.content)
@@ -113,7 +114,7 @@ def test_sends_default_model_and_limits_to_default_url() -> None:
 def test_limits_read_by_default_timeout_and_connect_by_five_seconds() -> None:
     fake = FakeLLM()
 
-    llm_triager(http_client=fake.client()).triage(INCIDENT)
+    result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     [request] = fake.requests
     assert httpx2.Timeout(**request.extensions["timeout"]) == httpx2.Timeout(60, connect=5)
@@ -126,7 +127,7 @@ def test_without_configured_key_ignores_sdk_key_from_environment(
     monkeypatch.setenv("OPENAI_API_KEY", "sk-from-environment")
     fake = FakeLLM()
 
-    llm_triager(http_client=fake.client()).triage(INCIDENT)
+    result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     [request] = fake.requests
     assert request.headers["authorization"] == "Bearer not-set"
@@ -136,7 +137,7 @@ def test_sends_configured_key() -> None:
     fake = FakeLLM()
     settings = ExplicitSettings(llm_api_key=Secret(CONFIGURED_KEY))
 
-    llm_triager(settings, http_client=fake.client()).triage(INCIDENT)
+    result_of(llm_triager(settings, http_client=fake.client()), INCIDENT)
 
     [request] = fake.requests
     assert request.headers["authorization"] == f"Bearer {CONFIGURED_KEY}"
@@ -147,7 +148,7 @@ def test_sends_request_to_configured_base_url() -> None:
     fake = FakeLLM()
     settings = ExplicitSettings(llm_base_url=AnyHttpUrl("https://llm.example/v1"))
 
-    llm_triager(settings, http_client=fake.client()).triage(INCIDENT)
+    result_of(llm_triager(settings, http_client=fake.client()), INCIDENT)
 
     [request] = fake.requests
     assert str(request.url) == "https://llm.example/v1/chat/completions"
@@ -157,7 +158,7 @@ def test_base_url_without_path_sends_to_root_chat_completions() -> None:
     fake = FakeLLM()
     settings = ExplicitSettings(llm_base_url=AnyHttpUrl("http://h"))
 
-    llm_triager(settings, http_client=fake.client()).triage(INCIDENT)
+    result_of(llm_triager(settings, http_client=fake.client()), INCIDENT)
 
     [request] = fake.requests
     assert str(request.url) == "http://h/chat/completions"
@@ -166,7 +167,7 @@ def test_base_url_without_path_sends_to_root_chat_completions() -> None:
 def test_limits_read_by_configured_timeout() -> None:
     fake = FakeLLM()
 
-    llm_triager(ExplicitSettings(llm_timeout_seconds=12.5), http_client=fake.client()).triage(INCIDENT)
+    result_of(llm_triager(ExplicitSettings(llm_timeout_seconds=12.5), http_client=fake.client()), INCIDENT)
 
     [request] = fake.requests
     assert httpx2.Timeout(**request.extensions["timeout"]) == httpx2.Timeout(12.5, connect=5)
@@ -176,7 +177,7 @@ def test_sends_configured_model_and_limit() -> None:
     fake = FakeLLM()
     settings = ExplicitSettings(llm_model="llama3.1:8b", llm_max_tokens=8192)
 
-    llm_triager(settings, http_client=fake.client()).triage(INCIDENT)
+    result_of(llm_triager(settings, http_client=fake.client()), INCIDENT)
 
     [request] = fake.requests
     body = json.loads(request.content)
@@ -190,7 +191,7 @@ def test_omits_reasoning_effort_by_default() -> None:
     # Наивная передача None ушла бы в тело как null; облачной модели без reasoning он не нужен.
     fake = FakeLLM()
 
-    llm_triager(http_client=fake.client()).triage(INCIDENT)
+    result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     [request] = fake.requests
     assert "reasoning_effort" not in json.loads(request.content)
@@ -201,7 +202,7 @@ def test_omits_reasoning_effort_by_default() -> None:
 def test_sends_configured_reasoning_effort(effort: Literal["low", "none"]) -> None:
     fake = FakeLLM()
 
-    llm_triager(ExplicitSettings(llm_reasoning_effort=effort), http_client=fake.client()).triage(INCIDENT)
+    result_of(llm_triager(ExplicitSettings(llm_reasoning_effort=effort), http_client=fake.client()), INCIDENT)
 
     [request] = fake.requests
     assert json.loads(request.content).get("reasoning_effort") == effort
@@ -211,7 +212,7 @@ def test_asks_for_usage_in_stream() -> None:
     # Ollama шлёт usage в стриме только по этой опции, отдельным чанком без choices (журнал спеки).
     fake = FakeLLM()
 
-    llm_triager(http_client=fake.client()).triage(INCIDENT)
+    result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     [request] = fake.requests
     assert json.loads(request.content).get("stream_options") == {"include_usage": True}
@@ -220,7 +221,7 @@ def test_asks_for_usage_in_stream() -> None:
 def test_sends_incident_fields_inside_incident_tags() -> None:
     fake = FakeLLM()
 
-    llm_triager(http_client=fake.client()).triage(INCIDENT)
+    result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     [request] = fake.requests
     [user] = [m for m in json.loads(request.content)["messages"] if m["role"] == "user"]
@@ -237,7 +238,7 @@ def test_sends_incident_fields_inside_incident_tags() -> None:
 def test_never_sends_incident_id_to_model() -> None:
     fake = FakeLLM()
 
-    llm_triager(http_client=fake.client()).triage(INCIDENT)
+    result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     [request] = fake.requests
     sent = f"{request.url} {dict(request.headers)} {request.content.decode()}"
@@ -265,7 +266,7 @@ def test_provider_failure_raises_unavailable_with_type_and_code(
     triager = llm_triager(http_client=failing_llm(failure).client())
 
     with pytest.raises(LLMUnavailableError) as error:
-        triager.triage(INCIDENT)
+        result_of(triager, INCIDENT)
 
     assert str(error.value) == message
 
@@ -325,7 +326,7 @@ def test_adapter_error_carries_neither_body_answer_nor_chained_exception(
     triager = llm_triager(http_client=client())
 
     with pytest.raises(UNCAUGHT) as caught:
-        triager.triage(INCIDENT)
+        result_of(triager, INCIDENT)
 
     error = caught.value
     printed = str(error) + "".join(traceback.format_exception(error))
@@ -339,7 +340,7 @@ def test_adapter_error_keeps_no_exception_in_attributes(
     client: Callable[[], httpx2.Client], error_class: type[TriagerError], no_retry_sleep: None
 ) -> None:
     with pytest.raises(UNCAUGHT) as caught:
-        llm_triager(http_client=client()).triage(INCIDENT)
+        result_of(llm_triager(http_client=client()), INCIDENT)
 
     exceptions = [name for name, value in vars(caught.value).items() if isinstance(value, BaseException)]
     assert (type(caught.value), exceptions) == (error_class, [])
@@ -357,7 +358,7 @@ def test_retried_failure_makes_three_requests(failure: Failure, failing_llm: typ
     fake = failing_llm(failure)
 
     with pytest.raises(LLMUnavailableError):
-        llm_triager(http_client=fake.client()).triage(INCIDENT)
+        result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     assert len(fake.requests) == 3
 
@@ -367,7 +368,7 @@ def test_not_retried_failure_makes_one_request(failure: Failure, failing_llm: ty
     fake = failing_llm(failure)
 
     with pytest.raises(LLMUnavailableError):
-        llm_triager(http_client=fake.client()).triage(INCIDENT)
+        result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     assert len(fake.requests) == 1
 
@@ -377,7 +378,7 @@ def test_not_retried_failure_makes_one_request(failure: Failure, failing_llm: ty
 def test_succeeds_after_retried_failures(steps: list[int | None], scripted_llm: type[ScriptedLLM]) -> None:
     fake = scripted_llm(steps)
 
-    result = llm_triager(http_client=fake.client()).triage(INCIDENT)
+    result = result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     assert (result.category, len(fake.requests)) == (Category.DATABASE, len(steps))
 
@@ -386,7 +387,7 @@ def test_gives_up_after_three_requests_before_next_success(scripted_llm: type[Sc
     fake = scripted_llm([503, 503, 503, None])
 
     with pytest.raises(LLMUnavailableError) as error:
-        llm_triager(http_client=fake.client()).triage(INCIDENT)
+        result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     assert (str(error.value), len(fake.requests)) == ("InternalServerError (HTTP 503)", 3)
 
@@ -395,7 +396,7 @@ def test_stops_retrying_on_not_retried_failure(scripted_llm: type[ScriptedLLM]) 
     fake = scripted_llm([503, 400])
 
     with pytest.raises(LLMUnavailableError) as error:
-        llm_triager(http_client=fake.client()).triage(INCIDENT)
+        result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     assert (str(error.value), len(fake.requests)) == ("BadRequestError (HTTP 400)", 2)
 
@@ -415,7 +416,7 @@ def test_attempts_do_not_depend_on_sdk_default(
     fake = failing_llm(503)
 
     with pytest.raises(LLMUnavailableError):
-        llm_triager(http_client=fake.client()).triage(INCIDENT)
+        result_of(llm_triager(http_client=fake.client()), INCIDENT)
 
     assert len(fake.requests) == 3
 
@@ -461,7 +462,7 @@ def built(settings: ExplicitSettings | None = None) -> tuple[LLMTriager, FakeLLM
 
 def sent_request(triager: LLMTriager, fake: FakeLLM) -> list[object]:
     """Запрос триажа целиком: адрес, все заголовки, тело."""
-    triager.triage(INCIDENT)
+    result_of(triager, INCIDENT)
     request = fake.requests[-1]
     return [str(request.url), dict(request.headers), request.content.decode()]
 

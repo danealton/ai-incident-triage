@@ -11,6 +11,7 @@ from typing import Any, Literal
 import httpx2
 import pytest
 from apps import ExplicitSettings, llm_triager
+from fakes import result_of
 from llm_fakes import (
     BODY_MARKER,
     BROKEN_FRAME,
@@ -134,7 +135,7 @@ def sleep_on_clock(clock: FakeClock, monkeypatch: pytest.MonkeyPatch) -> FakeClo
 
 
 def triaged(fake: ReplayLLM, clock: FakeClock) -> None:
-    llm_triager(http_client=fake.client(), clock=clock).triage(INCIDENT)
+    result_of(llm_triager(http_client=fake.client(), clock=clock), INCIDENT)
 
 
 def test_logs_successful_call_with_model_finish_reason_latency_and_tokens(
@@ -220,7 +221,7 @@ def test_logs_failed_call_once_with_error_and_latency(
     triager = llm_triager(http_client=fake.client(), clock=clock)
 
     with pytest.raises(LLMUnavailableError):
-        triager.triage(INCIDENT)
+        result_of(triager, INCIDENT)
 
     assert llm_records(caplog_llm) == [
         ("INFO", f"llm call failed incident_id=inc-7f3a9c model=qwen3:8b phase=tools round=1 error={error} latency_ms={latency_ms}")
@@ -252,7 +253,7 @@ def test_logs_failed_call_with_no_exception_being_handled(
     try:
         # Исключения без перехвата адаптером — только для красноты на сравнении; класс сверяет тест цепочки.
         with pytest.raises(UNCAUGHT):
-            llm_triager(http_client=client()).triage(INCIDENT)
+            result_of(llm_triager(http_client=client()), INCIDENT)
     finally:
         llm_logger.removeHandler(handler)
 
@@ -334,7 +335,7 @@ def test_no_log_record_carries_key_incident_answer_or_provider_body(
 
     # Исключения без перехвата адаптером — чтобы тест краснел на предусловии, а не на исключении.
     with caplog.at_level(logging.DEBUG), contextlib.suppress(*UNCAUGHT):
-        triager.triage(INCIDENT)
+        result_of(triager, INCIDENT)
 
     messages = [record.getMessage() for record in caplog.records]
     leaked = [name for name, text in FORBIDDEN.items() if any(text in message for message in messages)]

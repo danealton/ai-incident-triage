@@ -9,6 +9,7 @@ from typing import Any
 import httpx2
 import pytest
 from apps import llm_triager
+from fakes import result_of
 from llm_fakes import (
     REFUSAL_TEXT,
     ReplayLLM,
@@ -152,7 +153,7 @@ def test_bug_in_tool_is_not_reported_to_model_as_its_error(monkeypatch: pytest.M
     fake = ReplayLLM(answer_response(), tools=[owner_call("call_a", "auth")])
 
     with pytest.raises(KeyError):
-        adapter(fake).triage(INCIDENT)
+        result_of(adapter(fake), INCIDENT)
 
 
 def three_rounds() -> ReplayLLM:
@@ -243,12 +244,12 @@ def test_history_of_one_incident_does_not_reach_another() -> None:
     fake = ReplayLLM(
         *(answer_response() for _ in range(3)),
         tools=[owner_call("call_outer", "auth"), owner_call("call_nested", "database")],
-        on_tool_request={1: lambda: nested.append(triager.triage(other).incident_id)},
+        on_tool_request={1: lambda: nested.append(result_of(triager, other).incident_id)},
     )
     triager = adapter(fake)
     nested: list[str] = []
 
-    results = [triager.triage(INCIDENT).incident_id, triager.triage(other).incident_id]
+    results = [result_of(triager, INCIDENT).incident_id, result_of(triager, other).incident_id]
 
     ids = [[name for kind, name, *_ in after_incident(body) if kind == "output"] for body in bodies(fake.requests)]
     # Ответы по порядку: вложенный, внешний, следующий (инструментов не просил).

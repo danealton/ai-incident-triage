@@ -2,7 +2,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from fakes import FailingTriager, FakeTriager, ModelDown
+from fakes import FailingTriager, FakeTriager, ModelDown, result_of
 
 from triage.application.service import IncidentService
 from triage.domain.errors import (
@@ -32,7 +32,7 @@ class TestCreate:
 
         incident = service.create(LOGIN_FAILS)
 
-        assert (incident.status, incident.triage) == ("triaged", triager.triage(incident))
+        assert (incident.status, incident.triage) == ("triaged", result_of(triager, incident))
         assert incident.model_dump(include={"title", "description", "source", "severity"}) == (
             LOGIN_FAILS.model_dump()
         )
@@ -78,7 +78,7 @@ class TestFallback:
         incident = service.create(LOGIN_FAILS)
 
         assert [(seen.id, seen.status) for seen in fallback.seen] == [(incident.id, "triaging")]
-        assert (incident.status, incident.triage) == ("triaged", fallback.triage(incident))
+        assert (incident.status, incident.triage) == ("triaged", result_of(fallback, incident))
         assert service.list() == [incident]
 
     def test_skips_fallback_when_triager_succeeds(self) -> None:

@@ -1,3 +1,5 @@
+from fakes import result_of
+
 from triage.domain.models import Incident, Severity
 from triage.infrastructure.heuristic import HeuristicTriager
 
@@ -11,7 +13,7 @@ def make_incident(
 def test_triages_auth_incident_keeping_declared_severity() -> None:
     incident = make_incident("Login fails", "Session expired", Severity.CRITICAL)
 
-    result = HeuristicTriager().triage(incident)
+    result = result_of(HeuristicTriager(), incident)
 
     assert result.model_dump() == {
         "incident_id": "inc-1",
@@ -26,13 +28,13 @@ def test_triages_auth_incident_keeping_declared_severity() -> None:
 
 
 def test_matches_keywords_regardless_of_case() -> None:
-    result = HeuristicTriager().triage(make_incident("LOGIN BROKEN", "Users see an error"))
+    result = result_of(HeuristicTriager(), make_incident("LOGIN BROKEN", "Users see an error"))
 
     assert result.category == "auth"
 
 
 def test_picks_category_of_first_matched_rule_and_lists_every_match() -> None:
-    result = HeuristicTriager().triage(make_incident("SQL deadlock", "login fails"))
+    result = result_of(HeuristicTriager(), make_incident("SQL deadlock", "login fails"))
 
     assert (result.category, result.assignee, result.suggested_actions) == (
         "auth",
@@ -42,7 +44,7 @@ def test_picks_category_of_first_matched_rule_and_lists_every_match() -> None:
 
 
 def test_orders_matches_by_rule_and_assigns_owner_of_category() -> None:
-    result = HeuristicTriager().triage(make_incident("HTTP 500 on endpoint", "Postgres deadlock"))
+    result = result_of(HeuristicTriager(), make_incident("HTTP 500 on endpoint", "Postgres deadlock"))
 
     assert (result.category, result.assignee, result.suggested_actions) == (
         "database",
@@ -52,7 +54,7 @@ def test_orders_matches_by_rule_and_assigns_owner_of_category() -> None:
 
 
 def test_puts_incident_without_keywords_into_other_without_owner() -> None:
-    result = HeuristicTriager().triage(make_incident("Page is slow", "Users see a blank screen"))
+    result = result_of(HeuristicTriager(), make_incident("Page is slow", "Users see a blank screen"))
 
     assert result.model_dump() == {
         "incident_id": "inc-1",

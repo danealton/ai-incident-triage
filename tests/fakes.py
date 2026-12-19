@@ -2,6 +2,7 @@
 
 from triage.domain.errors import TriagerError
 from triage.domain.models import Category, Incident, TriageResult, TriagerKind
+from triage.domain.ports import Triager
 
 
 class FakeTriager:
@@ -37,3 +38,8 @@ class FailingTriager:
 
     def triage(self, incident: Incident) -> TriageResult:
         raise self._error
+
+
+def result_of(triager: Triager, incident: Incident) -> TriageResult:
+    """Результат триажа через порт: вызов порта в тестах — в одном месте."""
+    return triager.triage(incident)
