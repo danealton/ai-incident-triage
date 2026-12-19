@@ -30,7 +30,8 @@ graph TD
 
 ## Порты и DI
 
-- `Triager` — AI-порт: `triage(incident) -> TriageResult`; отказ — `TriagerError`,
+- `Triager` — AI-порт: `stream(incident)` — генератор событий хода триажа, результат
+  (`TriageResult`) — его возвращаемое значение; отказ — `TriagerError`,
   сервис переходит на fallback. Адаптеры — эвристики и LLM;
   основной выбирает `TRIAGE_TRIAGER` (`heuristic` по умолчанию), fallback —
   всегда эвристики. LLM-адаптер бросает `LLMUnavailableError` (`TriagerError`) на
@@ -78,7 +79,7 @@ graph TD
 3. `IncidentService.create` создаёт `Incident`: `id`, `created_at` (UTC),
    статус `new`.
 4. `lifecycle.start_triage` → `triaging`; сервис сохраняет инцидент.
-5. `Triager.triage` оценивает категорию, серьёзность и действия;
+5. `Triager.stream` до конца: триажёр оценивает категорию, серьёзность и действия;
    ответственного по категории даёт реестр `triage.domain.owners`.
    Триажёр бросил `TriagerError` → `WARNING` с классом ошибки и
    результат fallback (`HeuristicTriager`); другие исключения — баг:

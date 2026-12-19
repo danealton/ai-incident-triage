@@ -1,15 +1,17 @@
 """Порты домена: триажёр (AI-порт) и репозиторий инцидентов."""
 
+from collections.abc import Generator
 from typing import Protocol
 
+from triage.domain.events import TriageEvent
 from triage.domain.models import Incident, TriageResult
 
 
 class Triager(Protocol):
-    """Оценивает категорию, серьёзность и действия; адаптеры — эвристики, позже LLM."""
+    """Оценивает категорию, серьёзность и действия; адаптеры — эвристики и LLM."""
 
-    def triage(self, incident: Incident) -> TriageResult:
-        """Результат триажа для инцидента в статусе `triaging`."""
+    def stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]:
+        """События триажа инцидента в статусе `triaging`; результат — возвращаемое значение генератора."""
 
 
 class IncidentRepository(Protocol):

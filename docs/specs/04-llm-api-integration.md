@@ -108,15 +108,28 @@ Ollama через один OpenAI-compatible клиент. Ответ модел
 
 ```python
 class Triager(Protocol):
-    def triage(self, incident: Incident) -> TriageResult: ...
-    def stream(self, incident: Incident) -> Iterator[TriageEvent]: ...
+    def stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]: ...
 ```
 
-`TriageEvent` (домен, pydantic) — `ToolStarted(name)`,
-`ToolFinished(name, ok)`, `Delta(text)`, `Triaged(result)`; `Triaged` —
-последнее событие. `HeuristicTriager.stream` отдаёт один `Triaged`.
-LLM-адаптер реализует `triage` как чтение своего `stream` до `Triaged`:
-путь к модели один.
+Метод один (решение 2026-12-19, шаг 6): путь к модели и правило fallback —
+тоже. `TriageEvent` (`domain/events.py`, pydantic) — `ToolStarted(name)`,
+`ToolFinished(name, ok)`, `Delta(text)`. Результат — возвращаемое значение
+генератора, а не событие: `result = yield from triager.stream(...)`, без
+ветки «поток кончился без результата». `HeuristicTriager` событий не отдаёт.
+
+- `ToolStarted` и `ToolFinished` — вокруг исполнения каждого вызова. Имя не
+  из allowlist (его придумала модель) — всегда `unknown`; сама модель видит
+  своё имя (раздел 4.3). `ok: false` — вызов отклонён: неизвестное имя или
+  неверные аргументы.
+- `Delta` — следующая часть поля `summary` в фазе ответа, по мере
+  генерации: разбор начала JSON — `pydantic_core.from_json(allow_partial=…)`.
+  Сырой текст ответа не отдаём: в нём `reasoning` (раздел 1.1) и
+  недописанный JSON. Это черновик: проверен только итог, при validation
+  retry текст начинается заново. Текст фазы инструментов не отдаётся;
+  пустых `Delta` нет. `content`, из которого `summary` не достать (не JSON, не
+  объект, не строка), событий не даёт и поток не роняет.
+- Закрытие генератора (`close()`, клиент ушёл) посреди вызова модели
+  закрывает соединение с провайдером — за генерацию в пустоту не платим.
 
 ## 2. Адаптер `infrastructure/llm/`
 
@@ -391,12 +404,15 @@ context=...)`); оценка ниже → `ValidationError` → validation retry
 
 - `IncidentService(repository, triager, fallback)`; в `main` —
   `fallback=HeuristicTriager()`.
-- `create`: `triager.triage` бросил `TriagerError` → `WARNING` в лог,
-  `fallback.triage`, `complete_triage`. Инцидент всегда доходит до
-  `triaged` при отказе модели.
-- `create_stream(data) -> Iterator[ServiceEvent]`: события триажёра
-  наружу; `TriagerError` посреди потока → событие `Fallback(reason)` и
-  поток `fallback.stream`; в конце — `Created(incident)`.
+- `create_stream(data)` — генератор `ServiceEvent`: события триажёра
+  наружу; `TriagerError` в любом месте потока → `WARNING` в лог, событие
+  `Fallback(reason)` (класс ошибки) и `fallback.stream`; в конце —
+  `Created(incident)`. Инцидент всегда доходит до `triaged` при отказе
+  модели.
+- `create` — `create_stream` до конца.
+- Клиент ушёл (`close()` генератора): вызов модели отменяется, инцидент
+  завершают эвристики — в `triaging` он не остаётся. Повторить триаж моделью
+  пока нельзя (бэклог). Решение человека 2026-12-19.
 
 ## 7. HTTP
 
@@ -408,8 +424,8 @@ context=...)`); оценка ниже → `ValidationError` → validation retry
 | `event` | `data` |
 | --- | --- |
 | `tool_start` | `{"tool": "lookup_recent_incidents"}` |
-| `tool_result` | `{"tool": ..., "ok": true}` — без вывода инструмента (там чужие инциденты) |
-| `delta` | фрагмент сырого ответа модели (непроверенный JSON — индикатор прогресса) |
+| `tool_result` | `{"tool": ..., "ok": true}`; имя не из allowlist — `unknown` — без вывода инструмента (там чужие инциденты) |
+| `delta` | `{"text": ...}` — следующая часть `summary`, черновик (раздел 1.4) |
 | `fallback` | `{"reason": "LLMUnavailableError"}` |
 | `done` | `Incident` |
 
@@ -417,8 +433,17 @@ context=...)`); оценка ниже → `ValidationError` → validation retry
 после fallback, но требует нового перехода `triaged → triaging` в
 жизненном цикле. В бэклог.
 
-- `422` / `413` — как у `POST /incidents`, до начала потока. Ошибка
-  после начала потока (баг) — обрыв потока; код уже отправлен.
+- `400` / `413` / `422` — как у `POST /incidents`, до начала потока,
+  инцидент не создан. Код `200` уже отправлен, когда случается баг: поток
+  кончается без `done`, причина — в логе сервера. FastAPI завершает такой
+  ответ штатно, поэтому признак сбоя для клиента — нет `done`, а не обрыв.
+- Накопленный из `delta` текст клиент сбрасывает при `fallback`; итог — только
+  `done`.
+- Поток сервиса отдаёт зависимость с `yield`: её выход закрывает генератор.
+  Сам FastAPI при отключении клиента бросает его незакрытым (проверка
+  2026-12-19). Область — по умолчанию (`request`): с `function` выход раньше
+  ответа. Других параметров у эндпоинта нет: при их `422` зависимость уже
+  выполнена.
 - `POST /incidents` остаётся синхронным (решение 2026-12-10), контракт —
   прежний, кроме полей `TriageResult`.
 
@@ -508,8 +533,11 @@ context=...)`); оценка ниже → `ValidationError` → validation retry
    2. 5b — исполнение `get_service_owner`, до трёх раундов;
    3. 5c — неизвестный инструмент, неверные аргументы;
    4. 5d — формат и обрезка вывода (5d1), `lookup_recent_incidents` (5d2).
-6. SSE: события и `Triager.stream`, `create_stream`,
-   `POST /incidents/stream`.
+6. SSE, после рефакторинга порта на `stream` — четыре цикла:
+   1. 6a — события LLM-адаптера;
+   2. 6b — отмена вызова модели при закрытии генератора;
+   3. 6c — `Fallback` и закрытие в `create_stream`;
+   4. 6d — `POST /incidents/stream`.
 7. ADR-0002, модель угроз, `context/`, `README.md`, `.env.example`,
    `AGENTS.md`, бэклог; живой прогон; `make check-full`; PR.
 
@@ -538,10 +566,15 @@ context=...)`); оценка ниже → `ValidationError` → validation retry
   совпасть — принято.
 - Имя неизвестного инструмента остаётся в истории целиком: длину
   ограничивает только `LLM_MAX_TOKENS` раунда.
-- Отключение клиента посреди SSE: sync-генератор в пуле потоков может не
-  остановиться сразу — проверить на реализации; если upstream-вызов не
-  отменяется, записать в ограничения.
-- `delta` — непроверенный JSON; итог — только `done`.
+- Отключение клиента посреди SSE: отмена ждёт текущего шага генератора. В
+  фазе инструментов и до начала `summary` событий нет — это целый вызов
+  модели (или его начало до `summary`).
+- Клиент, который подключён, но не читает, тормозит чтение модели: буфер —
+  несколько событий; `latency_ms` включает это ожидание.
+- FastAPI при отключении клиента иногда пишет в лог трассировку
+  (`BrokenResourceError`, `ClientDisconnect`) — это не баг сервиса.
+- До `done` клиент не знает `id`: повтор запроса после обрыва создаст второй
+  инцидент.
 - PEP 649 и методы `list` (бэклог) не берём: `create_app` и SDK
   аннотации репозитория не читают.
 - Модель с размышлением (`LLM_REASONING_EFFORT` не `none`) медленнее в

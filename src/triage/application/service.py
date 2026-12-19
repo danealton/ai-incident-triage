@@ -2,9 +2,11 @@
 
 import logging
 import uuid
+from collections.abc import Iterator
 
 from triage.domain import lifecycle
 from triage.domain.errors import IncidentNotFoundError, TriagerError
+from triage.domain.events import Created, ServiceEvent
 from triage.domain.models import Incident, IncidentIn
 from triage.domain.ports import IncidentRepository, Triager
 
@@ -22,18 +24,24 @@ class IncidentService:
         self._fallback = fallback
 
     def create(self, data: IncidentIn) -> Incident:
+        """`create_stream` до конца: путь к триажёру и правило fallback — одни."""
+        [incident] = [event.incident for event in self.create_stream(data) if isinstance(event, Created)]
+        return incident
+
+    def create_stream(self, data: IncidentIn) -> Iterator[ServiceEvent]:
+        """Создание с триажем: события триажёра, в конце — `Created`."""
         incident = Incident(id=uuid.uuid4().hex, **data.model_dump())
         started = lifecycle.start_triage(incident)
         self._repository.save(started)
         try:
-            result = self._triager.triage(started)
+            result = yield from self._triager.stream(started)
         except TriagerError as error:
             # Только класс ошибки: текст может нести ответ модели (LLM02).
             logger.warning("triager failed, using fallback: %s", type(error).__name__)
-            result = self._fallback.triage(started)
+            result = yield from self._fallback.stream(started)
         triaged = lifecycle.complete_triage(started, result)
         self._repository.save(triaged)
-        return triaged
+        yield Created(incident=triaged)
 
     def get(self, incident_id: str) -> Incident | None:
         return self._repository.get(incident_id)

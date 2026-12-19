@@ -1,5 +1,8 @@
 """Адаптер триажёра на эвристиках: категория по ключевым словам, владелец из реестра."""
 
+from collections.abc import Generator
+
+from triage.domain.events import TriageEvent
 from triage.domain.models import Category, Incident, TriageResult, TriagerKind
 from triage.domain.owners import OWNERS
 
@@ -15,7 +18,9 @@ RULES: dict[Category, list[str]] = {
 class HeuristicTriager:
     """Первый адаптер порта `Triager`: правила по ключевым словам, без сети."""
 
-    def triage(self, incident: Incident) -> TriageResult:
+    def stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]:
+        # Событий нет, но порт — генератор.
+        yield from ()
         text = f"{incident.title} {incident.description}".lower()
         matched = [category for category, keys in RULES.items() if any(k in text for k in keys)]
         category = matched[0] if matched else Category.OTHER

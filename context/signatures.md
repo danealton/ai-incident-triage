@@ -20,17 +20,18 @@
 
 ### Классы
 
-- **`class IncidentService`** (L14) — Оркестрирует репозиторий, триажёр с fallback и правила жизненного цикла.
+- **`class IncidentService`** (L16) — Оркестрирует репозиторий, триажёр с fallback и правила жизненного цикла.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `IncidentService.__init__` | `__init__(self, repository: IncidentRepository, triager: Triager, fallback: Triager) -> None` | — | L17 |
-| `IncidentService.create` | `create(self, data: IncidentIn) -> Incident` | — | L24 |
-| `IncidentService.get` | `get(self, incident_id: str) -> Incident \| None` | — | L38 |
-| `IncidentService.list` | `list(self) -> list[Incident]` | — | L41 |
-| `IncidentService.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L44 |
+| `IncidentService.__init__` | `__init__(self, repository: IncidentRepository, triager: Triager, fallback: Triager) -> None` | — | L19 |
+| `IncidentService.create` | `create(self, data: IncidentIn) -> Incident` | — | L26 |
+| `IncidentService.create_stream` | `create_stream(self, data: IncidentIn) -> Iterator[ServiceEvent]` | — | L31 |
+| `IncidentService.get` | `get(self, incident_id: str) -> Incident \| None` | — | L46 |
+| `IncidentService.list` | `list(self) -> list[Incident]` | — | L49 |
+| `IncidentService.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L52 |
 
 ## `triage.domain` — [src/triage/domain/__init__.py](../src/triage/domain/__init__.py)
 
@@ -42,6 +43,20 @@
 - **`class IncidentNotFoundError(Exception)`** (L8) — Инцидента с таким id нет.
 - **`class TriageMismatchError(Exception)`** (L12) — Результат триажа относится к другому инциденту (LLM05); инцидент остаётся как был.
 - **`class TriagerError(Exception)`** (L16) — Триажёр не дал результата (модель недоступна, ответ нарушил контракт); база для fallback.
+
+## `triage.domain.events` — [src/triage/domain/events.py](../src/triage/domain/events.py)
+
+### Классы
+
+- **`class ToolStarted(BaseModel)`** (L8) — Модель позвала инструмент.
+  - `name: str`
+- **`class ToolFinished(BaseModel)`** (L14) — Вызов инструмента закончен; `ok` — исполнен, а не отклонён.
+  - `name: str`
+  - `ok: bool`
+- **`class Delta(BaseModel)`** (L21) — Следующая часть краткого описания — черновик: проверен только итог.
+  - `text: str`
+- **`class Created(BaseModel)`** (L27) — Инцидент создан и оценён; последнее событие.
+  - `incident: Incident`
 
 ## `triage.domain.lifecycle` — [src/triage/domain/lifecycle.py](../src/triage/domain/lifecycle.py)
 
@@ -106,17 +121,17 @@
 
 ### Классы
 
-- **`class Triager(Protocol)`** (L8) — Оценивает категорию, серьёзность и действия; адаптеры — эвристики, позже LLM.
-- **`class IncidentRepository(Protocol)`** (L15) — Хранение инцидентов без правил жизненного цикла.
+- **`class Triager(Protocol)`** (L10) — Оценивает категорию, серьёзность и действия; адаптеры — эвристики и LLM.
+- **`class IncidentRepository(Protocol)`** (L17) — Хранение инцидентов без правил жизненного цикла.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `Triager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L11 |
-| `IncidentRepository.get` | `get(self, incident_id: str) -> Incident \| None` | — | L18 |
-| `IncidentRepository.list` | `list(self) -> list[Incident]` | — | L21 |
-| `IncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L24 |
+| `Triager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L13 |
+| `IncidentRepository.get` | `get(self, incident_id: str) -> Incident \| None` | — | L20 |
+| `IncidentRepository.list` | `list(self) -> list[Incident]` | — | L23 |
+| `IncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L26 |
 
 ## `triage.infrastructure` — [src/triage/infrastructure/__init__.py](../src/triage/infrastructure/__init__.py)
 
@@ -145,13 +160,13 @@
 
 ### Классы
 
-- **`class HeuristicTriager`** (L15) — Первый адаптер порта `Triager`: правила по ключевым словам, без сети.
+- **`class HeuristicTriager`** (L18) — Первый адаптер порта `Triager`: правила по ключевым словам, без сети.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `HeuristicTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L18 |
+| `HeuristicTriager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L21 |
 
 ## `triage.infrastructure.llm` — [src/triage/infrastructure/llm/__init__.py](../src/triage/infrastructure/llm/__init__.py)
 
@@ -196,20 +211,20 @@
 
 ### Классы
 
-- **`class Reply(NamedTuple)`** (L74) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
+- **`class Reply(NamedTuple)`** (L75) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
   - `content: str`
   - `refusal: str`
   - `finish_reason: str | None`
   - `usage: CompletionUsage | None`
   - `tool_calls: list[ChatCompletionMessageFunctionToolCallParam]`
-- **`class LLMTriager`** (L84) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
+- **`class LLMTriager`** (L85) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, repository: IncidentRepository, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L87 |
-| `LLMTriager.triage` | `triage(self, incident: Incident) -> TriageResult` | — | L116 |
+| `LLMTriager.__init__` | `__init__(self, settings: Settings, repository: IncidentRepository, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L88 |
+| `LLMTriager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L117 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 

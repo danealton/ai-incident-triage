@@ -4,7 +4,7 @@ import json
 import logging
 import os
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Generator
 from typing import NamedTuple
 
 import httpx2
@@ -21,6 +21,7 @@ from openai.types.chat import (
 from openai.types.chat.chat_completion_chunk import ChoiceDeltaToolCall
 from openai.types.shared_params import ResponseFormatJSONSchema
 
+from triage.domain.events import TriageEvent
 from triage.domain.models import Incident, TriageResult, TriagerKind
 from triage.domain.owners import OWNERS
 from triage.domain.ports import IncidentRepository
@@ -113,7 +114,8 @@ class LLMTriager:
         self._clock = clock
         self._breaker = CircuitBreaker(clock)
 
-    def triage(self, incident: Incident) -> TriageResult:
+    def stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]:
+        yield from ()
         if not self._breaker.allow():
             logger.info("llm call rejected incident_id=%s model=%s error=%s", incident.id, self._model, CIRCUIT_OPEN)
             raise LLMUnavailableError(CIRCUIT_OPEN)

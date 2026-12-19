@@ -11,6 +11,7 @@ graph LR
     triage_application_service["triage.application.service"]
     triage_domain["triage.domain"]
     triage_domain_errors["triage.domain.errors"]
+    triage_domain_events["triage.domain.events"]
     triage_domain_lifecycle["triage.domain.lifecycle"]
     triage_domain_models["triage.domain.models"]
     triage_domain_owners["triage.domain.owners"]
@@ -29,16 +30,21 @@ graph LR
     triage_main["triage.main"]
     triage_application_service --> triage_domain
     triage_application_service --> triage_domain_errors
+    triage_application_service --> triage_domain_events
     triage_application_service --> triage_domain_lifecycle
     triage_application_service --> triage_domain_models
     triage_application_service --> triage_domain_ports
+    triage_domain_events --> triage_domain_models
     triage_domain_lifecycle --> triage_domain_errors
     triage_domain_lifecycle --> triage_domain_models
     triage_domain_owners --> triage_domain_models
+    triage_domain_ports --> triage_domain_events
     triage_domain_ports --> triage_domain_models
     triage_infrastructure_config --> triage_domain_models
+    triage_infrastructure_heuristic --> triage_domain_events
     triage_infrastructure_heuristic --> triage_domain_models
     triage_infrastructure_heuristic --> triage_domain_owners
+    triage_infrastructure_llm_client --> triage_domain_events
     triage_infrastructure_llm_client --> triage_domain_models
     triage_infrastructure_llm_client --> triage_domain_owners
     triage_infrastructure_llm_client --> triage_domain_ports
@@ -66,7 +72,7 @@ graph LR
 ```
 
 - **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.main`
-- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (12), `triage.domain.errors` (4), `triage.domain.owners` (3), `triage.domain.ports` (3), `triage.infrastructure.config` (2), `triage.infrastructure.llm.schemas` (2)
+- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (13), `triage.domain.errors` (4), `triage.domain.events` (4), `triage.domain.owners` (3), `triage.domain.ports` (3), `triage.infrastructure.config` (2), `triage.infrastructure.llm.schemas` (2)
 
 ## Сторонние пакеты
 
@@ -77,7 +83,7 @@ graph LR
 | `fastapi` | runtime | `>=0.165.0` | 0.165.0 | `src/triage/main.py`, `tests/test_api.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_llm_breaker.py`, `tests/test_llm_recent_incidents.py`, `tests/test_properties.py`, `tests/test_validation.py` |
 | `httpx2` | runtime | `>=2.16.2` | 2.16.2 | `src/triage/infrastructure/llm/client.py`, `src/triage/main.py`, `tests/apps.py`, `tests/llm_fakes.py`, `tests/test_app.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tools.py` |
 | `openai` | runtime | `==3.66.0` | 3.66.0 | `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/tools.py`, `tests/test_llm.py` |
-| `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/domain/models.py`, `src/triage/infrastructure/config.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/schemas.py`, `src/triage/infrastructure/llm/tools.py`, `src/triage/main.py`, `tests/test_app.py`, `tests/test_config.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_models.py` |
+| `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/domain/events.py`, `src/triage/domain/models.py`, `src/triage/infrastructure/config.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/schemas.py`, `src/triage/infrastructure/llm/tools.py`, `src/triage/main.py`, `tests/test_app.py`, `tests/test_config.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_models.py` |
 | `pydantic-settings` | runtime | `>=2.16.3` | 2.16.3 | `src/triage/infrastructure/config.py`, `tests/apps.py` |
 | `uvicorn` | runtime | `>=0.54.0` | 0.54.0 | `src/triage/__init__.py` |
 | `cosmic-ray` | dev | `>=8.9.0` | 8.9.0 | CLI в `Makefile` |
