@@ -150,6 +150,28 @@ def asks_tools(request: httpx2.Request) -> bool:
     return "tools" in json.loads(request.content)
 
 
+def call_part(
+    index: int, arguments: str, *, call_id: str | None = None, name: str = "get_service_owner"
+) -> dict[str, Any]:
+    """Часть вызова инструмента в дельте; `id`, `type` и `name` — только в первой части, с `call_id`."""
+    if call_id is None:
+        return {"index": index, "function": {"arguments": arguments}}
+    return {"index": index, "id": call_id, "type": "function", "function": {"name": name, "arguments": arguments}}
+
+
+def calling(
+    *deltas: list[dict[str, Any]], text: str | None = None, finish_reason: str = "tool_calls"
+) -> list[dict[str, Any]]:
+    """Чанки ответа с вызовами: каждый элемент `deltas` — `tool_calls` одной дельты; `text` — текст перед ними."""
+    calls = [with_delta(chunk(), tool_calls=parts) for parts in deltas]
+    return [chunk(text, role="assistant"), *calls, chunk(finish_reason=finish_reason)]
+
+
+def owner_call(call_id: str, category: str) -> httpx2.Response:
+    """Модель просит владельца категории одним чанком, как Ollama."""
+    return chunks_response(calling([call_part(0, json.dumps({"category": category}), call_id=call_id)]))
+
+
 def no_tool_calls() -> httpx2.Response:
     """Модель не просит инструментов: фаза окончена, текст — не ответ."""
     return answer_response("no lookups needed")
@@ -229,7 +251,7 @@ class ReplayLLM:
     `on_request[k]` вызывается на k-м запросе (с 1) после выбора ответа на него, пока вызов в полёте:
     вложенные вызовы получают следующие заготовки — ответы идут в порядке поступления запросов.
     Запросы фазы инструментов заготовок и номеров не тратят: они в `tool_requests`, ответы на них — `tools` по
-    порядку, сверх них модель инструментов не просит.
+    порядку, сверх них модель инструментов не просит; `on_tool_request[k]` — то же, что `on_request`, для них.
     """
 
     def __init__(
@@ -237,12 +259,14 @@ class ReplayLLM:
         *responses: httpx2.Response,
         on_request: dict[int, Callable[[], None]] | None = None,
         tools: Sequence[httpx2.Response] = (),
+        on_tool_request: dict[int, Callable[[], None]] | None = None,
     ) -> None:
         self.requests: list[httpx2.Request] = []
         self.tool_requests: list[httpx2.Request] = []
         self._responses = iter(responses)
         self._tools = iter(tools)
         self._on_request = on_request or {}
+        self._on_tool_request = on_tool_request or {}
 
     def client(self) -> httpx2.Client:
         return httpx2.Client(transport=httpx2.MockTransport(self._respond))
@@ -250,7 +274,9 @@ class ReplayLLM:
     def _respond(self, request: httpx2.Request) -> httpx2.Response:
         if asks_tools(request):
             self.tool_requests.append(request)
-            return next(self._tools, None) or no_tool_calls()
+            reply = next(self._tools, None) or no_tool_calls()
+            self._on_tool_request.get(len(self.tool_requests), lambda: None)()
+            return reply
         self.requests.append(request)
         response = next(self._responses, None)
         if response is None:
