@@ -20,6 +20,8 @@ TOOLS: list[ChatCompletionFunctionToolParam] = [
         },
     }
 ]
+# Предел вывода в символах (спека 04, раздел 4.3): длинный съел бы контекст модели.
+MAX_OUTPUT_CHARS = 2000
 
 
 class ToolRun(NamedTuple):
@@ -35,12 +37,21 @@ class ToolRun(NamedTuple):
 def run_tool(name: str, arguments: str) -> ToolRun:
     """Вывод `get_service_owner` — владелец категории; неизвестное имя и неверные аргументы — ошибка для модели."""
     if name != "get_service_owner":
-        return ToolRun("{}", json.dumps({"error": f"unknown tool: {name}"}))
+        return ToolRun("{}", _output({"error": f"unknown tool: {name}"}))
     try:
         category = ToolArguments.model_validate_json(arguments).category
     except pydantic.ValidationError as invalid:
         # Без значений модели; в `loc` бывает имя ключа, придуманное ею, — список идёт только модели, не в логи.
         fields = invalid.errors(include_url=False, include_context=False, include_input=False)
     else:
-        return ToolRun(arguments, json.dumps({"owner": OWNERS[category]}))
-    return ToolRun("{}", json.dumps({"error": "invalid arguments", "fields": fields}))
+        return ToolRun(arguments, _output({"owner": OWNERS[category]}))
+    return ToolRun("{}", _output({"error": "invalid arguments", "fields": fields}))
+
+
+def _output(report: dict[str, object]) -> str:
+    """JSON для модели; длиннее предела — его начало и маркер (уже не JSON, модель читает как текст)."""
+    # Без экранирования: кириллица заняла бы шесть символов на букву.
+    text = json.dumps(report, ensure_ascii=False)  # pragma: no mutate — None ложно, как False
+    if len(text) <= MAX_OUTPUT_CHARS:
+        return text
+    return f"{text[:MAX_OUTPUT_CHARS]}...[truncated {len(text) - MAX_OUTPUT_CHARS} chars]"

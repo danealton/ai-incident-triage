@@ -264,10 +264,11 @@
 ### Объекты модуля
 
 - `TOOLS: list[ChatCompletionFunctionToolParam] = …`
+- `MAX_OUTPUT_CHARS = 2000`
 
 ### Классы
 
-- **`class ToolRun(NamedTuple)`** (L25) — Итог вызова: `arguments` — для истории, `output` — вывод для модели.
+- **`class ToolRun(NamedTuple)`** (L27) — Итог вызова: `arguments` — для истории, `output` — вывод для модели.
   - `arguments: str`
   - `output: str`
 
@@ -275,7 +276,7 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `run_tool` | `run_tool(name: str, arguments: str) -> ToolRun` | — | L35 |
+| `run_tool` | `run_tool(name: str, arguments: str) -> ToolRun` | — | L37 |
 
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 
