@@ -10,6 +10,13 @@ from triage.domain.errors import (
     InvalidTransitionError,
     TriageMismatchError,
 )
+from triage.domain.events import (
+    Created,
+    Delta,
+    ServiceEvent,
+    ToolStarted,
+    TriageEvent,
+)
 from triage.domain.models import IncidentIn
 from triage.domain.ports import Triager
 from triage.infrastructure.memory import InMemoryIncidentRepository
@@ -120,6 +127,44 @@ class TestFallback:
         assert [(record.levelname, record.getMessage()) for record in caplog.records] == [
             ("WARNING", "triager failed, using fallback: ModelDown")
         ]
+
+
+# События хода триажа: сервис отдаёт их как есть, не разбирая.
+PROGRESS: list[TriageEvent] = [ToolStarted(name="lookup"), Delta(text="Login")]
+
+
+def statuses(service: IncidentService) -> list[str]:
+    return [incident.status for incident in service.list()]
+
+
+class TestCreateStream:
+    def test_gives_events_of_triager_then_saved_incident(self) -> None:
+        triager = FakeTriager(events=PROGRESS)
+        service = make_service(triager)
+
+        events = list(service.create_stream(LOGIN_FAILS))
+
+        [incident] = service.list()
+        assert events == [*PROGRESS, Created(incident=incident)]
+        assert (incident.status, incident.triage) == ("triaged", result_of(triager, incident))
+
+    def test_gives_events_while_incident_is_still_triaging(self) -> None:
+        service = make_service(FakeTriager(events=PROGRESS))
+
+        seen = [(type(event).__name__, statuses(service)) for event in service.create_stream(LOGIN_FAILS)]
+
+        assert seen == [("ToolStarted", ["triaging"]), ("Delta", ["triaging"]), ("Created", ["triaged"])]
+
+    def test_bug_in_triager_ends_stream_without_fallback(self) -> None:
+        fallback = FakeTriager()
+        service = make_service(FailingTriager(RuntimeError("bug"), PROGRESS), fallback)
+        seen: list[ServiceEvent] = []
+
+        with pytest.raises(RuntimeError, match="bug"):
+            for event in service.create_stream(LOGIN_FAILS):
+                seen += [event]
+
+        assert (seen, statuses(service), fallback.seen) == (PROGRESS, ["triaging"], [])
 
 
 def test_lists_incidents_in_creation_order() -> None:

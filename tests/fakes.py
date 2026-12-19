@@ -9,16 +9,21 @@ from triage.domain.ports import Triager
 
 
 class FakeTriager:
-    """Отдаёт `events` и фиксированный результат, как LLM-адаптер, и запоминает, какие инциденты получил."""
+    """Отдаёт `events` и фиксированный результат, как LLM-адаптер, и запоминает, какие инциденты получил и закрыт ли поток."""
 
     def __init__(self, incident_id: str | None = None, events: Sequence[TriageEvent] = ()) -> None:
         self.seen: list[Incident] = []
         self._incident_id = incident_id
         self._events = events
+        self.closed = False
 
     def stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]:
         self.seen.append(incident)
-        yield from self._events
+        try:
+            yield from self._events
+        except GeneratorExit:
+            self.closed = True
+            raise
         return TriageResult(
             incident_id=self._incident_id or incident.id,
             category=Category.API,
