@@ -2,8 +2,9 @@
 
 import hashlib
 from collections.abc import Sequence
+from typing import Annotated
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StringConstraints
 
 from triage.domain.models import Tenant
 
@@ -11,8 +12,9 @@ from triage.domain.models import Tenant
 class ApiKey(BaseModel):
     """Запись о ключе: сам ключ сервис не хранит, только его SHA-256."""
 
-    tenant: Tenant
-    hash: str
+    tenant: Annotated[Tenant, StringConstraints(pattern=r"^[a-z0-9-]{1,50}$")]
+    # repr=False: запись входит в настройки, а их repr может попасть в лог.
+    hash: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] = Field(repr=False)
 
 
 def key_hash(key: str) -> str:

@@ -146,24 +146,24 @@
 
 ### Классы
 
-- **`class ApiKey(BaseModel)`** (L11) — Запись о ключе: сам ключ сервис не хранит, только его SHA-256.
-  - `tenant: Tenant`
-  - `hash: str`
-- **`class ApiKeys`** (L23) — Сравнивается хеш случайного ключа, а не сам ключ: постоянное время сравнения не нужно.
+- **`class ApiKey(BaseModel)`** (L12) — Запись о ключе: сам ключ сервис не хранит, только его SHA-256.
+  - `tenant: Annotated[Tenant, StringConstraints(pattern='^[a-z0-9-]{1,50}$')]`
+  - `hash: Annotated[str, StringConstraints(pattern='^[0-9a-f]{64}$')] = Field(repr=False)`
+- **`class ApiKeys`** (L25) — Сравнивается хеш случайного ключа, а не сам ключ: постоянное время сравнения не нужно.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `key_hash` | `key_hash(key: str) -> str` | — | L18 |
-| `ApiKeys.__init__` | `__init__(self, entries: Sequence[ApiKey]) -> None` | — | L26 |
-| `ApiKeys.tenant_of` | `tenant_of(self, key: str) -> Tenant \| None` | — | L29 |
+| `key_hash` | `key_hash(key: str) -> str` | — | L20 |
+| `ApiKeys.__init__` | `__init__(self, entries: Sequence[ApiKey]) -> None` | — | L28 |
+| `ApiKeys.tenant_of` | `tenant_of(self, key: str) -> Tenant \| None` | — | L31 |
 
 ## `triage.infrastructure.config` — [src/triage/infrastructure/config.py](../src/triage/infrastructure/config.py)
 
 ### Классы
 
-- **`class Settings(BaseSettings)`** (L29)
+- **`class Settings(BaseSettings)`** (L37)
   - `model_config = …`
   - `app_name: str = 'ai-incident-triage'`
   - `env: str = 'dev'`
@@ -175,6 +175,7 @@
   - `llm_max_tokens: int = Field(default=1000, ge=1, le=8192)`
   - `llm_reasoning_effort: Literal['none', 'low', 'medium', 'high'] | None = None`
   - `llm_api_key: Secret[Annotated[str, StringConstraints(pattern='^[!-~]+$')]] | None = None`
+  - `api_keys: tuple[ApiKey, ...] = ()`
 
 ## `triage.infrastructure.heuristic` — [src/triage/infrastructure/heuristic.py](../src/triage/infrastructure/heuristic.py)
 

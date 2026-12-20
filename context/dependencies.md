@@ -43,6 +43,7 @@ graph LR
     triage_domain_ports --> triage_domain_models
     triage_infrastructure_auth --> triage_domain_models
     triage_infrastructure_config --> triage_domain_models
+    triage_infrastructure_config --> triage_infrastructure_auth
     triage_infrastructure_heuristic --> triage_domain_events
     triage_infrastructure_heuristic --> triage_domain_models
     triage_infrastructure_heuristic --> triage_domain_owners
@@ -74,7 +75,7 @@ graph LR
     triage_main --> triage_infrastructure_memory
 ```
 
-- **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.infrastructure.auth`, `triage.infrastructure.llm`, `triage.main`
+- **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.main`
 - **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (14), `triage.domain.events` (5), `triage.domain.errors` (4), `triage.domain.owners` (3), `triage.domain.ports` (3), `triage.infrastructure.config` (2), `triage.infrastructure.llm.schemas` (2)
 
 ## Сторонние пакеты
