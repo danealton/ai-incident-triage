@@ -6,8 +6,7 @@ import logging
 
 import httpx2
 import pytest
-from apps import AUTH, TEST_KEY, ExplicitSettings, app, client_of
-from fakes import DEFAULT
+from apps import AUTH, TEST_KEY, TEST_TENANT, ExplicitSettings, app, client_of
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 from leaks import leaked_parts
@@ -74,12 +73,12 @@ def ask(method: str, path: str, headers: dict[str, str], params: dict[str, str] 
 def test_closed_route_refuses_without_valid_key(
     service: IncidentService, method: str, path: str, headers: dict[str, str]
 ) -> None:
-    incident = service.create(DEFAULT, IncidentIn.model_validate(INCIDENT))
+    incident = service.create(TEST_TENANT, IncidentIn.model_validate(INCIDENT))
 
     response = ask(method, path.format(incident_id=incident.id), headers)
 
     assert refusal(response) == REFUSED
-    assert service.list(DEFAULT) == [incident]
+    assert service.list(TEST_TENANT) == [incident]
 
 
 @without_valid_key
@@ -92,8 +91,8 @@ def test_refusal_does_not_show_whether_incident_exists(
     service: IncidentService, method: str, path: str, headers: dict[str, str]
 ) -> None:
     # `404` или `409` раньше `401` выдали бы, какие `id` есть и какие закрыты.
-    incident = service.create(DEFAULT, IncidentIn.model_validate(INCIDENT))
-    service.resolve(DEFAULT, incident.id)
+    incident = service.create(TEST_TENANT, IncidentIn.model_validate(INCIDENT))
+    service.resolve(TEST_TENANT, incident.id)
 
     assert refusal(ask(method, path.format(resolved=incident.id), headers)) == REFUSED
 

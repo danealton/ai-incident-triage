@@ -1,8 +1,8 @@
 import logging
 
 import pytest
-from apps import app, client_of
-from fakes import DEFAULT, GLOBEX
+from apps import TEST_TENANT, app, client_of
+from fakes import GLOBEX
 
 from triage.application.service import IncidentService
 from triage.domain.models import IncidentIn
@@ -27,8 +27,8 @@ def test_keeps_incidents_between_requests_without_override() -> None:
 
 
 def test_lists_incidents_from_injected_service(service: IncidentService) -> None:
-    first = service.create(DEFAULT, LOGIN_FAILS)
-    second = service.create(DEFAULT, IncidentIn(title="DB timeout", description="deadlock"))
+    first = service.create(TEST_TENANT, LOGIN_FAILS)
+    second = service.create(TEST_TENANT, IncidentIn(title="DB timeout", description="deadlock"))
 
     listed = client.get("/incidents").json()
 
@@ -78,18 +78,18 @@ class TestCreateIncident:
     def test_saves_incident_to_injected_service(self, service: IncidentService) -> None:
         client.post("/incidents", json={"title": "Login fails", "description": "401"})
 
-        assert [incident.title for incident in service.list(DEFAULT)] == ["Login fails"]
+        assert [incident.title for incident in service.list(TEST_TENANT)] == ["Login fails"]
 
-    def test_incident_belongs_to_default_tenant(self, service: IncidentService) -> None:
+    def test_incident_belongs_to_tenant_of_key(self, service: IncidentService) -> None:
         body = client.post("/incidents", json={"title": "Login fails", "description": "401"}).json()
 
-        assert body["tenant"] == "default"
+        assert body["tenant"] == TEST_TENANT
 
     @pytest.mark.parametrize("path", ["/incidents", "/incidents/stream"])
     def test_ignores_tenant_named_in_body(self, service: IncidentService, path: str) -> None:
         client.post(path, json={"title": "Login fails", "description": "401", "tenant": "evil"})
 
-        assert [incident.tenant for incident in service.list(DEFAULT)] == ["default"]
+        assert [incident.tenant for incident in service.list(TEST_TENANT)] == [TEST_TENANT]
 
     def test_defaults_source_and_severity(self, service: IncidentService) -> None:
         body = client.post(
@@ -101,7 +101,7 @@ class TestCreateIncident:
 
 class TestGetIncident:
     def test_returns_incident_from_injected_service(self, service: IncidentService) -> None:
-        incident = service.create(DEFAULT, LOGIN_FAILS)
+        incident = service.create(TEST_TENANT, LOGIN_FAILS)
 
         response = client.get(f"/incidents/{incident.id}")
 
@@ -118,13 +118,13 @@ class TestGetIncident:
 
 class TestResolveIncident:
     def test_returns_resolved_incident(self, service: IncidentService) -> None:
-        incident = service.create(DEFAULT, LOGIN_FAILS)
+        incident = service.create(TEST_TENANT, LOGIN_FAILS)
 
         response = client.post(f"/incidents/{incident.id}/resolve")
 
         assert response.status_code == 200
         body = response.json()
-        assert (body["id"], body["tenant"], body["status"]) == (incident.id, "default", "resolved")
+        assert (body["id"], body["tenant"], body["status"]) == (incident.id, TEST_TENANT, "resolved")
 
     def test_returns_404_for_unknown_id(self, service: IncidentService) -> None:
         response = client.post("/incidents/nope/resolve")
@@ -135,8 +135,8 @@ class TestResolveIncident:
         )
 
     def test_returns_409_for_resolved_incident(self, service: IncidentService) -> None:
-        incident = service.create(DEFAULT, LOGIN_FAILS)
-        service.resolve(DEFAULT, incident.id)
+        incident = service.create(TEST_TENANT, LOGIN_FAILS)
+        service.resolve(TEST_TENANT, incident.id)
 
         response = client.post(f"/incidents/{incident.id}/resolve")
 
@@ -153,7 +153,7 @@ class TestForeignIncident:
     def test_is_not_listed(
         self, service: IncidentService, has_own: bool, caplog: pytest.LogCaptureFixture
     ) -> None:
-        own = [service.create(DEFAULT, LOGIN_FAILS).id] if has_own else []
+        own = [service.create(TEST_TENANT, LOGIN_FAILS).id] if has_own else []
         service.create(GLOBEX, LOGIN_FAILS)
         service.resolve(GLOBEX, service.create(GLOBEX, LOGIN_FAILS).id)
 
@@ -175,7 +175,7 @@ class TestForeignIncident:
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         if has_own:
-            service.create(DEFAULT, LOGIN_FAILS)
+            service.create(TEST_TENANT, LOGIN_FAILS)
         foreign = service.create(GLOBEX, LOGIN_FAILS)
         if closed:
             foreign = service.resolve(GLOBEX, foreign.id)

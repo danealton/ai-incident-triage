@@ -20,7 +20,8 @@ from triage.main import create_app
 # Ключ клиента в тестах: заведомо фейковый, хеш вычисляется — вписанный gitleaks принял бы за секрет.
 # Алфавит `secrets.token_urlsafe`: с одним регистром не видно, что вход его теряет.
 TEST_KEY = "Test_Client-Key1".ljust(43, "t")
-TEST_ENTRY = ApiKey(tenant=Tenant("test-tenant"), hash=hashlib.sha256(TEST_KEY.encode()).hexdigest())
+TEST_TENANT = Tenant("test-tenant")
+TEST_ENTRY = ApiKey(tenant=TEST_TENANT, hash=hashlib.sha256(TEST_KEY.encode()).hexdigest())
 # То же для `TRIAGE_API_KEYS` в окружении и `.env`.
 TEST_API_KEYS = f"[{TEST_ENTRY.model_dump_json()}]"
 AUTH = {"Authorization": f"Bearer {TEST_KEY}"}

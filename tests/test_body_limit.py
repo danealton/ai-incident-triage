@@ -2,8 +2,7 @@ import json
 from collections.abc import Iterator
 
 import pytest
-from apps import app, client_of
-from fakes import DEFAULT
+from apps import TEST_TENANT, app, client_of
 
 from triage.application.service import IncidentService
 
@@ -35,7 +34,7 @@ def test_rejects_body_over_limit_with_content_length(service: IncidentService) -
     status_code, declared = post(padded_incident(LIMIT + 1))
 
     assert (status_code, declared) == (413, True)
-    assert service.list(DEFAULT) == []
+    assert service.list(TEST_TENANT) == []
 
 
 def test_rejects_chunked_body_over_limit_without_content_length(service: IncidentService) -> None:
@@ -45,7 +44,7 @@ def test_rejects_chunked_body_over_limit_without_content_length(service: Inciden
     status_code, declared = post(chunks)
 
     assert (status_code, declared) == (413, False)
-    assert service.list(DEFAULT) == []
+    assert service.list(TEST_TENANT) == []
 
 
 def test_accepts_largest_valid_incident(service: IncidentService) -> None:

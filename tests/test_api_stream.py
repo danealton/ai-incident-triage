@@ -9,8 +9,8 @@ from typing import Any
 import anyio
 import httpx2
 import pytest
-from apps import AUTH, ExplicitSettings, app, client_of
-from fakes import DEFAULT, FailingTriager
+from apps import AUTH, TEST_TENANT, ExplicitSettings, app, client_of
+from fakes import FailingTriager
 from fastapi import FastAPI
 from llm_fakes import (
     MODEL_ANSWER,
@@ -72,11 +72,11 @@ def test_streams_calls_summary_and_incident() -> None:
     assert (incident["status"], incident["triage"]["triager"]) == ("triaged", "llm")
 
 
-def test_streamed_incident_belongs_to_default_tenant() -> None:
+def test_streamed_incident_belongs_to_tenant_of_key() -> None:
     response = client_of(llm_app(FakeLLM())).post(STREAM, json=INCIDENT)
 
     kind, incident = parsed(response.text)[-1]
-    assert (kind, incident["tenant"]) == ("done", "default")
+    assert (kind, incident["tenant"]) == ("done", TEST_TENANT)
 
 
 def test_reports_rejected_call_and_fallback_after_shown_summary() -> None:
@@ -136,7 +136,7 @@ def test_bug_ends_stream_without_done(broken_service: IncidentService) -> None:
 
     # Код уже отправлен, ответ завершён штатно: признак сбоя для клиента — нет `done`.
     assert (response.status_code, parsed(response.text)) == (200, [("delta", {"text": "Draft"})])
-    assert [incident.status for incident in broken_service.list(DEFAULT)] == ["triaging"]
+    assert [incident.status for incident in broken_service.list(TEST_TENANT)] == ["triaging"]
 
 
 @pytest.mark.usefixtures("broken_service")

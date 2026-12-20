@@ -8,7 +8,7 @@ from triage.domain.models import Category, Incident, Tenant, TriageResult, Triag
 from triage.domain.ports import Triager
 
 ACME, GLOBEX = Tenant("acme"), Tenant("globex")
-# Тенант HTTP до ключей (спека 05, шаг 3); литерал, а не `DEFAULT_TENANT` из кода.
+# Тенант тестов домена, сервиса и адаптера модели; у тестов HTTP — `TEST_TENANT`.
 DEFAULT = Tenant("default")
 
 
