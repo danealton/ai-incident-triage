@@ -1,4 +1,4 @@
-from fakes import result_of
+from fakes import DEFAULT, result_of
 
 from triage.domain.models import Incident, Severity
 from triage.infrastructure.heuristic import HeuristicTriager
@@ -7,7 +7,7 @@ from triage.infrastructure.heuristic import HeuristicTriager
 def make_incident(
     title: str, description: str, severity: Severity = Severity.MEDIUM
 ) -> Incident:
-    return Incident(id="inc-1", title=title, description=description, severity=severity)
+    return Incident(id="inc-1", tenant=DEFAULT, title=title, description=description, severity=severity)
 
 
 def test_triages_auth_incident_keeping_declared_severity() -> None:

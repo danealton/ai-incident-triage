@@ -1,4 +1,5 @@
 from apps import app
+from fakes import DEFAULT
 from fastapi.testclient import TestClient
 
 from triage.application.service import IncidentService
@@ -24,8 +25,8 @@ def test_keeps_incidents_between_requests_without_override() -> None:
 
 
 def test_lists_incidents_from_injected_service(service: IncidentService) -> None:
-    first = service.create(LOGIN_FAILS)
-    second = service.create(IncidentIn(title="DB timeout", description="deadlock"))
+    first = service.create(DEFAULT, LOGIN_FAILS)
+    second = service.create(DEFAULT, IncidentIn(title="DB timeout", description="deadlock"))
 
     listed = client.get("/incidents").json()
 
@@ -77,6 +78,11 @@ class TestCreateIncident:
 
         assert [incident.title for incident in service.list()] == ["Login fails"]
 
+    def test_incident_belongs_to_default_tenant(self, service: IncidentService) -> None:
+        body = client.post("/incidents", json={"title": "Login fails", "description": "401"}).json()
+
+        assert body["tenant"] == "default"
+
     def test_defaults_source_and_severity(self, service: IncidentService) -> None:
         body = client.post(
             "/incidents", json={"title": "Login fails", "description": "401"}
@@ -87,7 +93,7 @@ class TestCreateIncident:
 
 class TestGetIncident:
     def test_returns_incident_from_injected_service(self, service: IncidentService) -> None:
-        incident = service.create(LOGIN_FAILS)
+        incident = service.create(DEFAULT, LOGIN_FAILS)
 
         response = client.get(f"/incidents/{incident.id}")
 
@@ -104,7 +110,7 @@ class TestGetIncident:
 
 class TestResolveIncident:
     def test_returns_resolved_incident(self, service: IncidentService) -> None:
-        incident = service.create(LOGIN_FAILS)
+        incident = service.create(DEFAULT, LOGIN_FAILS)
 
         response = client.post(f"/incidents/{incident.id}/resolve")
 
@@ -121,7 +127,7 @@ class TestResolveIncident:
         )
 
     def test_returns_409_for_resolved_incident(self, service: IncidentService) -> None:
-        incident = service.create(LOGIN_FAILS)
+        incident = service.create(DEFAULT, LOGIN_FAILS)
         service.resolve(incident.id)
 
         response = client.post(f"/incidents/{incident.id}/resolve")

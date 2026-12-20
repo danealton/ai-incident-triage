@@ -73,6 +73,13 @@ def test_streams_calls_summary_and_incident() -> None:
     assert (incident["status"], incident["triage"]["triager"]) == ("triaged", "llm")
 
 
+def test_streamed_incident_belongs_to_default_tenant() -> None:
+    response = TestClient(llm_app(FakeLLM())).post(STREAM, json=INCIDENT)
+
+    kind, incident = parsed(response.text)[-1]
+    assert (kind, incident["tenant"]) == ("done", "default")
+
+
 def test_reports_rejected_call_and_fallback_after_shown_summary() -> None:
     # Отказ модели — перед последним чанком: черновик клиент уже видел.
     unknown_call = chunks_response(calling([call_part(0, "{}", call_id="call_a", name="restart_service")]))

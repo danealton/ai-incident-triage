@@ -23,7 +23,7 @@ from triage.domain.events import (
     ToolFinished,
     ToolStarted,
 )
-from triage.domain.models import Incident, IncidentIn, TriagerKind
+from triage.domain.models import Incident, IncidentIn, Tenant, TriagerKind
 from triage.infrastructure.config import Settings
 from triage.infrastructure.heuristic import HeuristicTriager
 from triage.infrastructure.llm.client import LLMTriager
@@ -33,6 +33,8 @@ from triage.infrastructure.memory import InMemoryIncidentRepository
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 # Самый тяжёлый валидный инцидент в JSON — около 121 KiB (спека ДЗ №4, раздел 4.1).
 MAX_BODY_BYTES = 128 * 1024
+# Временно, до ключей (спека 05, шаг 3): все запросы — от одного тенанта.
+DEFAULT_TENANT = Tenant("default")
 
 router = APIRouter()
 
@@ -133,12 +135,12 @@ def health() -> dict[str, str]:
 
 @router.post("/incidents", status_code=201, responses=BAD_BODY)
 def create_incident(payload: IncidentIn, service: InjectedService) -> Incident:
-    return service.create(payload)
+    return service.create(DEFAULT_TENANT, payload)
 
 
 def open_stream(payload: IncidentIn, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]:
     """Поток сервиса; выход зависимости закрывает его: сам FastAPI при уходе клиента бросает генератор незакрытым."""
-    with closing(service.create_stream(payload)) as events:
+    with closing(service.create_stream(DEFAULT_TENANT, payload)) as events:
         yield events
 
 

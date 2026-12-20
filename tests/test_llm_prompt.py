@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 from apps import llm_triager
-from fakes import result_of
+from fakes import DEFAULT, result_of
 from llm_fakes import FakeLLM
 from test_llm import INCIDENT
 
@@ -28,7 +28,7 @@ def in_order(words: type[Severity | Category], text: str) -> list[str]:
 
 
 def test_system_message_comes_first_and_does_not_depend_on_incident() -> None:
-    other = Incident(id="inc-2", title="T2", description="D2", source="S2", severity=Severity.LOW)
+    other = Incident(id="inc-2", tenant=DEFAULT, title="T2", description="D2", source="S2", severity=Severity.LOW)
 
     first, second = sent_messages(INCIDENT), sent_messages(other)
 

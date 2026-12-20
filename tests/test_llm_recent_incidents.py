@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from apps import ExplicitSettings
+from fakes import DEFAULT
 from fastapi.testclient import TestClient
 from llm_fakes import (
     ReplayLLM,
@@ -55,6 +56,7 @@ def past(
     incident_id = past_id(number)
     return Incident(
         id=incident_id,
+        tenant=DEFAULT,
         title=title or f"Title {number}",
         description="withheld description",
         source="withheld source",

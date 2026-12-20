@@ -4,8 +4,12 @@ from collections.abc import Generator, Sequence
 
 from triage.domain.errors import TriagerError
 from triage.domain.events import TriageEvent
-from triage.domain.models import Category, Incident, TriageResult, TriagerKind
+from triage.domain.models import Category, Incident, Tenant, TriageResult, TriagerKind
 from triage.domain.ports import Triager
+
+ACME, GLOBEX = Tenant("acme"), Tenant("globex")
+# Тенант HTTP до ключей (спека 05, шаг 3); литерал, а не `DEFAULT_TENANT` из кода.
+DEFAULT = Tenant("default")
 
 
 class FakeTriager:
