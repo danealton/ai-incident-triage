@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from pydantic import AnyHttpUrl, Secret, ValidationError
+from pydantic_settings import SettingsError
 
 from triage.domain.models import Tenant, TriagerKind
 from triage.infrastructure.auth import ApiKey
@@ -413,3 +414,69 @@ def test_key_as_extra_field_name_stays_out_of_text(
     settings = load()
 
     assert leaked_parts(repr(settings) + str(settings), caplog, capsys) == []
+
+
+def test_reads_api_keys_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Границы имени — 1 и 50 символов, дефис на любом месте; у одного тенанта может быть два ключа.
+    entries = [("a", API_KEY_HASH), ("-0--" + "z" * 45 + "-", OTHER_HASH), ("a", hashlib.sha256(b"third").hexdigest())]
+    set_api_keys(monkeypatch, *entries)
+
+    assert [(entry.tenant, entry.hash) for entry in load().api_keys] == entries
+
+
+@pytest.mark.parametrize("entry", [{}, {"tenant": None, "hash": None}], ids=["missing", "null"])
+def test_rejects_api_key_without_tenant_and_hash(
+    entry: dict[str, None], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Умолчания нет: запись без тенанта не достаётся никому.
+    monkeypatch.setenv("TRIAGE_API_KEYS", json.dumps([entry]))
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    assert [detail["loc"] for detail in error.value.errors()] == [("api_keys", 0, "tenant"), ("api_keys", 0, "hash")]
+
+
+@pytest.mark.parametrize("field", ["tenant", "hash"])
+def test_incomplete_api_key_error_shows_neither_key_nor_hash(
+    field: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    entry = {"tenant": API_KEY, "hash": API_KEY_HASH}
+    del entry[field]
+    monkeypatch.setenv("TRIAGE_API_KEYS", json.dumps([entry]))
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    shown = "".join(traceback.format_exception(error.value))
+    assert leaked_parts(shown, caplog, capsys) == []
+
+
+@pytest.mark.parametrize(
+    ("value", "error_type"),
+    [
+        (json.dumps({API_KEY: "acme", API_KEY_HASH: "globex"}), ValidationError),
+        (f"{API_KEY} {API_KEY_HASH}", SettingsError),
+        (json.dumps([{"tenant": API_KEY, "hash": API_KEY_HASH}])[:-1], SettingsError),
+    ],
+    ids=["dict", "not-json", "truncated-json"],
+)
+def test_unreadable_api_keys_error_shows_neither_key_nor_hash(
+    value: str,
+    error_type: type[Exception],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    monkeypatch.setenv("TRIAGE_API_KEYS", value)
+
+    with pytest.raises(error_type) as error:
+        load()
+
+    shown = "".join(traceback.format_exception(error.value))
+    assert ("api_keys" in shown, leaked_parts(shown, caplog, capsys)) == (True, [])
