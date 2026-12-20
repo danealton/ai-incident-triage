@@ -1,10 +1,15 @@
+import hashlib
+import json
+import logging
 import os
+import traceback
 from typing import Any
 
 import pytest
 from pydantic import AnyHttpUrl, Secret, ValidationError
 
-from triage.domain.models import TriagerKind
+from triage.domain.models import Tenant, TriagerKind
+from triage.infrastructure.auth import ApiKey
 from triage.infrastructure.config import Settings
 
 # Заведомо фейковые значения: настоящий ключ в тестах не нужен.
@@ -13,6 +18,10 @@ VALID_KEY = "sk-test-" + "x" * 24
 INVALID_KEY = "sk-тест-секрет"
 # Невалидные ключи — не короче 20 символов: прежнее правило «≥ 20» их бы приняло.
 LONG = "x" * 20
+# Ключ клиента: 43 символа, как у `secrets.token_urlsafe(32)`; хеш вычисляется — вписанный gitleaks принял бы за секрет.
+API_KEY = "Raw_Client-Key1".ljust(35, "z") + "_Tail-42"
+API_KEY_HASH = hashlib.sha256(API_KEY.encode()).hexdigest()
+OTHER_HASH = hashlib.sha256(b"other").hexdigest()
 QUERY_ERROR = "Value error, query and fragment in URL are not allowed: the SDK breaks the path after a query, a fragment is never sent"
 
 
@@ -264,3 +273,143 @@ def test_env_example_loads(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = Settings(_env_file=".env.example")  # type: ignore[call-arg]
 
     assert settings.llm_api_key is None
+
+
+def set_api_keys(monkeypatch: pytest.MonkeyPatch, *entries: tuple[str, str]) -> None:
+    """`TRIAGE_API_KEYS` из пар «тенант, хеш», как их читает сервис: JSON в переменной окружения."""
+    value = json.dumps([{"tenant": tenant, "hash": hash_} for tenant, hash_ in entries])
+    monkeypatch.setenv("TRIAGE_API_KEYS", value)
+
+
+def leaked_parts(text: str, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]) -> list[str]:
+    """Начало и конец ключа и хеша, видимые в тексте, логе (с полями записей) и выводе."""
+    shown = text + caplog.text + str([vars(record) for record in caplog.records]) + "".join(capsys.readouterr())
+    return [part for secret in (API_KEY, API_KEY_HASH) for part in (secret[:8], secret[-8:]) if part in shown]
+
+
+@pytest.mark.parametrize(
+    "hash_",
+    [
+        "",
+        API_KEY_HASH[:-1],
+        API_KEY_HASH + "0",
+        API_KEY_HASH * 2,
+        API_KEY_HASH.upper(),
+        "g" + API_KEY_HASH[1:],
+        API_KEY_HASH[:-1] + "z",
+        API_KEY_HASH[:-1] + "٣",
+        API_KEY_HASH + "\n",
+    ],
+    ids=["empty", "63", "65", "128", "upper", "not-hex-first", "not-hex-last", "arabic-digit", "newline"],
+)
+def test_rejects_api_key_with_malformed_hash(hash_: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    set_api_keys(monkeypatch, ("acme", hash_))
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    assert [detail["loc"] for detail in error.value.errors()] == [("api_keys", 0, "hash")]
+
+
+@pytest.mark.parametrize(
+    "tenant",
+    ["", "a" * 51, "a b", " acme", "Acme", "acme\n", "a_b", "a.b", "акме", "a٣"],
+    ids=["empty", "51", "space", "leading-space", "upper", "newline", "underscore", "dot", "cyrillic", "arabic-digit"],
+)
+def test_rejects_api_key_with_malformed_tenant(tenant: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    set_api_keys(monkeypatch, (tenant, API_KEY_HASH))
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    assert [detail["loc"] for detail in error.value.errors()] == [("api_keys", 0, "tenant")]
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        [("acme", API_KEY_HASH), ("acme", API_KEY_HASH)],
+        [("acme", API_KEY_HASH), ("globex", API_KEY_HASH)],
+        [("acme", API_KEY_HASH), ("globex", OTHER_HASH), ("acme", API_KEY_HASH)],
+        [("globex", OTHER_HASH), ("acme", API_KEY_HASH), ("acme", API_KEY_HASH)],
+    ],
+    ids=["same-tenant", "two-tenants", "not-adjacent", "not-first"],
+)
+def test_rejects_repeated_api_key_hash(
+    entries: list[tuple[str, str]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_api_keys(monkeypatch, *entries)
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    assert [(detail["loc"], detail["msg"]) for detail in error.value.errors()] == [
+        (("api_keys",), "Value error, duplicate hash in API keys")
+    ]
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        [("acme", API_KEY)],
+        [(API_KEY_HASH, "acme")],
+        [(API_KEY, API_KEY_HASH)],
+        [("acme", API_KEY_HASH), ("globex", API_KEY_HASH)],
+    ],
+    ids=["key-as-hash", "swapped", "key-as-tenant", "repeated"],
+)
+def test_api_keys_error_shows_neither_key_nor_hash(
+    entries: list[tuple[str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    set_api_keys(monkeypatch, *entries)
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    # Полная трассировка, как в логе упавшего старта.
+    shown = "".join(traceback.format_exception(error.value))
+    assert leaked_parts(shown, caplog, capsys) == []
+
+
+def test_rejects_every_malformed_api_key_entry(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_api_keys(monkeypatch, ("acme", API_KEY_HASH), ("Globex", OTHER_HASH[:-1]))
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    assert [detail["loc"] for detail in error.value.errors()] == [("api_keys", 1, "tenant"), ("api_keys", 1, "hash")]
+
+
+def test_rejects_repeated_hash_passed_to_constructor() -> None:
+    entry = ApiKey(tenant=Tenant("acme"), hash=API_KEY_HASH)
+
+    with pytest.raises(ValidationError) as error:
+        load(api_keys=(entry, entry))
+
+    assert rejected_fields(error.value) == ["api_keys"]
+
+
+def test_api_key_hash_stays_out_of_settings_text(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_api_keys(monkeypatch, ("acme", API_KEY_HASH))
+
+    settings = load()
+
+    # Сами записи — тоже: их repr без хеша, где бы их ни напечатали.
+    shown = [repr(settings), str(settings), repr(settings.api_keys)]
+    assert [API_KEY_HASH[:8] in text for text in shown] == [False, False, False]
+
+
+def test_key_as_extra_field_name_stays_out_of_text(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    # Запрет лишних полей напечатал бы имя поля, то есть ключ.
+    monkeypatch.setenv("TRIAGE_API_KEYS", json.dumps([{"tenant": "acme", "hash": API_KEY_HASH, API_KEY: ""}]))
+
+    settings = load()
+
+    assert leaked_parts(repr(settings) + str(settings), caplog, capsys) == []

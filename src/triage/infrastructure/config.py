@@ -6,6 +6,7 @@ from pydantic import AfterValidator, AnyHttpUrl, Field, Secret, StringConstraint
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from triage.domain.models import TriagerKind
+from triage.infrastructure.auth import ApiKey
 
 
 def _without_credentials(url: AnyHttpUrl) -> AnyHttpUrl:
@@ -54,3 +55,4 @@ class Settings(BaseSettings):
     # ключ ушёл бы в Authorization с пробелами или упал UnicodeEncodeError на каждом
     # вызове. Secret маскирует его в repr и str; к SecretStr pattern не применяется.
     llm_api_key: Secret[Annotated[str, StringConstraints(pattern=r"^[!-~]+$")]] | None = None
+    api_keys: tuple[ApiKey, ...] = ()
