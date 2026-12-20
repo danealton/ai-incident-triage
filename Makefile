@@ -1,4 +1,4 @@
-.PHONY: install check check-full lint typecheck boundaries test cov mutants audit secrets nightly docs docs-check dev
+.PHONY: install check check-full lint typecheck boundaries test cov mutants audit secrets nightly docs docs-check dev api-key
 
 install:
 	uv sync
@@ -73,3 +73,9 @@ check-full: check audit secrets mutants
 
 dev:
 	uv run uvicorn --factory triage.main:app_from_env --reload
+
+# Новый ключ клиента: make api-key TENANT=acme. Имя идёт через окружение, а не текстом рецепта: shell его не разбирает.
+TENANT ?= dev
+api-key: export TENANT := $(TENANT)
+api-key:
+	@PYTHONPATH=scripts uv run python -m api_key "$$TENANT"
