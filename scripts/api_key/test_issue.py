@@ -89,3 +89,14 @@ def test_hints_what_to_do_with_existing_keys(capsys: pytest.CaptureFixture[str])
 
     out = capsys.readouterr().out
     assert ("добавить запись в список TRIAGE_API_KEYS" in out, "молча заменит первую" in out) == (True, True)
+
+
+@pytest.mark.parametrize("before", [{}, {".env": "TRIAGE_ENV=dev\nTRIAGE_API_KEYS=[]\n"}], ids=["no-env", "has-env"])
+def test_leaves_working_directory_alone(before: dict[str, str], directory: Path) -> None:
+    # `.env` правит человек: скрипт не знает, есть ли там уже ключи.
+    for name, text in before.items():
+        (directory / name).write_text(text)
+
+    main(["acme"])
+
+    assert {path.name: path.read_text() for path in directory.iterdir()} == before
