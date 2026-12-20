@@ -249,6 +249,19 @@ def test_app_from_env_reads_env_file(clean_env: Path) -> None:
     assert app_from_env().openapi()["info"]["title"] == "from-file"
 
 
+@pytest.mark.parametrize("env", ["dev", "prod"])
+@pytest.mark.usefixtures("clean_env")
+def test_app_from_env_refuses_to_start_without_api_keys(env: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Сервис без ключей не бывает открыт случайно: отказ при старте и в любом окружении, открытого режима нет.
+    monkeypatch.delenv("TRIAGE_API_KEYS")
+    monkeypatch.setenv("TRIAGE_ENV", env)
+
+    with pytest.raises(ValidationError) as error:
+        app_from_env()
+
+    assert [detail["loc"] for detail in error.value.errors()] == [("api_keys",)]
+
+
 @pytest.mark.usefixtures("clean_env")
 def test_app_from_env_hides_invalid_key(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("TRIAGE_LLM_API_KEY", INVALID_KEY)

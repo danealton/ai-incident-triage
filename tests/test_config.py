@@ -24,6 +24,7 @@ LONG = "x" * 20
 API_KEY = "Raw_Client-Key1".ljust(35, "z") + "_Tail-42"
 API_KEY_HASH = hashlib.sha256(API_KEY.encode()).hexdigest()
 OTHER_HASH = hashlib.sha256(b"other").hexdigest()
+NO_API_KEYS = "Value error, no API keys: run `make api-key TENANT=acme` and set TRIAGE_API_KEYS"
 QUERY_ERROR = "Value error, query and fragment in URL are not allowed: the SDK breaks the path after a query, a fragment is never sent"
 
 
@@ -270,6 +271,15 @@ def test_key_is_optional(monkeypatch: pytest.MonkeyPatch) -> None:
     assert load().llm_api_key is None
 
 
+def test_env_example_alone_asks_for_client_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TRIAGE_API_KEYS")
+
+    with pytest.raises(ValidationError) as error:
+        Settings(_env_file=".env.example")  # type: ignore[call-arg]
+
+    assert [(detail["loc"], detail["msg"]) for detail in error.value.errors()] == [(("api_keys",), NO_API_KEYS)]
+
+
 def test_env_example_loads_with_client_key() -> None:
     # Копии .env.example в .env для запуска не хватает только ключа клиента — он в окружении.
     settings = Settings(_env_file=".env.example")  # type: ignore[call-arg]
@@ -482,3 +492,15 @@ def test_unreadable_api_keys_error_shows_neither_key_nor_hash(
 
     shown = "".join(traceback.format_exception(error.value))
     assert ("api_keys" in shown, leaked_parts(shown, caplog, capsys)) == (True, [])
+
+
+@pytest.mark.parametrize("value", [None, "[]", "null"], ids=["unset", "empty-list", "null"])
+def test_refuses_to_start_without_api_keys(value: str | None, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TRIAGE_API_KEYS")
+    if value is not None:
+        monkeypatch.setenv("TRIAGE_API_KEYS", value)
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    assert [(detail["loc"], detail["msg"]) for detail in error.value.errors()] == [(("api_keys",), NO_API_KEYS)]
