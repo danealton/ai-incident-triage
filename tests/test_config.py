@@ -504,3 +504,11 @@ def test_refuses_to_start_without_api_keys(value: str | None, monkeypatch: pytes
         load()
 
     assert [(detail["loc"], detail["msg"]) for detail in error.value.errors()] == [(("api_keys",), NO_API_KEYS)]
+
+
+def test_blank_api_keys_variable_names_the_field(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Пустая строка — не JSON: отказывает чтение переменной, до проверки списка.
+    monkeypatch.setenv("TRIAGE_API_KEYS", "")
+
+    with pytest.raises(SettingsError, match="api_keys"):
+        load()
