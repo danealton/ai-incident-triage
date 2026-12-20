@@ -17,6 +17,7 @@ graph LR
     triage_domain_owners["triage.domain.owners"]
     triage_domain_ports["triage.domain.ports"]
     triage_infrastructure["triage.infrastructure"]
+    triage_infrastructure_auth["triage.infrastructure.auth"]
     triage_infrastructure_config["triage.infrastructure.config"]
     triage_infrastructure_heuristic["triage.infrastructure.heuristic"]
     triage_infrastructure_llm["triage.infrastructure.llm"]
@@ -40,6 +41,7 @@ graph LR
     triage_domain_owners --> triage_domain_models
     triage_domain_ports --> triage_domain_events
     triage_domain_ports --> triage_domain_models
+    triage_infrastructure_auth --> triage_domain_models
     triage_infrastructure_config --> triage_domain_models
     triage_infrastructure_heuristic --> triage_domain_events
     triage_infrastructure_heuristic --> triage_domain_models
@@ -72,8 +74,8 @@ graph LR
     triage_main --> triage_infrastructure_memory
 ```
 
-- **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.main`
-- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (13), `triage.domain.events` (5), `triage.domain.errors` (4), `triage.domain.owners` (3), `triage.domain.ports` (3), `triage.infrastructure.config` (2), `triage.infrastructure.llm.schemas` (2)
+- **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.infrastructure.auth`, `triage.infrastructure.llm`, `triage.main`
+- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (14), `triage.domain.events` (5), `triage.domain.errors` (4), `triage.domain.owners` (3), `triage.domain.ports` (3), `triage.infrastructure.config` (2), `triage.infrastructure.llm.schemas` (2)
 
 ## Сторонние пакеты
 
@@ -84,7 +86,7 @@ graph LR
 | `fastapi` | runtime | `>=0.166.0` | 0.166.0 | `src/triage/main.py`, `tests/test_api.py`, `tests/test_api_stream.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_llm_breaker.py`, `tests/test_llm_recent_incidents.py`, `tests/test_properties.py`, `tests/test_validation.py` |
 | `httpx2` | runtime | `>=2.18.1` | 2.18.1 | `src/triage/infrastructure/llm/client.py`, `src/triage/main.py`, `tests/apps.py`, `tests/llm_fakes.py`, `tests/test_api_stream.py`, `tests/test_app.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_log.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tools.py` |
 | `openai` | runtime | `==3.66.0` | 3.66.0 | `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/tools.py`, `tests/test_llm.py` |
-| `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/domain/events.py`, `src/triage/domain/models.py`, `src/triage/infrastructure/config.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/schemas.py`, `src/triage/infrastructure/llm/tools.py`, `src/triage/main.py`, `tests/test_app.py`, `tests/test_config.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_models.py` |
+| `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/domain/events.py`, `src/triage/domain/models.py`, `src/triage/infrastructure/auth.py`, `src/triage/infrastructure/config.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/schemas.py`, `src/triage/infrastructure/llm/tools.py`, `src/triage/main.py`, `tests/test_app.py`, `tests/test_config.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_log.py`, `tests/test_models.py` |
 | `pydantic-settings` | runtime | `>=2.16.4` | 2.16.4 | `src/triage/infrastructure/config.py`, `tests/apps.py` |
 | `uvicorn` | runtime | `>=0.56.0` | 0.56.0 | `src/triage/__init__.py` |
 | `cosmic-ray` | dev | `>=8.9.0` | 8.9.0 | CLI в `Makefile` |
@@ -94,7 +96,7 @@ graph LR
 | `mutmut` | dev | `>=3.10.0` | 3.10.0 | CLI в `Makefile` |
 | `mypy` | dev | `>=2.4.1` | 2.4.1 | CLI в `Makefile` |
 | `pip-audit` | dev | `>=2.10.1` | 2.10.1 | CLI в `Makefile` |
-| `pytest` | dev | `>=9.2.0` | 9.2.0 | `tests/conftest.py`, `tests/llm_fakes.py`, `tests/test_api.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_api_stream.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_config.py`, `tests/test_lifecycle.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`, `tests/test_llm_tools.py`, `tests/test_memory.py`, `tests/test_models.py`, `tests/test_properties.py`, `tests/test_service.py`, `tests/test_validation.py` |
+| `pytest` | dev | `>=9.2.0` | 9.2.0 | `tests/conftest.py`, `tests/llm_fakes.py`, `tests/test_api.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_api_stream.py`, `tests/test_app.py`, `tests/test_auth.py`, `tests/test_body_limit.py`, `tests/test_config.py`, `tests/test_lifecycle.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`, `tests/test_llm_tools.py`, `tests/test_memory.py`, `tests/test_models.py`, `tests/test_properties.py`, `tests/test_service.py`, `tests/test_validation.py` |
 | `ruff` | dev | `>=0.17.7` | 0.17.7 | CLI в `Makefile` |
 | `schemathesis` | dev | `==4.35.3` | 4.35.3 | `tests/test_api_fuzz.py` |
 

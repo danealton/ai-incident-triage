@@ -142,6 +142,23 @@
 
 ## `triage.infrastructure` — [src/triage/infrastructure/__init__.py](../src/triage/infrastructure/__init__.py)
 
+## `triage.infrastructure.auth` — [src/triage/infrastructure/auth.py](../src/triage/infrastructure/auth.py)
+
+### Классы
+
+- **`class ApiKey(BaseModel)`** (L11) — Запись о ключе: сам ключ сервис не хранит, только его SHA-256.
+  - `tenant: Tenant`
+  - `hash: str`
+- **`class ApiKeys`** (L23) — Сравнивается хеш случайного ключа, а не сам ключ: постоянное время сравнения не нужно.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `key_hash` | `key_hash(key: str) -> str` | — | L18 |
+| `ApiKeys.__init__` | `__init__(self, entries: Sequence[ApiKey]) -> None` | — | L26 |
+| `ApiKeys.tenant_of` | `tenant_of(self, key: str) -> Tenant \| None` | — | L29 |
+
 ## `triage.infrastructure.config` — [src/triage/infrastructure/config.py](../src/triage/infrastructure/config.py)
 
 ### Классы
