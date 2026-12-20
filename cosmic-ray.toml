@@ -6,8 +6,9 @@ timeout = 30.0
 excluded-modules = []
 # Без чтения и записи .pyc: мутант той же длины в ту же секунду иначе
 # подхватил бы устаревший байткод и «выжил». Фаззер Schemathesis — вне мутаций,
-# как и в mutmut (pyproject.toml).
-test-command = "env PYTHONDONTWRITEBYTECODE=1 PYTHONPYCACHEPREFIX=mutants/pycache uv run pytest -q -x -p no:cacheprovider --ignore=tests/test_api_fuzz.py tests"
+# как и в mutmut (pyproject.toml); test_make_api_key — тоже: подпроцесс make медленный,
+# тот же код проверяет scripts/api_key/test_issue.py.
+test-command = "env PYTHONDONTWRITEBYTECODE=1 PYTHONPYCACHEPREFIX=mutants/pycache uv run pytest -q -x -p no:cacheprovider --ignore=tests/test_api_fuzz.py --ignore=tests/test_make_api_key.py tests"
 
 [cosmic-ray.distributor]
 name = "local"

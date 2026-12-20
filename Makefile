@@ -74,7 +74,8 @@ check-full: check audit secrets mutants
 dev:
 	uv run uvicorn --factory triage.main:app_from_env --reload
 
-# Новый ключ клиента: make api-key TENANT=acme. Имя идёт через окружение, а не текстом рецепта: shell его не разбирает.
+# Новый ключ клиента: make api-key TENANT=acme. Имя идёт через окружение, а не текстом рецепта: shell его не
+# разбирает (`$` раскрывает сам make).
 TENANT ?= dev
 api-key: export TENANT := $(TENANT)
 api-key:
