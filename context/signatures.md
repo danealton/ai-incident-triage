@@ -290,7 +290,7 @@
 - `MAX_INCIDENTS = 5`
 - `UNKNOWN_TOOL = 'unknown'`
 - `MAX_OUTPUT_CHARS = 2000`
-- `RUNNERS: dict[str, Callable[[Category, IncidentRepository], dict[str, object]]] = …`
+- `RUNNERS: dict[str, Callable[[Category, Tenant, IncidentRepository], dict[str, object]]] = …`
 
 ### Классы
 
@@ -303,7 +303,7 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `run_tool` | `run_tool(name: str, arguments: str, repository: IncidentRepository) -> ToolRun` | — | L85 |
+| `run_tool` | `run_tool(name: str, arguments: str, tenant: Tenant, repository: IncidentRepository) -> ToolRun` | — | L85 |
 | `public_name` | `public_name(name: str) -> str` | — | L99 |
 
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)

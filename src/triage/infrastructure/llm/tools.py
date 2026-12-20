@@ -69,7 +69,7 @@ def _recent_incidents(category: Category, tenant: Tenant, repository: IncidentRe
             "status": incident.status,
             "created_at": incident.created_at.isoformat(),
         }
-        for incident in reversed(repository.list(Tenant("default")))
+        for incident in reversed(repository.list(tenant))
         if incident.triage is not None and incident.triage.category is category
     ]
     return {"incidents": found[:MAX_INCIDENTS]}
