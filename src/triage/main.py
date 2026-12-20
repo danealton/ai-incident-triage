@@ -154,12 +154,12 @@ def stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_strea
 
 @router.get("/incidents")
 def list_incidents(service: InjectedService) -> list[Incident]:
-    return service.list()
+    return service.list(DEFAULT_TENANT)
 
 
 @router.get("/incidents/{incident_id}", responses=NOT_FOUND)
 def get_incident(incident_id: str, service: InjectedService) -> Incident:
-    incident = service.get(incident_id)
+    incident = service.get(DEFAULT_TENANT, incident_id)
     if incident is None:
         raise HTTPException(status_code=404, detail="incident not found")
     return incident
@@ -174,7 +174,7 @@ def get_incident(incident_id: str, service: InjectedService) -> Incident:
 )
 def resolve_incident(incident_id: str, service: InjectedService) -> Incident:
     try:
-        return service.resolve(incident_id)
+        return service.resolve(DEFAULT_TENANT, incident_id)
     except IncidentNotFoundError as error:
         raise HTTPException(status_code=404, detail="incident not found") from error
     except InvalidTransitionError as error:

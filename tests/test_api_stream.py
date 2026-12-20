@@ -10,7 +10,7 @@ import anyio
 import httpx2
 import pytest
 from apps import ExplicitSettings, app
-from fakes import FailingTriager
+from fakes import DEFAULT, FailingTriager
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from llm_fakes import (
@@ -137,7 +137,7 @@ def test_bug_ends_stream_without_done(broken_service: IncidentService) -> None:
 
     # Код уже отправлен, ответ завершён штатно: признак сбоя для клиента — нет `done`.
     assert (response.status_code, parsed(response.text)) == (200, [("delta", {"text": "Draft"})])
-    assert [incident.status for incident in broken_service.list()] == ["triaging"]
+    assert [incident.status for incident in broken_service.list(DEFAULT)] == ["triaging"]
 
 
 @pytest.mark.usefixtures("broken_service")

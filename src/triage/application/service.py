@@ -58,13 +58,13 @@ class IncidentService:
         self._repository.save(triaged)
         return triaged
 
-    def get(self, incident_id: str) -> Incident | None:
+    def get(self, tenant: Tenant, incident_id: str) -> Incident | None:
         return self._repository.get(Tenant("default"), incident_id)
 
-    def list(self) -> list[Incident]:
+    def list(self, tenant: Tenant) -> list[Incident]:
         return self._repository.list(Tenant("default"))
 
-    def resolve(self, incident_id: str) -> Incident:
+    def resolve(self, tenant: Tenant, incident_id: str) -> Incident:
         incident = self._repository.get(Tenant("default"), incident_id)
         if incident is None:
             raise IncidentNotFoundError(incident_id)

@@ -77,7 +77,7 @@ class TestCreateIncident:
     def test_saves_incident_to_injected_service(self, service: IncidentService) -> None:
         client.post("/incidents", json={"title": "Login fails", "description": "401"})
 
-        assert [incident.title for incident in service.list()] == ["Login fails"]
+        assert [incident.title for incident in service.list(DEFAULT)] == ["Login fails"]
 
     def test_incident_belongs_to_default_tenant(self, service: IncidentService) -> None:
         body = client.post("/incidents", json={"title": "Login fails", "description": "401"}).json()
@@ -88,7 +88,7 @@ class TestCreateIncident:
     def test_ignores_tenant_named_in_body(self, service: IncidentService, path: str) -> None:
         client.post(path, json={"title": "Login fails", "description": "401", "tenant": "evil"})
 
-        assert [incident.tenant for incident in service.list()] == ["default"]
+        assert [incident.tenant for incident in service.list(DEFAULT)] == ["default"]
 
     def test_defaults_source_and_severity(self, service: IncidentService) -> None:
         body = client.post(
@@ -135,7 +135,7 @@ class TestResolveIncident:
 
     def test_returns_409_for_resolved_incident(self, service: IncidentService) -> None:
         incident = service.create(DEFAULT, LOGIN_FAILS)
-        service.resolve(incident.id)
+        service.resolve(DEFAULT, incident.id)
 
         response = client.post(f"/incidents/{incident.id}/resolve")
 

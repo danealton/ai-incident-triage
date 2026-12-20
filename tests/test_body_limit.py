@@ -3,6 +3,7 @@ from collections.abc import Iterator
 
 import pytest
 from apps import app
+from fakes import DEFAULT
 from fastapi.testclient import TestClient
 
 from triage.application.service import IncidentService
@@ -35,7 +36,7 @@ def test_rejects_body_over_limit_with_content_length(service: IncidentService) -
     status_code, declared = post(padded_incident(LIMIT + 1))
 
     assert (status_code, declared) == (413, True)
-    assert service.list() == []
+    assert service.list(DEFAULT) == []
 
 
 def test_rejects_chunked_body_over_limit_without_content_length(service: IncidentService) -> None:
@@ -45,7 +46,7 @@ def test_rejects_chunked_body_over_limit_without_content_length(service: Inciden
     status_code, declared = post(chunks)
 
     assert (status_code, declared) == (413, False)
-    assert service.list() == []
+    assert service.list(DEFAULT) == []
 
 
 def test_accepts_largest_valid_incident(service: IncidentService) -> None:
