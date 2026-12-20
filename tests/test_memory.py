@@ -63,3 +63,23 @@ def test_same_id_of_two_tenants_is_two_incidents() -> None:
 
     assert (repository.list(ACME), repository.list(GLOBEX)) == ([changed], [foreign])
     assert (repository.get(ACME, "a"), repository.get(GLOBEX, "a")) == (changed, foreign)
+
+
+@pytest.mark.parametrize(("name", "tenant", "other_name"), [("1x", "acme1", "x"), ("1-x", "acme-1", "x")])
+def test_tenant_and_id_do_not_run_together(name: str, tenant: str, other_name: str) -> None:
+    first, second = incident(name), incident(other_name, tenant=Tenant(tenant))
+
+    repository = stored(first, second)
+
+    assert [repository.list(owner) for owner in (ACME, Tenant(tenant))] == [[first], [second]]
+    assert (repository.get(ACME, other_name), repository.get(Tenant(tenant), name)) == (None, None)
+
+
+def test_list_is_snapshot() -> None:
+    first = incident("a")
+    repository = stored(first)
+
+    listed = repository.list(ACME)
+    repository.save(incident("b"))
+
+    assert listed == [first]
