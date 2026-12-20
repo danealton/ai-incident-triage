@@ -311,3 +311,12 @@ def test_lookup_in_application_does_not_show_incident_of_another_tenant() -> Non
     assert current.triage is not None and current.triage.triager == "llm"
     seen = [(incident["id"], incident["title"]) for incident in (found(fake) or {}).get("incidents", [])]
     assert seen == [(own.id, "Own")]
+
+
+def test_tenant_named_by_model_is_invalid_argument_and_shows_nothing() -> None:
+    fake = lookup('{"category":"database","tenant":"globex"}')
+
+    result = outcome(adapter(fake, stored(past(0, tenant=ACME), past(1, tenant=GLOBEX))), of(ACME))
+
+    report = found(fake)
+    assert (result, report.keys(), report.get("error")) == (OK, {"error", "fields"}, "invalid arguments")
