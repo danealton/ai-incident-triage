@@ -1,6 +1,8 @@
+import logging
+
 import pytest
 from apps import app
-from fakes import DEFAULT
+from fakes import DEFAULT, GLOBEX
 from fastapi.testclient import TestClient
 
 from triage.application.service import IncidentService
@@ -143,3 +145,50 @@ class TestResolveIncident:
             409,
             {"detail": "resolved → resolved"},
         )
+
+
+@pytest.mark.parametrize("has_own", [False, True], ids=["no-own", "has-own"])
+class TestForeignIncident:
+    """Чужой инцидент неотличим от несуществующего: ни ответ, ни лог не выдают, что он есть."""
+
+    def test_is_not_listed(
+        self, service: IncidentService, has_own: bool, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        own = [service.create(DEFAULT, LOGIN_FAILS).id] if has_own else []
+        service.create(GLOBEX, LOGIN_FAILS)
+        service.resolve(GLOBEX, service.create(GLOBEX, LOGIN_FAILS).id)
+
+        with caplog.at_level(logging.DEBUG, logger="triage"):
+            listed = client.get("/incidents").json()
+
+        assert [incident["id"] for incident in listed] == own
+        assert [record for record in caplog.records if record.name.startswith("triage")] == []
+
+    @pytest.mark.parametrize(("method", "path"), [("GET", "/incidents/{}"), ("POST", "/incidents/{}/resolve")])
+    @pytest.mark.parametrize("closed", [False, True], ids=["open", "closed"])
+    def test_answers_as_unknown_id(
+        self,
+        service: IncidentService,
+        has_own: bool,
+        method: str,
+        path: str,
+        closed: bool,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        if has_own:
+            service.create(DEFAULT, LOGIN_FAILS)
+        foreign = service.create(GLOBEX, LOGIN_FAILS)
+        if closed:
+            foreign = service.resolve(GLOBEX, foreign.id)
+
+        with caplog.at_level(logging.DEBUG, logger="triage"):
+            of_foreign, of_unknown = (client.request(method, path.format(name)) for name in (foreign.id, "nope"))
+
+        assert (of_foreign.status_code, of_foreign.json()) == (404, {"detail": "incident not found"})
+        assert (of_foreign.status_code, of_foreign.content, of_foreign.headers) == (
+            of_unknown.status_code,
+            of_unknown.content,
+            of_unknown.headers,
+        )
+        assert [record for record in caplog.records if record.name.startswith("triage")] == []
+        assert service.get(GLOBEX, foreign.id) == foreign
