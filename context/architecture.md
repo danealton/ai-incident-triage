@@ -69,7 +69,7 @@ graph TD
 `complete_triage`, `resolve`), общего `set_status` нет. Недопустимый
 переход → `InvalidTransitionError`, инцидент не меняется; эндпоинт
 `resolve` переводит её в `409`. `IncidentService.resolve` по неизвестному
-`id` → `IncidentNotFoundError`, эндпоинт отдаёт `404`. Переход не мутирует
+или чужому `id` → `IncidentNotFoundError`, эндпоинт отдаёт `404`. Переход не мутирует
 инцидент — возвращает копию, сервис сохраняет её в репозиторий.
 `complete_triage` сверяет `result.incident_id` с `id` инцидента (LLM05):
 расхождение → `TriageMismatchError`, инцидент не меняется.

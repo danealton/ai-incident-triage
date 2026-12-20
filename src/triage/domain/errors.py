@@ -6,7 +6,7 @@ class InvalidTransitionError(Exception):
 
 
 class IncidentNotFoundError(Exception):
-    """Инцидента с таким id нет."""
+    """Инцидента с таким id у тенанта нет; чужой — тоже «нет»: ошибка не выдаёт, что он есть."""
 
 
 class TriageMismatchError(Exception):

@@ -29,9 +29,9 @@
 | `IncidentService.__init__` | `__init__(self, repository: IncidentRepository, triager: Triager, fallback: Triager) -> None` | — | L19 |
 | `IncidentService.create` | `create(self, tenant: Tenant, data: IncidentIn) -> Incident` | — | L26 |
 | `IncidentService.create_stream` | `create_stream(self, tenant: Tenant, data: IncidentIn) -> Generator[ServiceEvent]` | — | L31 |
-| `IncidentService.get` | `get(self, incident_id: str) -> Incident \| None` | — | L61 |
-| `IncidentService.list` | `list(self) -> list[Incident]` | — | L64 |
-| `IncidentService.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L67 |
+| `IncidentService.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L61 |
+| `IncidentService.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L64 |
+| `IncidentService.resolve` | `resolve(self, tenant: Tenant, incident_id: str) -> Incident` | — | L67 |
 
 ## `triage.domain` — [src/triage/domain/__init__.py](../src/triage/domain/__init__.py)
 
@@ -40,7 +40,7 @@
 ### Классы
 
 - **`class InvalidTransitionError(Exception)`** (L4) — Переход запрещён из текущего статуса; инцидент остаётся как был.
-- **`class IncidentNotFoundError(Exception)`** (L8) — Инцидента с таким id нет.
+- **`class IncidentNotFoundError(Exception)`** (L8) — Инцидента с таким id у тенанта нет; чужой — тоже «нет»: ошибка не выдаёт, что он есть.
 - **`class TriageMismatchError(Exception)`** (L12) — Результат триажа относится к другому инциденту (LLM05); инцидент остаётся как был.
 - **`class TriagerError(Exception)`** (L16) — Триажёр не дал результата (модель недоступна, ответ нарушил контракт); база для fallback.
 
