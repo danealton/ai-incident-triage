@@ -27,8 +27,8 @@
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `IncidentService.__init__` | `__init__(self, repository: IncidentRepository, triager: Triager, fallback: Triager) -> None` | — | L19 |
-| `IncidentService.create` | `create(self, data: IncidentIn) -> Incident` | — | L26 |
-| `IncidentService.create_stream` | `create_stream(self, data: IncidentIn) -> Generator[ServiceEvent]` | — | L31 |
+| `IncidentService.create` | `create(self, tenant: Tenant, data: IncidentIn) -> Incident` | — | L26 |
+| `IncidentService.create_stream` | `create_stream(self, tenant: Tenant, data: IncidentIn) -> Generator[ServiceEvent]` | — | L31 |
 | `IncidentService.get` | `get(self, incident_id: str) -> Incident \| None` | — | L61 |
 | `IncidentService.list` | `list(self) -> list[Incident]` | — | L64 |
 | `IncidentService.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L67 |
@@ -72,28 +72,32 @@
 
 ## `triage.domain.models` — [src/triage/domain/models.py](../src/triage/domain/models.py)
 
+### Объекты модуля
+
+- `Tenant = NewType('Tenant', str)`
+
 ### Классы
 
-- **`class Severity(StrEnum)`** (L11)
+- **`class Severity(StrEnum)`** (L14)
   - `LOW = 'low'`
   - `MEDIUM = 'medium'`
   - `HIGH = 'high'`
   - `CRITICAL = 'critical'`
-- **`class IncidentIn(BaseModel)`** (L18)
+- **`class IncidentIn(BaseModel)`** (L21)
   - `title: str = Field(min_length=1, max_length=200)`
   - `description: str = Field(min_length=1, max_length=10000)`
   - `source: str = Field(default='manual', max_length=100)`
   - `severity: Severity = Severity.MEDIUM`
-- **`class Category(StrEnum)`** (L25)
+- **`class Category(StrEnum)`** (L28)
   - `AUTH = 'auth'`
   - `DATABASE = 'database'`
   - `API = 'api'`
   - `INFRASTRUCTURE = 'infrastructure'`
   - `OTHER = 'other'`
-- **`class TriagerKind(StrEnum)`** (L33)
+- **`class TriagerKind(StrEnum)`** (L36)
   - `LLM = 'llm'`
   - `HEURISTIC = 'heuristic'`
-- **`class TriageResult(BaseModel)`** (L38)
+- **`class TriageResult(BaseModel)`** (L41)
   - `incident_id: str`
   - `category: Category`
   - `severity: Severity`
@@ -102,13 +106,14 @@
   - `assignee: str | None`
   - `confidence: float = Field(ge=0, le=1)`
   - `triager: TriagerKind`
-- **`class IncidentStatus(StrEnum)`** (L51)
+- **`class IncidentStatus(StrEnum)`** (L54)
   - `NEW = 'new'`
   - `TRIAGING = 'triaging'`
   - `TRIAGED = 'triaged'`
   - `RESOLVED = 'resolved'`
-- **`class Incident(IncidentIn)`** (L58)
+- **`class Incident(IncidentIn)`** (L61)
   - `id: str`
+  - `tenant: Tenant`
   - `status: IncidentStatus = IncidentStatus.NEW`
   - `created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))`
   - `triage: TriageResult | None = None`
@@ -322,6 +327,7 @@
 
 - `LOG_FORMAT = '%(asctime)s %(levelname)s %(name)s %(message)s'`
 - `MAX_BODY_BYTES = 128 * 1024`
+- `DEFAULT_TENANT = Tenant('default')`
 - `router = APIRouter()`
 - `InjectedService = Annotated[IncidentService, Depends(get_service)]`
 - `NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {'model': ErrorMessage, 'description': 'Incident not found'}}`
@@ -329,21 +335,21 @@
 
 ### Классы
 
-- **`class ErrorMessage(BaseModel)`** (L104) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
+- **`class ErrorMessage(BaseModel)`** (L106) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
   - `detail: str`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L40 |
-| `app_from_env` | `app_from_env() -> FastAPI` | — | L73 |
-| `get_service` | `get_service(request: Request) -> IncidentService` | — | L96 |
-| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L124 |
-| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L130 |
-| `create_incident` | `create_incident(payload: IncidentIn, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=BAD_BODY)` | L135 |
-| `open_stream` | `open_stream(payload: IncidentIn, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L139 |
-| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=BAD_BODY)` | L148 |
-| `list_incidents` | `list_incidents(service: InjectedService) -> list[Incident]` | `@router.get('/incidents')` | L154 |
-| `get_incident` | `get_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=NOT_FOUND)` | L159 |
-| `resolve_incident` | `resolve_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L173 |
+| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L42 |
+| `app_from_env` | `app_from_env() -> FastAPI` | — | L75 |
+| `get_service` | `get_service(request: Request) -> IncidentService` | — | L98 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L126 |
+| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L132 |
+| `create_incident` | `create_incident(payload: IncidentIn, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=BAD_BODY)` | L137 |
+| `open_stream` | `open_stream(payload: IncidentIn, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L141 |
+| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=BAD_BODY)` | L150 |
+| `list_incidents` | `list_incidents(service: InjectedService) -> list[Incident]` | `@router.get('/incidents')` | L156 |
+| `get_incident` | `get_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=NOT_FOUND)` | L161 |
+| `resolve_incident` | `resolve_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L175 |

@@ -30,7 +30,7 @@ class IncidentService:
 
     def create_stream(self, tenant: Tenant, data: IncidentIn) -> Generator[ServiceEvent]:
         """Создание с триажем: события триажёра, `Fallback` при его отказе, в конце — `Created`."""
-        incident = Incident(id=uuid.uuid4().hex, tenant=Tenant("unset"), **data.model_dump())
+        incident = Incident(id=uuid.uuid4().hex, tenant=tenant, **data.model_dump())
         started = lifecycle.start_triage(incident)
         self._repository.save(started)
         try:
