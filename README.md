@@ -70,10 +70,14 @@ TRIAGE_LLM_API_KEY=<ключ>
 
 Эндпоинты, DTO и жизненный цикл инцидента — в [спеке ядра](docs/specs/01-core-module.md).
 
-Пример:
+Ключ клиента — в заголовке `Authorization: Bearer`, без верного ключа — `401`. Открыты `/health` и документация API:
+`/docs`, `/redoc`, `/openapi.json`.
+
+Пример, `TRIAGE_KEY` — ключ, который напечатал `make api-key`:
 
 ```bash
 curl -X POST localhost:8000/incidents \
+  -H "Authorization: Bearer $TRIAGE_KEY" \
   -H 'content-type: application/json' \
   -d '{"title": "Login fails", "description": "401 on token refresh"}'
 ```
@@ -82,6 +86,7 @@ curl -X POST localhost:8000/incidents \
 
 ```bash
 curl -N -X POST localhost:8000/incidents/stream \
+  -H "Authorization: Bearer $TRIAGE_KEY" \
   -H 'content-type: application/json' \
   -d '{"title": "Postgres deadlock", "description": "Orders time out"}'
 ```

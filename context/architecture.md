@@ -22,7 +22,7 @@ graph TD
 
 | Слой | Модули | Ответственность |
 | --- | --- | --- |
-| Вход | `src/triage/main.py` | маршруты, коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
+| Вход | `src/triage/main.py` | маршруты, тенант запроса по ключу (`get_tenant`, без ключа — `401`), коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
 | Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama); поиск тенанта по API-ключу (`auth.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
 | Приложение | `src/triage/application/service.py` | `IncidentService`: сценарии `create`, `create_stream`, `get`, `list`, `resolve` |
 | Домен | `src/triage/domain/` | сущности и DTO (`models.py`), события хода триажа (`events.py`), правила переходов (`lifecycle.py`), реестр владельцев (`owners.py`), порты (`ports.py`), ошибки (`errors.py`) |
@@ -53,7 +53,7 @@ graph TD
   замена по тенанту и `id`), без правил жизненного цикла.
 
 Сборка — фабрика `create_app(settings, llm_http_client=None)`: своё
-приложение, сервис и репозиторий на каждый вызов, сервис — в `app.state`;
+приложение, сервис, репозиторий и ключи на каждый вызов; сервис и ключи — в `app.state`;
 `llm_http_client` — шов для тестов (фейк транспорта `httpx2.MockTransport`). Импорт модулей
 окружение не читает: `uvicorn --factory triage.main:app_from_env`
 собирает `Settings()` при запуске (`make dev`). Эндпоинты (`APIRouter`)
@@ -79,7 +79,9 @@ graph TD
 
 1. Встроенный лимит FastAPI: тело больше 128 KiB → `413`, обработчик
    не вызывается.
-2. FastAPI валидирует тело как `IncidentIn`; ошибка → `422`.
+2. FastAPI разбирает JSON: не вышло — `422`, не UTF-8 — `400`. Затем ключ:
+   `get_tenant` не нашёл тенанта → `401`. Затем тело — как `IncidentIn`;
+   ошибка → `422`.
 3. `IncidentService.create` создаёт `Incident`: `id`, `created_at` (UTC),
    статус `new`.
 4. `lifecycle.start_triage` → `triaging`; сервис сохраняет инцидент.
@@ -106,7 +108,7 @@ graph TD
 ## Ограничения текущего состояния
 
 - Репозиторий in-memory: данные живут до рестарта процесса, один процесс uvicorn.
-- Репозиторий делит инциденты по тенантам, но до ключей (спека 05) тенант один — `default`: сервис открыт всем.
+- Вход — только по ключу, но до цикла 3b (спека 05) все ключи — одного тенанта, `default`.
 - Триаж синхронный внутри запроса; пока он идёт, параллельный `GET /incidents` видит инцидент в `triaging`.
 - Баг триажёра (исключение не `TriagerError`) или чужой `incident_id`
   оставляют инцидент в `triaging` без пути повторить триаж.
