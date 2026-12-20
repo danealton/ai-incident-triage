@@ -7,7 +7,7 @@ from typing import NamedTuple
 import pydantic
 from openai.types.chat import ChatCompletionFunctionToolParam
 
-from triage.domain.models import Category
+from triage.domain.models import Category, Tenant
 from triage.domain.owners import OWNERS
 from triage.domain.ports import IncidentRepository
 from triage.infrastructure.llm.schemas import ToolArguments
@@ -69,7 +69,7 @@ def _recent_incidents(category: Category, repository: IncidentRepository) -> dic
             "status": incident.status,
             "created_at": incident.created_at.isoformat(),
         }
-        for incident in reversed(repository.list())
+        for incident in reversed(repository.list(Tenant("default")))
         if incident.triage is not None and incident.triage.category is category
     ]
     return {"incidents": found[:MAX_INCIDENTS]}

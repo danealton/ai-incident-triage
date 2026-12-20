@@ -105,7 +105,7 @@ class TestFallback:
 
         assert [(seen.id, seen.tenant, seen.status) for seen in fallback.seen] == [(incident.id, "acme", "triaging")]
         assert (incident.status, incident.triage) == ("triaged", result_of(fallback, incident))
-        assert repository.list() == [incident]
+        assert repository.list(ACME) == [incident]
 
     def test_skips_fallback_when_triager_succeeds(self) -> None:
         fallback = FakeTriager()
@@ -188,11 +188,11 @@ class TestCreateStream:
         stream = make_service(FakeTriager(events=PROGRESS), repository=repository).create_stream(ACME, LOGIN_FAILS)
 
         next(stream)
-        during = [(incident.tenant, incident.status) for incident in repository.list()]
+        during = [(incident.tenant, incident.status) for incident in repository.list(ACME)]
         [*_, created] = stream
 
         assert isinstance(created, Created)
-        assert (during, repository.list()) == ([("acme", "triaging")], [created.incident])
+        assert (during, repository.list(ACME)) == ([("acme", "triaging")], [created.incident])
 
     @pytest.mark.parametrize(
         ("triager", "fallback_calls"),
@@ -209,7 +209,8 @@ class TestCreateStream:
         last = [list(stream)[-1] for stream in streams]
 
         assert [event.incident.tenant for event in last if isinstance(event, Created)] == ["acme", "globex"]
-        assert [incident.tenant for incident in repository.list()] == ["acme", "globex"]
+        stored = [[incident.tenant for incident in repository.list(tenant)] for tenant in (ACME, GLOBEX)]
+        assert stored == [["acme"], ["globex"]]
         assert [seen.tenant for seen in fallback.seen] == fallback_calls
 
     def test_gives_events_while_incident_is_still_triaging(self) -> None:
@@ -265,7 +266,7 @@ class TestCloseStream:
         take(make_service(FakeTriager(events=PROGRESS), fallback, repository), 1, ACME)
 
         assert [(seen.tenant, seen.status) for seen in fallback.seen] == [("acme", "triaging")]
-        assert [(incident.tenant, incident.status) for incident in repository.list()] == [("acme", "triaged")]
+        assert [(incident.tenant, incident.status) for incident in repository.list(ACME)] == [("acme", "triaged")]
 
     def test_after_failure_runs_fallback_once(self, caplog: pytest.LogCaptureFixture) -> None:
         fallback = FakeTriager()

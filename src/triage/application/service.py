@@ -59,13 +59,13 @@ class IncidentService:
         return triaged
 
     def get(self, incident_id: str) -> Incident | None:
-        return self._repository.get(incident_id)
+        return self._repository.get(Tenant("default"), incident_id)
 
     def list(self) -> list[Incident]:
-        return self._repository.list()
+        return self._repository.list(Tenant("default"))
 
     def resolve(self, incident_id: str) -> Incident:
-        incident = self._repository.get(incident_id)
+        incident = self._repository.get(Tenant("default"), incident_id)
         if incident is None:
             raise IncidentNotFoundError(incident_id)
         resolved = lifecycle.resolve(incident)
