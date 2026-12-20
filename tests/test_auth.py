@@ -1,6 +1,7 @@
 """API-ключи: по ключу находится его тенант, всё остальное — «ключа нет» (спека 05, раздел 1)."""
 
 import hashlib
+import logging
 
 import pytest
 
@@ -80,3 +81,24 @@ def test_without_entries_no_key_gives_tenant() -> None:
     keys = ApiKeys([])
 
     assert [keys.tenant_of(key) for key in (ACME_KEY, "")] == [None, None]
+
+
+def test_key_and_hash_stay_out_of_logs_and_output(
+    caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    caplog.set_level(logging.DEBUG)
+    keys = ApiKeys([entry(ACME, ACME_KEY)])
+
+    keys.tenant_of(ACME_KEY)
+    keys.tenant_of(UNKNOWN_KEY)
+
+    # Поля записи — отдельно: `extra` в тексте лога не виден. Начало секрета — тоже утечка.
+    shown = caplog.text + str([vars(record) for record in caplog.records]) + "".join(capsys.readouterr())
+    secrets = [ACME_KEY, UNKNOWN_KEY, sha256(ACME_KEY), sha256(UNKNOWN_KEY)]
+    assert [secret[:8] in shown for secret in secrets] == [False] * 4
+
+
+def test_hash_stays_out_of_keys_text() -> None:
+    keys = ApiKeys([entry(ACME, ACME_KEY)])
+
+    assert sha256(ACME_KEY)[:8] not in repr(keys) + str(keys)
