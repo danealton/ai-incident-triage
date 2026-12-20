@@ -26,6 +26,7 @@ fallback на правиловые эвристики. RAG подключает�
 ```bash
 make install            # зависимости + .venv, git-хуки из .githooks/
 cp .env.example .env    # конфиг
+make api-key TENANT=dev # ключ клиента; напечатанную строку TRIAGE_API_KEYS=… — в .env, без неё сервис не стартует
 make check              # быстрый гейт перед коммитом: ruff, mypy, pytest с покрытием, context/
 make check-full         # + мутации (mutmut, cosmic-ray) — перед пушем в PR, его же гоняет CI
 make dev                # uvicorn --factory --reload на :8000, настройки из .env
@@ -38,7 +39,7 @@ make dev                # uvicorn --factory --reload на :8000, настрой�
 По умолчанию триажат эвристики. Модель включает `TRIAGE_TRIAGER=llm` в `.env`;
 все переменные — в [.env.example](.env.example).
 
-**Ollama**, ключ не нужен:
+**Ollama**, ключ провайдера не нужен:
 
 ```bash
 ollama serve            # если ещё не запущена; в отдельном терминале
