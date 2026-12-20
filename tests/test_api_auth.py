@@ -1,13 +1,16 @@
 """Ключ в HTTP (спека 05, раздел 2): без верного ключа закрытый эндпоинт отвечает `401` и ничего не делает."""
 
 import hashlib
+import json
+import logging
 
 import httpx2
 import pytest
-from apps import AUTH, TEST_KEY, ExplicitSettings, app
+from apps import AUTH, TEST_KEY, ExplicitSettings, app, client_of
 from fakes import DEFAULT
 from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
+from leaks import leaked_parts
 from llm_fakes import FakeLLM
 
 from triage.application.service import IncidentService
@@ -46,6 +49,14 @@ def test_closed_routes_are_found() -> None:
         ("GET", "/incidents/{incident_id}"),
         ("POST", "/incidents/{incident_id}/resolve"),
     } <= set(CLOSED)
+
+
+def test_open_paths_are_read_only_and_every_route_has_methods() -> None:
+    routes = [(route.path, route.methods) for route in iter_route_contexts(app.routes)]
+
+    # WebSocket и `mount` методов не имеют: в CLOSED такой маршрут не попал бы.
+    assert [path for path, methods in routes if not methods] == []
+    assert [path for path, methods in routes if path in OPEN and not set(methods or ()) <= {"GET", "HEAD"}] == []
 
 
 without_valid_key = pytest.mark.parametrize("headers", [{}, WRONG], ids=["no-key", "wrong-key"])
@@ -151,3 +162,54 @@ def test_keys_belong_to_application() -> None:
     codes = [client.get("/incidents", headers=headers).status_code for client in (first, second) for headers in (AUTH, WRONG)]
 
     assert codes == [200, 401, 401, 200]
+
+
+@pytest.mark.parametrize("path", sorted(OPEN))
+def test_open_path_answers_without_key(path: str) -> None:
+    assert TestClient(app).get(path).status_code == 200
+
+
+def test_scheme_name_is_case_insensitive() -> None:
+    # RFC 9110: имя схемы — без учёта регистра.
+    assert ask("GET", "/incidents", {"Authorization": f"bearer {TEST_KEY}"}).status_code == 200
+
+
+@pytest.mark.parametrize("path", ["/incidents", "/incidents/stream"])
+@pytest.mark.parametrize(
+    "body",
+    [b'{"title": ', b'{"title": "T\xff", "description": "D"}', json.dumps({**INCIDENT, "pad": "x" * 128 * 1024}).encode()],
+    ids=["broken-json", "not-utf-8", "too-large"],
+)
+def test_unreadable_body_without_key_does_nothing(path: str, body: bytes) -> None:
+    fake = FakeLLM()
+    application = create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=fake.client())
+
+    response = TestClient(application).post(path, content=body, headers={"content-type": "application/json"})
+
+    # Точный код задаёт FastAPI: тело он разбирает раньше ключа. Важно, что обработчик не вызван.
+    assert response.status_code in {400, 401, 413, 422}
+    assert (client_of(application).get("/incidents").json(), fake.requests, fake.tool_requests) == ([], [], [])
+
+
+@pytest.mark.parametrize("key", [TEST_KEY, WRONG_KEY], ids=["accepted", "refused"])
+def test_key_and_hash_stay_out_of_logs_and_response(
+    key: str, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    caplog.set_level(logging.DEBUG)
+
+    responses = [ask(method, path, {"Authorization": f"Bearer {key}"}) for method, path in CLOSED]
+
+    text = "".join(response.text + str(response.headers) for response in responses)
+    assert leaked_parts((key, hashlib.sha256(key.encode()).hexdigest()), text, caplog, capsys) == []
+
+
+@wrong_credentials
+def test_misplaced_key_stays_out_of_logs_and_response(
+    headers: dict[str, str], caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # Самый вероятный путь ключа в лог: настоящий ключ, отправленный с ошибкой.
+    caplog.set_level(logging.DEBUG)
+
+    response = ask("GET", "/incidents", headers)
+
+    assert leaked_parts((TEST_KEY,), response.text + str(response.headers), caplog, capsys) == []

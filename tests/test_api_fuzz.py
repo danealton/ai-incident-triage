@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 import schemathesis
 from apps import AUTH, app
-from hypothesis import HealthCheck, settings
+from hypothesis import HealthCheck, find, settings
 from schemathesis.checks import allow_header_conformance
 
 schema = schemathesis.openapi.from_asgi("/openapi.json", app)
@@ -33,3 +33,24 @@ class ClientKey:
 @settings(suppress_health_check=[HealthCheck.function_scoped_fixture])
 def test_api_conforms_to_openapi(case: schemathesis.Case[Any]) -> None:
     case.call_and_validate(excluded_checks=[allow_header_conformance])
+
+
+def answered_by_handler(response: schemathesis.Response) -> bool:
+    """`2xx`, а у чтения и закрытия — `404` обработчика: существующих `id` фаззер не знает."""
+    return response.status_code in {200, 201} or (response.status_code, response.json()) == (404, {"detail": "incident not found"})
+
+
+# С неверным ключом тест выше остался бы зелёным: отказ описан в схеме.
+@pytest.mark.usefixtures("service")
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/incidents"),
+        ("POST", "/incidents/stream"),
+        ("GET", "/incidents"),
+        ("GET", "/incidents/{incident_id}"),
+        ("POST", "/incidents/{incident_id}/resolve"),
+    ],
+)
+def test_fuzzer_gets_past_key(method: str, path: str) -> None:
+    find(schema[path][method].as_strategy(), lambda case: answered_by_handler(case.call()))

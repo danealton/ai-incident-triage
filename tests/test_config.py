@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from apps import TEST_API_KEYS
+from leaks import leaked_parts
 from pydantic import AnyHttpUrl, Secret, ValidationError
 from pydantic_settings import SettingsError
 
@@ -294,12 +295,6 @@ def set_api_keys(monkeypatch: pytest.MonkeyPatch, *entries: tuple[str, str]) -> 
     monkeypatch.setenv("TRIAGE_API_KEYS", value)
 
 
-def leaked_parts(text: str, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]) -> list[str]:
-    """Начало и конец ключа и хеша, видимые в тексте, логе (с полями записей) и выводе."""
-    shown = text + caplog.text + str([vars(record) for record in caplog.records]) + "".join(capsys.readouterr())
-    return [part for secret in (API_KEY, API_KEY_HASH) for part in (secret[:8], secret[-8:]) if part in shown]
-
-
 @pytest.mark.parametrize(
     "hash_",
     [
@@ -385,7 +380,7 @@ def test_api_keys_error_shows_neither_key_nor_hash(
 
     # Полная трассировка, как в логе упавшего старта.
     shown = "".join(traceback.format_exception(error.value))
-    assert leaked_parts(shown, caplog, capsys) == []
+    assert leaked_parts((API_KEY, API_KEY_HASH), shown, caplog, capsys) == []
 
 
 def test_rejects_every_malformed_api_key_entry(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -425,7 +420,7 @@ def test_key_as_extra_field_name_stays_out_of_text(
 
     settings = load()
 
-    assert leaked_parts(repr(settings) + str(settings), caplog, capsys) == []
+    assert leaked_parts((API_KEY, API_KEY_HASH), repr(settings) + str(settings), caplog, capsys) == []
 
 
 def test_reads_api_keys_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -465,7 +460,7 @@ def test_incomplete_api_key_error_shows_neither_key_nor_hash(
         load()
 
     shown = "".join(traceback.format_exception(error.value))
-    assert leaked_parts(shown, caplog, capsys) == []
+    assert leaked_parts((API_KEY, API_KEY_HASH), shown, caplog, capsys) == []
 
 
 @pytest.mark.parametrize(
@@ -491,7 +486,7 @@ def test_unreadable_api_keys_error_shows_neither_key_nor_hash(
         load()
 
     shown = "".join(traceback.format_exception(error.value))
-    assert ("api_keys" in shown, leaked_parts(shown, caplog, capsys)) == (True, [])
+    assert ("api_keys" in shown, leaked_parts((API_KEY, API_KEY_HASH), shown, caplog, capsys)) == (True, [])
 
 
 @pytest.mark.parametrize("value", [None, "[]", "null"], ids=["unset", "empty-list", "null"])
