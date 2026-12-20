@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from apps import ExplicitSettings
+from apps import TEST_API_KEYS, ExplicitSettings
 from fastapi.testclient import TestClient
 from llm_fakes import (
     BODY_MARKER,
@@ -40,10 +40,11 @@ INVALID_KEY = "sk-тест-секрет"
 
 @pytest.fixture
 def clean_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Каталог без `.env` и окружение без `TRIAGE_*` разработчика и CI."""
+    """Каталог без `.env` и окружение без `TRIAGE_*` разработчика и CI, кроме ключа клиента."""
     monkeypatch.chdir(tmp_path)
     for name in [name for name in os.environ if name.startswith("TRIAGE_")]:
         monkeypatch.delenv(name)
+    monkeypatch.setenv("TRIAGE_API_KEYS", TEST_API_KEYS)
     return tmp_path
 
 

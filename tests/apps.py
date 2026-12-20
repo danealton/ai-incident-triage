@@ -1,20 +1,31 @@
 """Приложение и настройки для тестов: только явные значения, без `.env` и `TRIAGE_*` из окружения."""
 
+import hashlib
 import time
 from collections.abc import Callable
 
 import httpx2
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
 
+from triage.domain.models import Tenant
 from triage.domain.ports import IncidentRepository
+from triage.infrastructure.auth import ApiKey
 from triage.infrastructure.config import Settings
 from triage.infrastructure.llm.client import LLMTriager
 from triage.infrastructure.memory import InMemoryIncidentRepository
 from triage.main import create_app
 
+# Ключ клиента в тестах: заведомо фейковый, хеш вычисляется — вписанный gitleaks принял бы за секрет.
+TEST_KEY = "test-client-key".ljust(43, "t")
+TEST_ENTRY = ApiKey(tenant=Tenant("test-tenant"), hash=hashlib.sha256(TEST_KEY.encode()).hexdigest())
+# То же для `TRIAGE_API_KEYS` в окружении и `.env`.
+TEST_API_KEYS = f"[{TEST_ENTRY.model_dump_json()}]"
+
 
 class ExplicitSettings(Settings):
     """Тест не зависит от локального `.env` и переменных, выставленных у разработчика."""
+
+    api_keys: tuple[ApiKey, ...] = (TEST_ENTRY,)
 
     @classmethod
     def settings_customise_sources(

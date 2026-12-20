@@ -6,6 +6,7 @@ import traceback
 from typing import Any
 
 import pytest
+from apps import TEST_API_KEYS
 from pydantic import AnyHttpUrl, Secret, ValidationError
 from pydantic_settings import SettingsError
 
@@ -41,6 +42,8 @@ def no_triage_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """`TRIAGE_*` разработчика и CI не меняют проверки; тест ставит нужную переменную сам."""
     for name in [name for name in os.environ if name.startswith("TRIAGE_")]:
         monkeypatch.delenv(name)
+    # Ключ клиента обязателен: без него отказ был бы не в проверяемом поле.
+    monkeypatch.setenv("TRIAGE_API_KEYS", TEST_API_KEYS)
 
 
 def rejected_fields(error: ValidationError) -> list[str | int]:
@@ -267,13 +270,12 @@ def test_key_is_optional(monkeypatch: pytest.MonkeyPatch) -> None:
     assert load().llm_api_key is None
 
 
-def test_env_example_loads(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Копия .env.example в .env должна запускать сервис: пустой ключ — отказ.
-    monkeypatch.delenv("TRIAGE_LLM_API_KEY", raising=False)
-
+def test_env_example_loads_with_client_key() -> None:
+    # Копии .env.example в .env для запуска не хватает только ключа клиента — он в окружении.
     settings = Settings(_env_file=".env.example")  # type: ignore[call-arg]
 
-    assert settings.llm_api_key is None
+    # reasoning_effort задан только в файле: отсутствующий `_env_file` pydantic-settings молча пропускает.
+    assert (settings.llm_api_key, len(settings.api_keys), settings.llm_reasoning_effort) == (None, 1, "none")
 
 
 def set_api_keys(monkeypatch: pytest.MonkeyPatch, *entries: tuple[str, str]) -> None:
