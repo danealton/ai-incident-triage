@@ -9,10 +9,9 @@ from typing import Any
 import anyio
 import httpx2
 import pytest
-from apps import ExplicitSettings, app
+from apps import AUTH, ExplicitSettings, app, client_of
 from fakes import DEFAULT, FailingTriager
 from fastapi import FastAPI
-from fastapi.testclient import TestClient
 from llm_fakes import (
     MODEL_ANSWER,
     SSE,
@@ -57,7 +56,7 @@ def test_streams_calls_summary_and_incident() -> None:
     before, after = json.dumps({**MODEL_ANSWER, "summary": "|"}).split("|")
     answer = [chunk(before), chunk("Checkout "), chunk("fails"), chunk(after, finish_reason="stop")]
     fake = ReplayLLM(chunks_response(answer), tools=[owner_call("call_a", "auth")])
-    client = TestClient(llm_app(fake))
+    client = client_of(llm_app(fake))
 
     response = client.post(STREAM, json=INCIDENT)
 
@@ -74,7 +73,7 @@ def test_streams_calls_summary_and_incident() -> None:
 
 
 def test_streamed_incident_belongs_to_default_tenant() -> None:
-    response = TestClient(llm_app(FakeLLM())).post(STREAM, json=INCIDENT)
+    response = client_of(llm_app(FakeLLM())).post(STREAM, json=INCIDENT)
 
     kind, incident = parsed(response.text)[-1]
     assert (kind, incident["tenant"]) == ("done", "default")
@@ -83,7 +82,7 @@ def test_streamed_incident_belongs_to_default_tenant() -> None:
 def test_reports_rejected_call_and_fallback_after_shown_summary() -> None:
     # Отказ модели — перед последним чанком: черновик клиент уже видел.
     unknown_call = chunks_response(calling([call_part(0, "{}", call_id="call_a", name="restart_service")]))
-    client = TestClient(llm_app(ReplayLLM(chunks_response(refused()), tools=[unknown_call])))
+    client = client_of(llm_app(ReplayLLM(chunks_response(refused()), tools=[unknown_call])))
 
     response = client.post(STREAM, json=INCIDENT)
 
@@ -113,7 +112,7 @@ def test_reports_rejected_call_and_fallback_after_shown_summary() -> None:
 )
 def test_bad_body_is_rejected_before_stream(body: bytes, code: int) -> None:
     fake = FakeLLM()
-    client = TestClient(llm_app(fake))
+    client = client_of(llm_app(fake))
 
     response = client.post(STREAM, content=body, headers=JSON)
 
@@ -133,7 +132,7 @@ def broken_service() -> Iterator[IncidentService]:
 
 
 def test_bug_ends_stream_without_done(broken_service: IncidentService) -> None:
-    response = TestClient(app, raise_server_exceptions=False).post(STREAM, json=INCIDENT)
+    response = client_of(app, raise_server_exceptions=False).post(STREAM, json=INCIDENT)
 
     # Код уже отправлен, ответ завершён штатно: признак сбоя для клиента — нет `done`.
     assert (response.status_code, parsed(response.text)) == (200, [("delta", {"text": "Draft"})])
@@ -144,7 +143,7 @@ def test_bug_ends_stream_without_done(broken_service: IncidentService) -> None:
 def test_bug_reaches_server_log() -> None:
     # Исключение выходит из приложения: трассировку пишет сервер (uvicorn), клиенту она не видна.
     with pytest.RaisesGroup(pytest.RaisesExc(RuntimeError, match="bug")):
-        TestClient(app).post(STREAM, json=INCIDENT)
+        client_of(app).post(STREAM, json=INCIDENT)
 
 
 class LongAnswer(httpx2.SyncByteStream):
@@ -200,7 +199,7 @@ async def post_and_leave(app: FastAPI, spec_version: str) -> None:
         "raw_path": STREAM.encode(),
         "root_path": "",
         "query_string": b"",
-        "headers": [(b"content-type", b"application/json")],
+        "headers": [(b"content-type", b"application/json"), (b"authorization", AUTH["Authorization"].encode())],
         "client": ("client", 1),
         "server": ("server", 80),
     }
@@ -222,7 +221,7 @@ def test_client_that_leaves_cancels_model_and_incident_is_still_triaged(
     except ExceptionGroup as error:
         assert [type(inner).__name__ for inner in error.exceptions] == ["ClientDisconnect"]
 
-    [incident] = TestClient(application).get("/incidents").json()
+    [incident] = client_of(application).get("/incidents").json()
     assert (incident["status"], incident["triage"]["triager"]) == ("triaged", "heuristic")
     assert (answer.closed, answer.read < 20) == (True, True)
     # `anyio.run` крутит event loop в потоке теста.

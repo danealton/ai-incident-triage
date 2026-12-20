@@ -1,14 +1,13 @@
 import logging
 
 import pytest
-from apps import app
+from apps import app, client_of
 from fakes import DEFAULT, GLOBEX
-from fastapi.testclient import TestClient
 
 from triage.application.service import IncidentService
 from triage.domain.models import IncidentIn
 
-client = TestClient(app)
+client = client_of(app)
 
 LOGIN_FAILS = IncidentIn(title="Login fails", description="401")
 

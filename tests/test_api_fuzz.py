@@ -8,11 +8,21 @@ from typing import Any
 
 import pytest
 import schemathesis
-from apps import app
+from apps import AUTH, app
 from hypothesis import HealthCheck, settings
 from schemathesis.checks import allow_header_conformance
 
 schema = schemathesis.openapi.from_asgi("/openapi.json", app)
+
+
+# Часть запросов Schemathesis сам шлёт без ключа и с неверными: так проверяется и отказ.
+@schema.auth()
+class ClientKey:
+    def get(self, case: schemathesis.Case[Any], context: schemathesis.AuthContext) -> str:
+        return AUTH["Authorization"]
+
+    def set(self, case: schemathesis.Case[Any], data: str, context: schemathesis.AuthContext) -> None:
+        case.headers["Authorization"] = data
 
 
 # Сервис общий на все примеры одного эндпоинта: проверки смотрят только ответ.

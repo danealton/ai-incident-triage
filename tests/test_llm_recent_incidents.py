@@ -9,9 +9,8 @@ from itertools import zip_longest
 from typing import Any
 
 import pytest
-from apps import ExplicitSettings
+from apps import ExplicitSettings, client_of
 from fakes import ACME, DEFAULT, GLOBEX
-from fastapi.testclient import TestClient
 from llm_fakes import (
     ReplayLLM,
     answer_response,
@@ -217,7 +216,7 @@ def test_lookup_reads_incidents_of_service_without_current_one() -> None:
     # Обе записи — базы данных (так отвечает фейк); у второй в момент вызова ещё нет триажа.
     part = call_part(0, DATABASE, call_id="call_a", name=LOOKUP)
     fake = ReplayLLM(answer_response(), answer_response(), tools=[no_tool_calls(), chunks_response(calling([part]))])
-    client = TestClient(create_app(ExplicitSettings(triager=TriagerKind.LLM), fake.client()))
+    client = client_of(create_app(ExplicitSettings(triager=TriagerKind.LLM), fake.client()))
 
     posted = [
         client.post("/incidents", json={"title": title, "description": INCIDENT.description}).json()
@@ -305,9 +304,11 @@ def test_lookup_in_application_does_not_show_incident_of_another_tenant() -> Non
     application = create_app(ExplicitSettings(triager=TriagerKind.LLM), fake.client())
     service: IncidentService = application.state.service
 
-    TestClient(application).post("/incidents", json={"title": "Foreign", "description": "D"})
+    foreign = client_of(application).post("/incidents", json={"title": "Foreign", "description": "D"})
     own, current = (service.create(ACME, IncidentIn(title=title, description="D")) for title in ("Own", "Current"))
 
+    # Иначе «чужого не видно» выполнялось бы и без чужого инцидента.
+    assert foreign.status_code == 201
     assert current.triage is not None and current.triage.triager == "llm"
     seen = [(incident["id"], incident["title"]) for incident in (found(fake) or {}).get("incidents", [])]
     assert seen == [(own.id, "Own")]

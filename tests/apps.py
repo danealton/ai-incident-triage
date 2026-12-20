@@ -5,6 +5,8 @@ import time
 from collections.abc import Callable
 
 import httpx2
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource
 
 from triage.domain.models import Tenant
@@ -16,10 +18,12 @@ from triage.infrastructure.memory import InMemoryIncidentRepository
 from triage.main import create_app
 
 # Ключ клиента в тестах: заведомо фейковый, хеш вычисляется — вписанный gitleaks принял бы за секрет.
-TEST_KEY = "test-client-key".ljust(43, "t")
+# Алфавит `secrets.token_urlsafe`: с одним регистром не видно, что вход его теряет.
+TEST_KEY = "Test_Client-Key1".ljust(43, "t")
 TEST_ENTRY = ApiKey(tenant=Tenant("test-tenant"), hash=hashlib.sha256(TEST_KEY.encode()).hexdigest())
 # То же для `TRIAGE_API_KEYS` в окружении и `.env`.
 TEST_API_KEYS = f"[{TEST_ENTRY.model_dump_json()}]"
+AUTH = {"Authorization": f"Bearer {TEST_KEY}"}
 
 
 class ExplicitSettings(Settings):
@@ -49,6 +53,11 @@ def llm_triager(
     """LLM-адаптер на фейке транспорта; сборка — в одном месте, настройки — умолчания `Settings`, история инцидентов пустая."""
     history = InMemoryIncidentRepository() if repository is None else repository
     return LLMTriager(settings or ExplicitSettings(), history, http_client=http_client, clock=clock)
+
+
+def client_of(app: FastAPI, *, raise_server_exceptions: bool = True) -> TestClient:
+    """Клиент с верным ключом; без ключа — обычный `TestClient`, только в тестах отказа."""
+    return TestClient(app, raise_server_exceptions=raise_server_exceptions, headers=AUTH)
 
 
 # Общее приложение тестов HTTP: собрано фабрикой из явных настроек.

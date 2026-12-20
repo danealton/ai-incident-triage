@@ -1,8 +1,7 @@
 import pytest
-from apps import app
-from fastapi.testclient import TestClient
+from apps import app, client_of
 
-client = TestClient(app)
+client = client_of(app)
 
 pytestmark = pytest.mark.usefixtures("service")
 

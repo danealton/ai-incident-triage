@@ -2,13 +2,12 @@ import json
 from collections.abc import Iterator
 
 import pytest
-from apps import app
+from apps import app, client_of
 from fakes import DEFAULT
-from fastapi.testclient import TestClient
 
 from triage.application.service import IncidentService
 
-client = TestClient(app)
+client = client_of(app)
 
 LIMIT = 128 * 1024
 
