@@ -1,3 +1,4 @@
+import pytest
 from apps import app
 from fakes import DEFAULT
 from fastapi.testclient import TestClient
@@ -30,7 +31,7 @@ def test_lists_incidents_from_injected_service(service: IncidentService) -> None
 
     listed = client.get("/incidents").json()
 
-    assert [incident["id"] for incident in listed] == [first.id, second.id]
+    assert listed == [incident.model_dump(mode="json") for incident in (first, second)]
 
 
 class TestCreateIncident:
@@ -83,6 +84,12 @@ class TestCreateIncident:
 
         assert body["tenant"] == "default"
 
+    @pytest.mark.parametrize("path", ["/incidents", "/incidents/stream"])
+    def test_ignores_tenant_named_in_body(self, service: IncidentService, path: str) -> None:
+        client.post(path, json={"title": "Login fails", "description": "401", "tenant": "evil"})
+
+        assert [incident.tenant for incident in service.list()] == ["default"]
+
     def test_defaults_source_and_severity(self, service: IncidentService) -> None:
         body = client.post(
             "/incidents", json={"title": "Login fails", "description": "401"}
@@ -116,7 +123,7 @@ class TestResolveIncident:
 
         assert response.status_code == 200
         body = response.json()
-        assert (body["id"], body["status"]) == (incident.id, "resolved")
+        assert (body["id"], body["tenant"], body["status"]) == (incident.id, "default", "resolved")
 
     def test_returns_404_for_unknown_id(self, service: IncidentService) -> None:
         response = client.post("/incidents/nope/resolve")

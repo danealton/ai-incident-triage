@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from triage.domain.models import TriageResult
+from triage.domain.models import Incident, TriageResult
 
 
 def make_result(**overrides: Any) -> TriageResult:
@@ -39,3 +39,11 @@ def test_accepts_value_on_bound_and_rejects_one_past_it(
 
     with pytest.raises(ValidationError, match=field):
         make_result(**{field: rejected})
+
+
+def test_incident_without_tenant_is_invalid() -> None:
+    # Умолчание приписало бы инцидент без тенанта кому-то одному.
+    with pytest.raises(ValidationError) as invalid:
+        Incident.model_validate({"id": "inc-1", "title": "T", "description": "D"})
+
+    assert [(error["loc"], error["type"]) for error in invalid.value.errors()] == [(("tenant",), "missing")]
