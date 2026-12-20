@@ -51,11 +51,11 @@ class ToolRun(NamedTuple):
     ok: bool
 
 
-def _service_owner(category: Category, _repository: IncidentRepository) -> dict[str, object]:
+def _service_owner(category: Category, _tenant: Tenant, _repository: IncidentRepository) -> dict[str, object]:
     return {"owner": OWNERS[category]}
 
 
-def _recent_incidents(category: Category, repository: IncidentRepository) -> dict[str, object]:
+def _recent_incidents(category: Category, tenant: Tenant, repository: IncidentRepository) -> dict[str, object]:
     """Последние инциденты категории, новые первыми: обрезка вывода отрежет старые.
 
     Категорию и `severity` даёт триаж. У текущего инцидента его ещё нет — сам себя он не найдёт.
@@ -76,13 +76,13 @@ def _recent_incidents(category: Category, repository: IncidentRepository) -> dic
 
 
 # Allowlist: имя не отсюда — неизвестный инструмент.
-RUNNERS: dict[str, Callable[[Category, IncidentRepository], dict[str, object]]] = {
+RUNNERS: dict[str, Callable[[Category, Tenant, IncidentRepository], dict[str, object]]] = {
     "get_service_owner": _service_owner,
     "lookup_recent_incidents": _recent_incidents,
 }
 
 
-def run_tool(name: str, arguments: str, repository: IncidentRepository) -> ToolRun:
+def run_tool(name: str, arguments: str, tenant: Tenant, repository: IncidentRepository) -> ToolRun:
     """Вызов инструмента из `RUNNERS`; неизвестное имя и неверные аргументы — ошибка для модели."""
     if name not in RUNNERS:
         return ToolRun("{}", _output({"error": f"unknown tool: {name}"}), ok=False)
@@ -92,7 +92,7 @@ def run_tool(name: str, arguments: str, repository: IncidentRepository) -> ToolR
         # Без значений модели; в `loc` бывает имя ключа, придуманное ею, — список идёт только модели, не в логи.
         fields = invalid.errors(include_url=False, include_context=False, include_input=False)
     else:
-        return ToolRun(arguments, _output(RUNNERS[name](category, repository)), ok=True)
+        return ToolRun(arguments, _output(RUNNERS[name](category, tenant, repository)), ok=True)
     return ToolRun("{}", _output({"error": "invalid arguments", "fields": fields}), ok=False)
 
 

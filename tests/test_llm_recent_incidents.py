@@ -2,12 +2,15 @@
 
 import json
 import logging
+import re
+from collections.abc import Generator
 from datetime import UTC, datetime, timedelta
+from itertools import zip_longest
 from typing import Any
 
 import pytest
 from apps import ExplicitSettings
-from fakes import DEFAULT
+from fakes import ACME, DEFAULT, GLOBEX
 from fastapi.testclient import TestClient
 from llm_fakes import (
     ReplayLLM,
@@ -23,11 +26,15 @@ from test_llm_tool_calls import AUTH, DATABASE, after_incident, output
 from test_llm_tool_output import LIMIT, tool_messages
 from test_llm_tools import adapter, bodies
 
+from triage.application.service import IncidentService
+from triage.domain.events import TriageEvent
 from triage.domain.models import (
     Category,
     Incident,
+    IncidentIn,
     IncidentStatus,
     Severity,
+    Tenant,
     TriageResult,
     TriagerKind,
 )
@@ -51,12 +58,13 @@ def past(
     title: str | None = None,
     status: IncidentStatus = IncidentStatus.TRIAGED,
     triager: TriagerKind = TriagerKind.LLM,
+    tenant: Tenant = DEFAULT,
 ) -> Incident:
     """Инцидент с триажем; заявленная `severity` ниже вердикта, описание узнаваемо; дата давняя: «недавние» — последние, а не за неделю."""
     incident_id = past_id(number)
     return Incident(
         id=incident_id,
-        tenant=DEFAULT,
+        tenant=tenant,
         title=title or f"Title {number}",
         description="withheld description",
         source="withheld source",
@@ -219,3 +227,87 @@ def test_lookup_reads_incidents_of_service_without_current_one() -> None:
     assert [incident["triage"]["triager"] for incident in posted] == ["llm", "llm"]
     seen = [(incident["id"], incident["title"]) for incident in (found(fake) or {}).get("incidents", [])]
     assert seen == [(posted[0]["id"], "First")]
+
+
+def of(tenant: Tenant) -> Incident:
+    return INCIDENT.model_copy(update={"tenant": tenant})
+
+
+@pytest.mark.parametrize(
+    ("caller", "expected"),
+    [(ACME, [1, 0]), (GLOBEX, [3, 2]), (Tenant("initech"), [])],
+    ids=["acme", "globex", "no-own"],
+)
+def test_only_incidents_of_tenant_of_current_one_are_shown(caller: Tenant, expected: list[int]) -> None:
+    # Чужие новее и их больше пяти: лимит до отбора по тенанту не оставил бы ни одного своего.
+    owners = [ACME, ACME, GLOBEX, GLOBEX, *[DEFAULT] * 10]
+    closed = (IncidentStatus.TRIAGED, IncidentStatus.RESOLVED)
+    history = stored(*(past(n, tenant=owner, status=closed[n % 2]) for n, owner in enumerate(owners)))
+    fake = lookup()
+
+    result = outcome(adapter(fake, history), of(caller))
+
+    shown_own = [shown(number, closed[number % 2].value) for number in expected]
+    assert (result, found(fake)) == (OK, {"incidents": shown_own})
+
+
+def test_triage_of_another_tenant_during_request_does_not_mix() -> None:
+    # Окно без событий, чередование его не видит: `GLOBEX` проходит целиком, пока запрос `ACME` в полёте.
+    part = call_part(0, DATABASE, call_id="call_a", name=LOOKUP)
+    fake = ReplayLLM(
+        answer_response(),
+        answer_response(),
+        tools=[chunks_response(calling([part])) for _ in range(2)],
+        on_tool_request={1: lambda: nested.append(outcome(triager, of(GLOBEX)))},
+    )
+    triager = adapter(fake, stored(past(0, tenant=ACME), past(1, tenant=GLOBEX)))
+    nested: list[str] = []
+
+    result = outcome(triager, of(ACME))
+
+    # Ответы по порядку: вложенный, внешний.
+    outputs = [[json.loads(text) for text in texts] for _, texts in tool_messages(fake)[-2:]]
+    assert (result, nested, outputs) == (OK, [OK], [[{"incidents": [shown(1)]}], [{"incidents": [shown(0)]}]])
+
+
+def test_interleaved_triages_of_two_tenants_do_not_mix(caplog: pytest.LogCaptureFixture) -> None:
+    # Адаптер один на приложение: два открытых потока, по событию за шаг, у каждого по два вызова.
+    part = call_part(0, DATABASE, call_id="call_a", name=LOOKUP)
+    tools = [chunks_response(calling([part])) for _ in range(4)]
+    fake = ReplayLLM(answer_response(), answer_response(), tools=tools)
+    triager = adapter(fake, stored(past(0, tenant=ACME), past(1, tenant=GLOBEX)))
+    current = [of(tenant).model_copy(update={"id": f"inc-{tenant}", "title": tenant}) for tenant in (ACME, GLOBEX)]
+    results: list[str] = []
+
+    def whole(incident: Incident) -> Generator[TriageEvent]:
+        results.append((yield from triager.stream(incident)).incident_id)
+
+    with caplog.at_level(logging.DEBUG, logger="triage.llm"):
+        for _ in zip_longest(*map(whole, current)):
+            pass
+
+    outputs = {
+        json.loads(body["messages"][1]["content"].removeprefix("<incident>").removesuffix("</incident>"))["title"]: [
+            json.loads(message["content"]) for message in body["messages"] if message["role"] == "tool"
+        ]
+        for body in bodies(fake.requests)
+    }
+    assert outputs == {"acme": [{"incidents": [shown(0)]}] * 2, "globex": [{"incidents": [shown(1)]}] * 2}
+    logged = [name for record in caplog.records for name in re.findall(r"incident_id=(\S+)", record.getMessage())]
+    # Запись на каждый вызов модели: три раунда (в третьем инструментов не просит) и ответ.
+    assert (results, sorted(logged)) == (["inc-acme", "inc-globex"], ["inc-acme"] * 4 + ["inc-globex"] * 4)
+
+
+def test_lookup_in_application_does_not_show_incident_of_another_tenant() -> None:
+    part = call_part(0, DATABASE, call_id="call_a", name=LOOKUP)
+    tools = [no_tool_calls(), no_tool_calls(), chunks_response(calling([part]))]
+    fake = ReplayLLM(*(answer_response() for _ in range(3)), tools=tools)
+    application = create_app(ExplicitSettings(triager=TriagerKind.LLM), fake.client())
+    service: IncidentService = application.state.service
+
+    TestClient(application).post("/incidents", json={"title": "Foreign", "description": "D"})
+    own, current = (service.create(ACME, IncidentIn(title=title, description="D")) for title in ("Own", "Current"))
+
+    assert current.triage is not None and current.triage.triager == "llm"
+    seen = [(incident["id"], incident["title"]) for incident in (found(fake) or {}).get("incidents", [])]
+    assert seen == [(own.id, "Own")]

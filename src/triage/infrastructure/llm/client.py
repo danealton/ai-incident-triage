@@ -23,7 +23,7 @@ from openai.types.shared_params import ResponseFormatJSONSchema
 from pydantic_core import from_json
 
 from triage.domain.events import Delta, ToolFinished, ToolStarted, TriageEvent
-from triage.domain.models import Incident, TriageResult, TriagerKind
+from triage.domain.models import Incident, Tenant, TriageResult, TriagerKind
 from triage.domain.owners import OWNERS
 from triage.domain.ports import IncidentRepository
 from triage.infrastructure.config import Settings
@@ -140,7 +140,7 @@ class LLMTriager:
             # По вызовам, а не по `finish_reason`: его значение — дело провайдера.
             if not reply.tool_calls:
                 break
-            messages = [*messages, *(yield from _executed(reply.tool_calls, self._repository))]
+            messages = [*messages, *(yield from _executed(reply.tool_calls, incident.tenant, self._repository))]
         return messages
 
     def _answer(
@@ -324,7 +324,7 @@ def _well_formed_call(call: ChatCompletionMessageFunctionToolCallParam) -> ChatC
 
 
 def _executed(
-    calls: list[ChatCompletionMessageFunctionToolCallParam], repository: IncidentRepository
+    calls: list[ChatCompletionMessageFunctionToolCallParam], tenant: Tenant, repository: IncidentRepository
 ) -> Generator[TriageEvent, None, list[ChatCompletionMessageParam]]:
     """Вызовы раунда и вывод на каждый — сообщения истории; вокруг исполнения — события."""
     history: list[ChatCompletionMessageFunctionToolCallParam] = []
@@ -333,7 +333,7 @@ def _executed(
         name = call["function"]["name"]
         shown = public_name(name)
         yield ToolStarted(name=shown)
-        run = run_tool(name, call["function"]["arguments"], repository)
+        run = run_tool(name, call["function"]["arguments"], tenant, repository)
         yield ToolFinished(name=shown, ok=run.ok)
         history.append({**call, "function": {"name": name, "arguments": run.arguments}})
         outputs.append({"role": "tool", "tool_call_id": call["id"], "content": run.output})
