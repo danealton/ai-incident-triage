@@ -12,6 +12,7 @@ from pathlib import Path
 import httpx2
 import pytest
 from apps import TEST_API_KEYS, ExplicitSettings, client_of
+from fastapi.testclient import TestClient
 from llm_fakes import (
     BODY_MARKER,
     FailingLLM,
@@ -259,6 +260,17 @@ def test_app_from_env_refuses_to_start_without_api_keys(env: str, monkeypatch: p
         app_from_env()
 
     assert [detail["loc"] for detail in error.value.errors()] == [("api_keys",)]
+
+
+@pytest.mark.parametrize("env", ["dev", "prod"])
+@pytest.mark.usefixtures("clean_env")
+def test_app_from_env_accepts_only_keys_from_environment(env: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIAGE_ENV", env)
+    application = app_from_env()
+
+    codes = [client.get("/incidents").status_code for client in (client_of(application), TestClient(application))]
+
+    assert codes == [200, 401]
 
 
 @pytest.mark.usefixtures("clean_env")
