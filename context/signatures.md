@@ -129,15 +129,15 @@
 ### Классы
 
 - **`class Triager(Protocol)`** (L10) — Оценивает категорию, серьёзность и действия; адаптеры — эвристики и LLM.
-- **`class IncidentRepository(Protocol)`** (L17) — Хранение инцидентов без правил жизненного цикла.
+- **`class IncidentRepository(Protocol)`** (L17) — Хранение инцидентов без правил жизненного цикла; чужих инцидентов для тенанта нет.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `Triager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L13 |
-| `IncidentRepository.get` | `get(self, incident_id: str) -> Incident \| None` | — | L20 |
-| `IncidentRepository.list` | `list(self) -> list[Incident]` | — | L23 |
+| `IncidentRepository.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L20 |
+| `IncidentRepository.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L23 |
 | `IncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L26 |
 
 ## `triage.infrastructure` — [src/triage/infrastructure/__init__.py](../src/triage/infrastructure/__init__.py)
@@ -310,16 +310,16 @@
 
 ### Классы
 
-- **`class InMemoryIncidentRepository`** (L6) — Словарь инцидентов по id; БД подключим позже по программе курса.
+- **`class InMemoryIncidentRepository`** (L6) — Словарь инцидентов по id у каждого тенанта; БД подключим позже по программе курса.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `InMemoryIncidentRepository.__init__` | `__init__(self) -> None` | — | L9 |
-| `InMemoryIncidentRepository.get` | `get(self, incident_id: str) -> Incident \| None` | — | L12 |
-| `InMemoryIncidentRepository.list` | `list(self) -> list[Incident]` | — | L15 |
-| `InMemoryIncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L18 |
+| `InMemoryIncidentRepository.__init__` | `__init__(self) -> None` | — | L13 |
+| `InMemoryIncidentRepository.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L16 |
+| `InMemoryIncidentRepository.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L19 |
+| `InMemoryIncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L22 |
 
 ## `triage.main` — [src/triage/main.py](../src/triage/main.py)
 
