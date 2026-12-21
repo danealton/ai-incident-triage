@@ -35,8 +35,6 @@ from triage.infrastructure.memory import InMemoryIncidentRepository
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 # Самый тяжёлый валидный инцидент в JSON — около 121 KiB (спека ДЗ №4, раздел 4.1).
 MAX_BODY_BYTES = 128 * 1024
-# Временно (спека 05, цикл 3b): все верные ключи — одного тенанта.
-DEFAULT_TENANT = Tenant("default")
 
 router = APIRouter()
 
@@ -112,11 +110,12 @@ BearerKey = Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(au
 def get_tenant(request: Request, key: BearerKey) -> Tenant:
     """Единственное место, где HTTP узнаёт тенанта (ADR-0003)."""
     api_keys: ApiKeys = request.app.state.api_keys
-    if key is None or api_keys.tenant_of(key.credentials) is None:
+    tenant = api_keys.tenant_of(key.credentials) if key else None
+    if tenant is None:
         # Регистр имени заголовка не важен: мутанты имени эквивалентны. Значение проверяет test_api_auth.
         headers = {"WWW-Authenticate": "Bearer"}  # pragma: no mutate — см. выше
         raise HTTPException(status_code=401, detail="invalid API key", headers=headers)
-    return DEFAULT_TENANT
+    return tenant
 
 
 InjectedTenant = Annotated[Tenant, Depends(get_tenant)]
