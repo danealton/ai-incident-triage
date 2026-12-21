@@ -1,15 +1,25 @@
 import pytest
 
 from triage.domain import lifecycle
-from triage.domain.errors import InvalidTransitionError
-from triage.domain.models import Incident, IncidentStatus, TriageResult
+from triage.domain.errors import InvalidTransitionError, TriageMismatchError
+from triage.domain.models import (
+    Category,
+    Incident,
+    IncidentStatus,
+    Severity,
+    TriageResult,
+    TriagerKind,
+)
 
 RESULT = TriageResult(
     incident_id="inc-1",
-    tags=["auth"],
+    category=Category.AUTH,
+    severity=Severity.MEDIUM,
+    summary="Login fails",
+    suggested_actions=["Check recent deploys and logs related to: auth"],
     assignee="oncall-auth",
-    suggested_fix="Check recent deploys and logs related to: auth",
     confidence=0.7,
+    triager=TriagerKind.HEURISTIC,
 )
 
 
@@ -54,6 +64,15 @@ class TestCompleteTriage:
             lifecycle.complete_triage(incident, RESULT)
 
         assert incident.status == status
+
+    def test_rejects_result_of_another_incident(self) -> None:
+        incident = incident_in(IncidentStatus.TRIAGING)
+        foreign = RESULT.model_copy(update={"incident_id": "inc-2"})
+
+        with pytest.raises(TriageMismatchError, match="inc-2 ≠ inc-1"):
+            lifecycle.complete_triage(incident, foreign)
+
+        assert (incident.status, incident.triage) == ("triaging", None)
 
 
 class TestResolve:

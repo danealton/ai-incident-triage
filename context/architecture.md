@@ -8,7 +8,8 @@
 
 Монолит на FastAPI, всё в одном процессе. Слои — подпакеты `triage`;
 зависимости идут только вниз, к домену. Решение и отвергнутые
-альтернативы — [ADR-0001](../docs/adr/0001-architecture-and-ai-boundary.md).
+альтернативы — [ADR-0001](../docs/adr/0001-architecture-and-ai-boundary.md),
+LLM-адаптер — [ADR-0002](../docs/adr/0002-llm-adapter.md).
 
 ```mermaid
 graph TD
@@ -21,24 +22,45 @@ graph TD
 
 | Слой | Модули | Ответственность |
 | --- | --- | --- |
-| Вход | `src/triage/main.py` | маршруты, коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка зависимостей (`get_service`) |
-| Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
-| Приложение | `src/triage/application/service.py` | `IncidentService`: сценарии `create`, `get`, `list`, `resolve` |
-| Домен | `src/triage/domain/` | сущности и DTO (`models.py`), правила переходов (`lifecycle.py`), порты (`ports.py`), ошибки (`errors.py`) |
+| Вход | `src/triage/main.py` | маршруты, коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
+| Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
+| Приложение | `src/triage/application/service.py` | `IncidentService`: сценарии `create`, `create_stream`, `get`, `list`, `resolve` |
+| Домен | `src/triage/domain/` | сущности и DTO (`models.py`), события хода триажа (`events.py`), правила переходов (`lifecycle.py`), реестр владельцев (`owners.py`), порты (`ports.py`), ошибки (`errors.py`) |
 
 Контракт ядра — [спека](../docs/specs/01-core-module.md).
 
 ## Порты и DI
 
-- `Triager` — AI-порт: `triage(incident) -> TriageResult`. Сейчас адаптер
-  один — эвристики; LLM-адаптер недели 3 встанет рядом.
+- `Triager` — AI-порт: `stream(incident)` — генератор событий хода триажа, результат
+  (`TriageResult`) — его возвращаемое значение: LLM-адаптер отдаёт вызовы инструментов и части `summary`,
+  эвристики событий не дают; отказ — `TriagerError`,
+  сервис переходит на fallback. Адаптеры — эвристики и LLM;
+  основной выбирает `TRIAGE_TRIAGER` (`heuristic` по умолчанию), fallback —
+  всегда эвристики. LLM-адаптер бросает `LLMUnavailableError` (`TriagerError`) на
+  любой `openai.APIError`: сеть, таймаут, HTTP-статус — после ретраев SDK, где они положены (`401` — сразу); обрыв или
+  событие ошибки посреди стрима — сразу (их SDK не повторяет). После 3 отказов провайдера подряд circuit breaker (`llm/breaker.py`) 30 с
+  бросает `LLMUnavailableError("circuit open")` без запроса, затем пропускает одну пробу на окно 30 с. В фазе ответа отказ модели (`refusal`),
+  `finish_reason` `length` / `content_filter`, а в любой фазе SSE-кадр, который не декодируется, — `LLMContractError` (`TriagerError`)
+  без повтора. Перед ответом — фаза инструментов: до трёх запросов с `tools`, без схемы ответа; вызовы исполняются,
+  неизвестное имя и неверные аргументы — ошибка для модели, триаж продолжается (спека 04, разделы 4.2–4.3);
+  `lookup_recent_incidents` читает прошлые инциденты из `IncidentRepository` — того же, куда пишет сервис;
+  текст фазы отбрасывается, отказ провайдера и битый кадр прерывают триаж. Ответ не по схеме — один validation retry, вторая неудача — `LLMContractError("invalid answer")`
+  (шаг 4, цикл 4b). Закрытие генератора посреди вызова модели закрывает соединение, пишет `error=cancelled`, серию
+  breaker'а не меняет; кадр валидного JSON чужой формы — `500`, инцидент в `triaging` (ограничение, журнал спеки 04, цикл 4a2). `openai` импортирует только `triage.infrastructure.llm`
+  (контракт `import-linter`).
 - `IncidentRepository` — `get`, `list`, `save` (вставка или замена по
   `id`), без правил жизненного цикла.
 
-Эндпоинты получают сервис через `Depends(get_service)`; `get_service`
-отдаёт единственный сервис процесса. Тесты подменяют его через
-`app.dependency_overrides` — у каждого теста свежий сервис с пустым
-репозиторием. Тесты сервиса подставляют fake-триажёры из `tests/fakes.py`.
+Сборка — фабрика `create_app(settings, llm_http_client=None)`: своё
+приложение, сервис и репозиторий на каждый вызов, сервис — в `app.state`;
+`llm_http_client` — шов для тестов (фейк транспорта `httpx2.MockTransport`). Импорт модулей
+окружение не читает: `uvicorn --factory triage.main:app_from_env`
+собирает `Settings()` при запуске (`make dev`). Эндпоинты (`APIRouter`)
+получают сервис через `Depends(get_service)`. Тесты берут приложение из
+`tests/apps.py` — настройки только из явных значений, без `.env` и
+`TRIAGE_*` — и подменяют сервис через `app.dependency_overrides`: у
+каждого теста свежий сервис с пустым репозиторием. Тесты сервиса
+подставляют fake-триажёры из `tests/fakes.py`.
 
 ## Жизненный цикл
 
@@ -49,6 +71,8 @@ graph TD
 `resolve` переводит её в `409`. `IncidentService.resolve` по неизвестному
 `id` → `IncidentNotFoundError`, эндпоинт отдаёт `404`. Переход не мутирует
 инцидент — возвращает копию, сервис сохраняет её в репозиторий.
+`complete_triage` сверяет `result.incident_id` с `id` инцидента (LLM05):
+расхождение → `TriageMismatchError`, инцидент не меняется.
 
 ## Путь запроса `POST /incidents`
 
@@ -58,14 +82,29 @@ graph TD
 3. `IncidentService.create` создаёт `Incident`: `id`, `created_at` (UTC),
    статус `new`.
 4. `lifecycle.start_triage` → `triaging`; сервис сохраняет инцидент.
-5. `Triager.triage` подбирает теги и ответственного.
+5. `Triager.stream` до конца: триажёр оценивает категорию, серьёзность и действия;
+   ответственного по категории даёт реестр `triage.domain.owners`.
+   Триажёр бросил `TriagerError` → `WARNING` с классом ошибки, событие
+   `Fallback` и результат fallback (`HeuristicTriager`); поток закрыли (клиент ушёл) —
+   инцидент завершает fallback; другие исключения — баг:
+   `500`, инцидент остаётся в `triaging`.
 6. `lifecycle.complete_triage` → `triaged` с `TriageResult`; сервис
    сохраняет инцидент.
 7. Ответ — `201 Incident`.
 
+## Путь запроса `POST /incidents/stream`
+
+Шаги 1–6 — те же; ответ — `200 text/event-stream`, события — по мере
+триажа: `tool_start`, `tool_result`, `delta`, `fallback`, `done` (спека 04,
+раздел 7.1). Поток сервиса (`create_stream`) открывает зависимость
+`open_stream`, её выход закрывает генератор. Клиент ушёл → вызов модели
+отменяется, инцидент завершает fallback. Всё синхронное: генератор
+перебирает и закрывает пул потоков, а не event loop. Баг посреди потока —
+ответ без `done`, трассировка в логе сервера.
+
 ## Ограничения текущего состояния
 
 - Репозиторий in-memory: данные живут до рестарта процесса, один процесс uvicorn.
-- Триаж синхронный внутри запроса, `triaging` снаружи не наблюдаем.
-- Сбой триажёра оставляет инцидент в `triaging` без пути повторить триаж
-  (бэклог; закроет спека недели 3).
+- Триаж синхронный внутри запроса; пока он идёт, параллельный `GET /incidents` видит инцидент в `triaging`.
+- Баг триажёра (исключение не `TriagerError`) или чужой `incident_id`
+  оставляют инцидент в `triaging` без пути повторить триаж.

@@ -22,7 +22,8 @@
   суррогат), поля `input` нет. Тело запроса больше 128 KiB → `413` до
   разбора JSON (формат тела ответа — за фреймворком).
 - **`TriageResult`**: `incident_id`, `tags[]`, `assignee` (str|null),
-  `suggested_fix`, `confidence` (0..1).
+  `suggested_fix`, `confidence` (0..1). Заменён 2026-12-16: поля
+  результата — раздел 1.1 [спеки 04](04-llm-api-integration.md).
 - **`IncidentStatus`**: `new → triaging → triaged → resolved`;
   `resolved` — терминальное состояние.
 - **`Incident`** (сущность и ответ API): поля `IncidentIn` +
@@ -69,7 +70,7 @@
 3. Эндпоинты: `Depends(get_store)`; `POST /incidents` возвращает `Incident`;
    новый `POST /incidents/{id}/resolve`.
 4. Тесты: `dependency_overrides` для изоляции стора; позитив,
-   граничный случай (`untriaged`), невалидный вход, `resolve` (`404`/`409`).
+   граничный случай (`untriaged`; со спеки 04 — `other`), невалидный вход, `resolve` (`404`/`409`).
 
 ## Negative Constraints
 

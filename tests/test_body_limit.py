@@ -2,10 +2,10 @@ import json
 from collections.abc import Iterator
 
 import pytest
+from apps import app
 from fastapi.testclient import TestClient
 
 from triage.application.service import IncidentService
-from triage.main import app
 
 client = TestClient(app)
 

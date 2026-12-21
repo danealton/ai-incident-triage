@@ -72,4 +72,4 @@ check: lint typecheck boundaries cov docs-check
 check-full: check audit secrets mutants
 
 dev:
-	uv run uvicorn triage.main:app --reload
+	uv run uvicorn --factory triage.main:app_from_env --reload

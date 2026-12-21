@@ -1,28 +1,39 @@
-"""Адаптер триажёра на эвристиках: теги, ответственный, предлагаемое исправление."""
+"""Адаптер триажёра на эвристиках: категория по ключевым словам, владелец из реестра."""
 
-from triage.domain.models import Incident, TriageResult
+from collections.abc import Generator
 
-# Эвристики-заглушки до недели 3 (LLM + RAG): тег -> (ключевые слова, ответственный)
-RULES: dict[str, tuple[list[str], str]] = {
-    "auth": (["login", "auth", "token", "401", "403"], "oncall-auth"),
-    "database": (["sql", "deadlock", "timeout", "postgres", "db"], "oncall-db"),
-    "api": (["500", "endpoint", "http", "rest"], "oncall-api"),
+from triage.domain.events import TriageEvent
+from triage.domain.models import Category, Incident, TriageResult, TriagerKind
+from triage.domain.owners import OWNERS
+
+# Категория -> ключевые слова; при нескольких совпадениях побеждает первое правило.
+# Для infrastructure правил нет — её выбирает только LLM-адаптер.
+RULES: dict[Category, list[str]] = {
+    Category.AUTH: ["login", "auth", "token", "401", "403"],
+    Category.DATABASE: ["sql", "deadlock", "timeout", "postgres", "db"],
+    Category.API: ["500", "endpoint", "http", "rest"],
 }
 
 
 class HeuristicTriager:
     """Первый адаптер порта `Triager`: правила по ключевым словам, без сети."""
 
-    def triage(self, incident: Incident) -> TriageResult:
+    def stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]:
+        # Событий нет, но порт — генератор.
+        yield from ()
         text = f"{incident.title} {incident.description}".lower()
-        tags = [tag for tag, (keys, _) in RULES.items() if any(k in text for k in keys)]
-        assignee = next(
-            (owner for tag in tags for _, owner in [RULES[tag]] if owner), None
-        )
+        matched = [category for category, keys in RULES.items() if any(k in text for k in keys)]
+        category = matched[0] if matched else Category.OTHER
         return TriageResult(
             incident_id=incident.id,
-            tags=tags or ["untriaged"],
-            assignee=assignee,
-            suggested_fix=f"Check recent deploys and logs related to: {', '.join(tags or ['untriaged'])}",
-            confidence=0.7 if assignee else 0.2,
+            category=category,
+            severity=incident.severity,
+            # Лимит заголовка IncidentIn совпадает с лимитом summary (1–200).
+            summary=incident.title,
+            suggested_actions=[
+                f"Check recent deploys and logs related to: {', '.join(matched or [category])}"
+            ],
+            assignee=OWNERS[category],
+            confidence=0.7 if matched else 0.2,
+            triager=TriagerKind.HEURISTIC,
         )

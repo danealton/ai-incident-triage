@@ -1,7 +1,6 @@
 import pytest
+from apps import app
 from fastapi.testclient import TestClient
-
-from triage.main import app
 
 client = TestClient(app)
 

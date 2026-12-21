@@ -2,10 +2,12 @@
 
 from datetime import UTC, datetime
 from enum import StrEnum
+from typing import Annotated
 
 from pydantic import BaseModel, Field
 
 
+# Порядок объявления — шкала тяжести: по нему сравнивает оценки LLM-адаптер (`RANK` в `llm/schemas.py`).
 class Severity(StrEnum):
     LOW = "low"
     MEDIUM = "medium"
@@ -20,12 +22,30 @@ class IncidentIn(BaseModel):
     severity: Severity = Severity.MEDIUM
 
 
+class Category(StrEnum):
+    AUTH = "auth"
+    DATABASE = "database"
+    API = "api"
+    INFRASTRUCTURE = "infrastructure"
+    OTHER = "other"
+
+
+class TriagerKind(StrEnum):
+    LLM = "llm"
+    HEURISTIC = "heuristic"
+
+
 class TriageResult(BaseModel):
     incident_id: str
-    tags: list[str]
+    category: Category
+    severity: Severity
+    summary: str = Field(min_length=1, max_length=200)
+    suggested_actions: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(
+        min_length=1, max_length=5
+    )
     assignee: str | None
-    suggested_fix: str
     confidence: float = Field(ge=0, le=1)  # pragma: no mutate — сервис отдаёт 0.7 или 0.2
+    triager: TriagerKind
 
 
 class IncidentStatus(StrEnum):

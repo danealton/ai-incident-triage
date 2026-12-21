@@ -8,7 +8,8 @@ Instructions for AI coding agents working in this repository.
 Edge of Tomorrow course (5 weeks). Week 1 scope: HTTP API skeleton,
 pydantic models, in-memory store, rule-based triage stub.
 Week 2: layers (domain / application / infrastructure) with ports for the AI triager
-and the incident repository.
+and the incident repository. Week 3: LLM triager (cloud or Ollama) with structured outputs,
+read-only tools and an SSE endpoint; heuristics are the default and the fallback.
 
 ## Codebase context
 
@@ -37,12 +38,16 @@ Module roles come from module docstrings.
 | `src/triage/domain/lifecycle.py` | Lifecycle transitions `new → triaging → triaged → resolved` | Domain logic |
 | `src/triage/domain/ports.py` | Ports: `Triager` (AI), `IncidentRepository` | Domain contracts |
 | `src/triage/infrastructure/memory.py` | In-memory `IncidentRepository` adapter | Persistence |
-| `src/triage/infrastructure/heuristic.py` | Rule-based `Triager` adapter | Adapter |
+| `src/triage/infrastructure/heuristic.py` | Rule-based `Triager` adapter, also the fallback | Adapter |
+| `src/triage/infrastructure/llm/client.py` | `LLMTriager`: model calls, tool rounds, validation retry, log records | Adapter |
+| `src/triage/infrastructure/llm/tools.py` | Tool allowlist, argument validation, output truncation | Adapter |
 
 ### Architecture decisions
 
 [`docs/adr/`](docs/adr/0001-architecture-and-ai-boundary.md) — ADRs. ADR-0001: layers, the AI port
-(`Triager`) and boundary checks. Read before changing layers, ports or `import-linter` contracts;
+(`Triager`) and boundary checks. [ADR-0002](docs/adr/0002-llm-adapter.md): the LLM adapter, the port as
+a stream, two-phase tool calling, breaker, fallback. Read before changing layers, ports,
+`import-linter` contracts or the LLM adapter;
 a decision that contradicts an ADR needs a new ADR.
 
 ### Security
@@ -66,7 +71,7 @@ Read it before writing the spec for a new week; remove an item in the PR that do
 - `make check` — fast gate: lint (incl. `ruff` `S` security rules) + typecheck + layer boundaries + tests under coverage (incl. Hypothesis properties) + docs-check. **Must pass before every commit**
   (the only exception is a TDD red commit, see Git workflow).
 - `make check-full` — `make check` + dependency audit + secrets scan of git history + mutation testing
-  (~4.5 min). **Must pass before every push to a PR**;
+  (~9 min). **Must pass before every push to a PR**;
   CI runs it on every PR and push to `main` (`.github/workflows/check.yml`).
 - `make boundaries` — `lint-imports`: layer contracts from `pyproject.toml`. Layers `main` → `infrastructure` →
   `application` → `domain`, exhaustive: every new module in `triage` must belong to a layer. Domain and
@@ -75,6 +80,8 @@ Read it before writing the spec for a new week; remove an item in the PR that do
 - `make cov` — tests under coverage (branches); fails below 100% for `src/triage`, `scripts/context_gen`,
   `scripts/commit_msg` and `scripts/audit_ignore`.
 - `make mutants` — mutation testing (`mutmut`, plus `cosmic-ray` for endpoints and model fields); fails on any surviving mutant.
+  Stop Ollama first (also before a push: `make check-full` runs it): some mutants call the default
+  `localhost:11434`, and a live model turns a fast refusal into a timeout.
 - `make audit` — `pip-audit` over `uv.lock` (needs network); exceptions come from
   `.pip-audit-ignore` (`scripts/audit_ignore`). `make secrets` — `gitleaks` over the whole
   git history (`brew install gitleaks`).
@@ -137,10 +144,16 @@ Security rules (the threat model explains why):
 - New packages only after a check against slopsquatting: exact name on PyPI, author and
   repository, release age, downloads — and the human's consent. Install with `uv add` only.
 - Never read, print or commit `.env` / `.env.*` (`.env.example` is fine); never hardcode secrets —
-  config goes through `Settings`, keys as `SecretStr`. `.claude/settings.json` denies `Read`/`Edit`
-  of these files; this is one layer, not a boundary — shell commands bypass it (the `rtk` hook
-  rewrites `cat`, `grep -r` never names the file), so the rule above still applies.
+  config goes through `Settings`, keys as `Secret` (one exception: `llm/client.py` reads
+  `OPENAI_*` only to refuse foreign SDK config, see [conventions.md](context/conventions.md)).
+  `.claude/settings.json` denies `Read`/`Edit` of these files; this is one layer, not a
+  boundary — shell commands bypass it (the `rtk` hook rewrites `cat`, `grep -r` never names
+  the file), so the rule above still applies.
 - No `shell=True`, `eval`/`exec`, `pickle`, `yaml.load` without `SafeLoader`.
+- LLM tools are read-only, take no addresses or free-form paths, and come only from the allowlist in
+  `llm/tools.py`. Never log incident text, model answers, tool arguments or tool output.
+- `make check` and CI never call a real model. After changing the prompt or a tool description run the
+  service against Ollama by hand: tests do not check their meaning.
 - Never suppress a security finding (`# noqa: S…`, `# nosec`, `--ignore-vuln`, a gitleaks allowlist)
   without a reason on the same line and the human's consent. A vulnerability exception goes
   only into `.pip-audit-ignore` as `ID  # reason; пересмотр до YYYY-MM-DD`; after that date

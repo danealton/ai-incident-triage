@@ -69,8 +69,12 @@ class ProjectFacts:
         return tuple(m.name for m in self.modules if name in m.imports)
 
     def tests_importing(self, name: str) -> tuple[str, ...]:
-        """Имена тестовых файлов, которые импортируют модуль `name`."""
-        return tuple(Path(t.path).name for t in self.tests if name in t.imports)
+        """Имена тестовых файлов, которые импортируют модуль `name` сами или через
+        вспомогательный модуль из `tests/` (один уровень: `tests/apps.py`)."""
+        helpers = {Path(t.path).stem for t in self.tests if name in t.imports}
+        return tuple(
+            sorted(Path(t.path).name for t in self.tests if name in t.imports or t.imports & helpers)
+        )
 
     def package_users(self, package: str) -> tuple[str, ...]:
         """Файлы пакета и тестов, импортирующие дистрибутив `package`."""
