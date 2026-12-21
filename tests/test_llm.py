@@ -279,9 +279,17 @@ CHAIN_FAILURES: list[Failure] = [503, 401, httpx2.ConnectError, httpx2.ReadTimeo
 # Ответ модели не по схеме — без поля `confidence`: `input` ошибки — весь ответ, с `reasoning` (у неверного значения
 # поля `input` — только оно).
 OFF_SCHEMA = json.dumps({key: value for key, value in MODEL_ANSWER.items() if key != "confidence"})
-# Исключения, которые вылетели бы без перехвата адаптером: в `pytest.raises` — для красноты на сравнении, а не на
-# исключении; класс ошибки сверяет тест цепочки.
-UNCAUGHT = (ModelError, openai.APIError, json.JSONDecodeError, UnicodeDecodeError, pydantic.ValidationError)
+# Исключения, которые вылетели бы без перехвата адаптером (кадр чужой формы — `AttributeError` / `TypeError`):
+# в `pytest.raises` — для красноты на сравнении, а не на исключении; класс ошибки сверяет тест цепочки.
+UNCAUGHT = (
+    ModelError,
+    openai.APIError,
+    json.JSONDecodeError,
+    UnicodeDecodeError,
+    pydantic.ValidationError,
+    AttributeError,
+    TypeError,
+)
 ANSWER = streamed(json.dumps(MODEL_ANSWER))
 
 
