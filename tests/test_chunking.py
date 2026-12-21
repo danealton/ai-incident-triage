@@ -189,3 +189,142 @@ def test_dash_line_in_body_is_text() -> None:
 
 def test_header_without_body_gives_no_chunks() -> None:
     assert chunk_document(DOC_ID, "\n".join(["---", *HEADER, "---"])) == []
+
+
+# Разделы. Текст раздела — `content` без первой строки (contextual header).
+
+TITLE = "Postgres pool exhaustion"
+
+
+def sections(body: str) -> list[tuple[str, str]]:
+    return [(chunk.section, chunk.content.partition("\n")[2]) for chunk in chunk_document(DOC_ID, document(HEADER, body))]
+
+
+def test_heading_levels_build_section_path_and_reset_deeper_levels() -> None:
+    lines = [
+        "# A", "a1",
+        "## B", "b1",
+        "### C", "c1",
+        "##  \tD", "d1",
+        "#### deep", "#hashtag", "#!/bin/sh", "#", "  # indented", "## ", "##\t \t", "## X\xa0", "## Y\u3000",
+        "##\xa0Z", "##\u3000W",
+        "## E  \t##", "e1",
+    ]
+
+    assert sections("\n".join(lines)) == [
+        ("A", "a1"),
+        ("A > B", "b1"),
+        ("A > B > C", "c1"),
+        ("A > D", "d1\n#### deep\n#hashtag\n#!/bin/sh\n#\n  # indented\n## \n##\t \t\n## X\xa0\n## Y\u3000\n##\xa0Z\n##\u3000W"),
+        ("A > E  \t##", "e1"),
+    ]
+
+
+@pytest.mark.parametrize("heading", ["## D ", "## D\t", "## D \t "])
+def test_trailing_spaces_and_tabs_do_not_turn_heading_into_text(heading: str) -> None:
+    chunks = chunk_document(DOC_ID, document(HEADER, f"# A\nx\n{heading}\ny"))
+
+    assert [chunk.content for chunk in chunks] == [
+        f"[Doc: {TITLE} | Section: A | Service: pg-pool]\nx",
+        f"[Doc: {TITLE} | Section: A > D | Service: pg-pool]\ny",
+    ]
+    assert chunks[1].section == "A > D"
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param("# A\na\n### C\nc\n## B\nb", [("A", "a"), ("A > C", "c"), ("A > B", "b")], id="skipped level"),
+        pytest.param("## B\nb", [("B", "b")], id="no top level"),
+        pytest.param("### C\nc\n# A\na", [("C", "c"), ("A", "a")], id="top level resets deeper"),
+        pytest.param("# A\nfirst\n## B\nb\n# A\nsecond", [("A", "first"), ("A > B", "b"), ("A", "second")],
+                     id="repeated path keeps both sections"),
+        pytest.param("# A\nx\n# A\ny", [("A", "x"), ("A", "y")], id="adjacent repeated path keeps both sections"),
+    ],
+)
+def test_skipped_heading_levels_leave_no_empty_path_elements(body: str, expected: list[tuple[str, str]]) -> None:
+    assert sections(body) == expected
+
+
+FENCES = [
+    ("hash inside fence", "# A\n```\n# x\n```\n# B\nb", [("A", "```\n# x\n```"), ("B", "b")]),
+    ("fence with language", "# A\n```bash\n# x\n```\n# B\nb", [("A", "```bash\n# x\n```"), ("B", "b")]),
+    ("tilde fence", "# A\n~~~\n# x\n~~~\n# B\nb", [("A", "~~~\n# x\n~~~"), ("B", "b")]),
+    ("tilde fence with language", "# A\n~~~python\n# x\n~~~\n# B\nb", [("A", "~~~python\n# x\n~~~"), ("B", "b")]),
+    ("fence in intro", "```\n# x\n```\n# A\na", [(TITLE, "```\n# x\n```"), ("A", "a")]),
+    ("tilde does not close backticks", "# A\n```\n~~~\n# x\n```\n# B\nb", [("A", "```\n~~~\n# x\n```"), ("B", "b")]),
+    ("backticks do not close tilde", "# A\n~~~\n```\n# x\n~~~\n# B\nb", [("A", "~~~\n```\n# x\n~~~"), ("B", "b")]),
+    ("shorter does not close", "# A\n````\n```\n# x\n````\n# B\nb", [("A", "````\n```\n# x\n````"), ("B", "b")]),
+    ("shorter tilde does not close", "# A\n~~~~\n~~~\n# x\n~~~~\n# B\nb", [("A", "~~~~\n~~~\n# x\n~~~~"), ("B", "b")]),
+    ("longer closes", "# A\n````\n# x\n`````\n# B\nb", [("A", "````\n# x\n`````"), ("B", "b")]),
+    ("closing with trailing spaces", "# A\n```\n# x\n```  \n# B\nb", [("A", "```\n# x\n```  "), ("B", "b")]),
+    ("closing with trailing tab", "# A\n```\n# x\n```\t \n# B\nb", [("A", "```\n# x\n```\t "), ("B", "b")]),
+    ("no-break space does not close", "# A\n```\n# x\n```\xa0\n# B\nb", [("A", "```\n# x\n```\xa0\n# B\nb")]),
+    ("fence with language does not close", "# A\n```\n```bash\n# x\n```\n# B\nb",
+     [("A", "```\n```bash\n# x\n```"), ("B", "b")]),
+    ("unclosed fence runs to the end", "# A\n```\n# x\n## y\ntail", [("A", "```\n# x\n## y\ntail")]),
+    ("two backticks do not open", "# A\n``\n# B\nb", [("A", "``"), ("B", "b")]),
+    ("indented backticks do not open", "# A\n ```\n# B\nb", [("A", " ```"), ("B", "b")]),
+    ("indented backticks do not close", "# A\n```\n ```\n# x\n```\n# B\nb", [("A", "```\n ```\n# x\n```"), ("B", "b")]),
+    ("mixed markers do not open", "# A\n``~\n# B\nb", [("A", "``~"), ("B", "b")]),
+]
+# Правила ограждения одинаковы для обоих символов: случаи только с `` ` `` повторены с `~`.
+FENCES += [
+    (f"{name} (tilde)", body.replace("`", "~"), [(path, text.replace("`", "~")) for path, text in expected])
+    for name, body, expected in FENCES
+    if "`" in body and "~" not in body
+]
+
+
+@pytest.mark.parametrize(("body", "expected"), [(body, expected) for _, body, expected in FENCES],
+                         ids=[name for name, _, _ in FENCES])
+def test_code_fence_hides_headings(body: str, expected: list[tuple[str, str]]) -> None:
+    assert sections(body) == expected
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param("Intro text.\n# A\na", [(TITLE, "Intro text."), ("A", "a")], id="intro"),
+        pytest.param("\n \nIntro.\n\t\n# A\na", [(TITLE, "Intro."), ("A", "a")], id="intro edges trimmed"),
+        pytest.param("\n  \t\n# A\na", [("A", "a")], id="blank intro"),
+        pytest.param("# A\n\n  \n## B\nb", [("A > B", "b")], id="blank section stays in path"),
+        pytest.param("\n  \n", [], id="blank body"),
+    ],
+)
+def test_intro_and_blank_sections(body: str, expected: list[tuple[str, str]]) -> None:
+    assert sections(body) == expected
+
+
+def test_section_text_drops_heading_and_blank_edge_lines_but_keeps_indent() -> None:
+    body = "# A\n\u2003\n \t\xa0\n    indented first  \n   \n  tail\n \u3000\n\n"
+
+    [chunk] = chunk_document(DOC_ID, document(HEADER, body))
+
+    assert chunk.content == f"[Doc: {TITLE} | Section: A | Service: pg-pool]\n    indented first  \n   \n  tail"
+
+
+def test_crlf_document_has_no_carriage_returns() -> None:
+    text = document(HEADER, "# A\na1\na2\n").replace("\n", "\r\n")
+
+    assert only_chunk(text).content == f"[Doc: {TITLE} | Section: A | Service: pg-pool]\na1\na2"
+
+
+def test_contextual_header_replaces_pipe_and_bracket_but_section_keeps_them() -> None:
+    header = ["title: Pool | outage | [p1]]", "service: api-gateway", "type: runbook"]
+    body = "Intro.\n# Step | one ] > x\n## B|C]|]\nb"
+
+    chunks = chunk_document(DOC_ID, document(header, body))
+
+    assert [chunk.section for chunk in chunks] == ["Pool | outage | [p1]]", "Step | one ] > x > B|C]|]"]
+    assert [chunk.content.splitlines()[0] for chunk in chunks] == [
+        "[Doc: Pool / outage / [p1)) | Section: Pool / outage / [p1)) | Service: api-gateway]",
+        "[Doc: Pool / outage / [p1)) | Section: Step / one ) > x > B/C)/) | Service: api-gateway]",
+    ]
+
+
+def test_line_separator_in_heading_splits_heading_from_text() -> None:
+    [chunk] = chunk_document(DOC_ID, document(HEADER, "# Head\u2028tail text\nmore"))
+
+    assert chunk.section == "Head"
+    assert chunk.content == f"[Doc: {TITLE} | Section: Head | Service: pg-pool]\ntail text\nmore"
