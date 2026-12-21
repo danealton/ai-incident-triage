@@ -86,26 +86,26 @@ graph LR
 
 ## Сторонние пакеты
 
-Из `pyproject.toml`; версии — из `uv.lock`.
+Из `pyproject.toml`; ограничения и версии — там же и в `uv.lock`.
 
-| Пакет | Группа | Ограничение | Версия | Где используется |
-| :--- | :--- | :--- | :--- | :--- |
-| `fastapi` | runtime | `>=0.166.0` | 0.166.0 | `src/triage/main.py`, `tests/apps.py`, `tests/test_api_auth.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py` |
-| `httpx2` | runtime | `>=2.18.1` | 2.18.1 | `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/main.py`, `tests/apps.py`, `tests/llm_fakes.py`, `tests/test_api_auth.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tools.py` |
-| `openai` | runtime | `==3.66.0` | 3.66.0 | `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/tools.py`, `tests/test_llm.py` |
-| `pydantic` | runtime | `>=2.14.4` | 2.14.4 | `src/triage/domain/events.py`, `src/triage/domain/models.py`, `src/triage/infrastructure/auth.py`, `src/triage/infrastructure/config.py`, `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/schemas.py`, `src/triage/infrastructure/llm/tools.py`, `src/triage/main.py`, `tests/test_app.py`, `tests/test_config.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_models.py` |
-| `pydantic-settings` | runtime | `>=2.16.4` | 2.16.4 | `src/triage/infrastructure/config.py`, `tests/apps.py`, `tests/test_config.py` |
-| `uvicorn` | runtime | `>=0.56.0` | 0.56.0 | `src/triage/__init__.py` |
-| `cosmic-ray` | dev | `>=8.9.0` | 8.9.0 | CLI в `Makefile` |
-| `coverage` | dev | `>=7.18.0` | 7.18.0 | CLI в `Makefile` |
-| `hypothesis` | dev | `>=6.170.40` | 6.170.40 | `tests/conftest.py`, `tests/test_api_fuzz.py`, `tests/test_properties.py` |
-| `import-linter` | dev | `>=2.17` | 2.17 | напрямую не импортируется |
-| `mutmut` | dev | `>=3.10.0` | 3.10.0 | CLI в `Makefile` |
-| `mypy` | dev | `>=2.4.1` | 2.4.1 | CLI в `Makefile` |
-| `pip-audit` | dev | `>=2.10.1` | 2.10.1 | CLI в `Makefile` |
-| `pytest` | dev | `>=9.2.0` | 9.2.0 | `tests/conftest.py`, `tests/leaks.py`, `tests/llm_fakes.py`, `tests/test_api.py`, `tests/test_api_auth.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py`, `tests/test_auth.py`, `tests/test_body_limit.py`, `tests/test_config.py`, `tests/test_lifecycle.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`, `tests/test_llm_tools.py`, `tests/test_make_api_key.py`, `tests/test_memory.py`, `tests/test_models.py`, `tests/test_properties.py`, `tests/test_service.py`, `tests/test_validation.py` |
-| `ruff` | dev | `>=0.17.7` | 0.17.7 | CLI в `Makefile` |
-| `schemathesis` | dev | `==4.35.3` | 4.35.3 | `tests/test_api_fuzz.py` |
+| Пакет | Группа | Где используется |
+| :--- | :--- | :--- |
+| `fastapi` | runtime | `src/triage/main.py`, `tests/apps.py`, `tests/test_api_auth.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py` |
+| `httpx2` | runtime | `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/main.py`, `tests/apps.py`, `tests/llm_fakes.py`, `tests/test_api_auth.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tools.py` |
+| `openai` | runtime | `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/tools.py`, `tests/test_llm.py` |
+| `pydantic` | runtime | `src/triage/domain/events.py`, `src/triage/domain/models.py`, `src/triage/infrastructure/auth.py`, `src/triage/infrastructure/config.py`, `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/schemas.py`, `src/triage/infrastructure/llm/tools.py`, `src/triage/main.py`, `tests/test_app.py`, `tests/test_config.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_models.py` |
+| `pydantic-settings` | runtime | `src/triage/infrastructure/config.py`, `tests/apps.py`, `tests/test_config.py` |
+| `uvicorn` | runtime | `src/triage/__init__.py` |
+| `cosmic-ray` | dev | CLI в `Makefile` |
+| `coverage` | dev | CLI в `Makefile` |
+| `hypothesis` | dev | `tests/conftest.py`, `tests/test_api_fuzz.py`, `tests/test_properties.py` |
+| `import-linter` | dev | напрямую не импортируется |
+| `mutmut` | dev | CLI в `Makefile` |
+| `mypy` | dev | CLI в `Makefile` |
+| `pip-audit` | dev | CLI в `Makefile` |
+| `pytest` | dev | `tests/conftest.py`, `tests/leaks.py`, `tests/llm_fakes.py`, `tests/test_api.py`, `tests/test_api_auth.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py`, `tests/test_auth.py`, `tests/test_body_limit.py`, `tests/test_config.py`, `tests/test_lifecycle.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`, `tests/test_llm_tools.py`, `tests/test_make_api_key.py`, `tests/test_memory.py`, `tests/test_models.py`, `tests/test_properties.py`, `tests/test_service.py`, `tests/test_validation.py` |
+| `ruff` | dev | CLI в `Makefile` |
+| `schemathesis` | dev | `tests/test_api_fuzz.py` |
 
 ## Импортируются, но не объявлены в `pyproject.toml`
 
