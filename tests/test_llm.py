@@ -35,7 +35,7 @@ from llm_fakes import (
 )
 from pydantic import AnyHttpUrl, Secret
 
-from triage.domain.errors import TriagerError
+from triage.domain.errors import ModelError
 from triage.domain.models import (
     Category,
     Incident,
@@ -281,7 +281,7 @@ CHAIN_FAILURES: list[Failure] = [503, 401, httpx2.ConnectError, httpx2.ReadTimeo
 OFF_SCHEMA = json.dumps({key: value for key, value in MODEL_ANSWER.items() if key != "confidence"})
 # Исключения, которые вылетели бы без перехвата адаптером: в `pytest.raises` — для красноты на сравнении, а не на
 # исключении; класс ошибки сверяет тест цепочки.
-UNCAUGHT = (TriagerError, openai.APIError, json.JSONDecodeError, UnicodeDecodeError, pydantic.ValidationError)
+UNCAUGHT = (ModelError, openai.APIError, json.JSONDecodeError, UnicodeDecodeError, pydantic.ValidationError)
 ANSWER = streamed(json.dumps(MODEL_ANSWER))
 
 
@@ -323,7 +323,7 @@ ADAPTER_FAILURES = [
 # цепочка (`__context__`) донесла бы их до трекера.
 @pytest.mark.parametrize(("client", "error_class"), ADAPTER_FAILURES)
 def test_adapter_error_carries_neither_body_answer_nor_chained_exception(
-    client: Callable[[], httpx2.Client], error_class: type[TriagerError], no_retry_sleep: None
+    client: Callable[[], httpx2.Client], error_class: type[ModelError], no_retry_sleep: None
 ) -> None:
     triager = llm_triager(http_client=client())
 
@@ -339,7 +339,7 @@ def test_adapter_error_carries_neither_body_answer_nor_chained_exception(
 # Ни одна ошибка адаптера не держит исключение SDK в атрибутах: трекер ошибок пишет и их.
 @pytest.mark.parametrize(("client", "error_class"), ADAPTER_FAILURES)
 def test_adapter_error_keeps_no_exception_in_attributes(
-    client: Callable[[], httpx2.Client], error_class: type[TriagerError], no_retry_sleep: None
+    client: Callable[[], httpx2.Client], error_class: type[ModelError], no_retry_sleep: None
 ) -> None:
     with pytest.raises(UNCAUGHT) as caught:
         result_of(llm_triager(http_client=client()), INCIDENT)

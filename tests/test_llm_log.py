@@ -40,7 +40,7 @@ from pydantic import Secret
 from test_llm import ADAPTER_FAILURES, CONFIGURED_KEY, INCIDENT, OFF_SCHEMA, UNCAUGHT
 from test_llm_breaker import BROKEN, INVALID_ANSWER, LENGTH, REFUSED, outcome
 
-from triage.domain.errors import TriagerError
+from triage.domain.errors import ModelError
 from triage.infrastructure.llm.errors import LLMUnavailableError
 
 ANSWER = streamed(json.dumps(MODEL_ANSWER))
@@ -243,7 +243,7 @@ class ExcInfoAtEmit(logging.Handler):
 @pytest.mark.parametrize(("client", "error_class"), ADAPTER_FAILURES)
 def test_logs_failed_call_with_no_exception_being_handled(
     client: Callable[[], httpx2.Client],
-    error_class: type[TriagerError],
+    error_class: type[ModelError],
     no_retry_sleep: None,
     caplog_llm: pytest.LogCaptureFixture,
 ) -> None:

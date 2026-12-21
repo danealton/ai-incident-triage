@@ -2,7 +2,7 @@
 
 from collections.abc import Generator, Sequence
 
-from triage.domain.errors import TriagerError
+from triage.domain.errors import ModelError
 from triage.domain.events import TriageEvent
 from triage.domain.models import Category, Incident, Tenant, TriageResult, TriagerKind
 from triage.domain.ports import Triager
@@ -40,7 +40,7 @@ class FakeTriager:
         )
 
 
-class ModelDown(TriagerError):
+class ModelDown(ModelError):
     """Отказ модели, как его бросит LLM-адаптер: таймаут, 5xx, нарушение контракта."""
 
 

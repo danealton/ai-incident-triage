@@ -33,14 +33,14 @@ graph TD
 
 - `Triager` — AI-порт: `stream(incident)` — генератор событий хода триажа, результат
   (`TriageResult`) — его возвращаемое значение: LLM-адаптер отдаёт вызовы инструментов и части `summary`,
-  эвристики событий не дают; отказ — `TriagerError`,
+  эвристики событий не дают; отказ — `ModelError`,
   сервис переходит на fallback. Адаптеры — эвристики и LLM;
   основной выбирает `TRIAGE_TRIAGER` (`heuristic` по умолчанию), fallback —
-  всегда эвристики. LLM-адаптер бросает `LLMUnavailableError` (`TriagerError`) на
+  всегда эвристики. LLM-адаптер бросает `LLMUnavailableError` (`ModelError`) на
   любой `openai.APIError`: сеть, таймаут, HTTP-статус — после ретраев SDK, где они положены (`401` — сразу); обрыв или
   событие ошибки посреди стрима — сразу (их SDK не повторяет). После 3 отказов провайдера подряд circuit breaker (`llm/breaker.py`) 30 с
   бросает `LLMUnavailableError("circuit open")` без запроса, затем пропускает одну пробу на окно 30 с. В фазе ответа отказ модели (`refusal`),
-  `finish_reason` `length` / `content_filter`, а в любой фазе SSE-кадр, который не декодируется, — `LLMContractError` (`TriagerError`)
+  `finish_reason` `length` / `content_filter`, а в любой фазе SSE-кадр, который не декодируется, — `LLMContractError` (`ModelError`)
   без повтора. Перед ответом — фаза инструментов: до трёх запросов с `tools`, без схемы ответа; вызовы исполняются,
   неизвестное имя и неверные аргументы — ошибка для модели, триаж продолжается (спека 04, разделы 4.2–4.3);
   `lookup_recent_incidents` читает прошлые инциденты тенанта из `IncidentRepository` — того же, куда пишет сервис;
@@ -87,7 +87,7 @@ graph TD
 4. `lifecycle.start_triage` → `triaging`; сервис сохраняет инцидент.
 5. `Triager.stream` до конца: триажёр оценивает категорию, серьёзность и действия;
    ответственного по категории даёт реестр `triage.domain.owners`.
-   Триажёр бросил `TriagerError` → `WARNING` с классом ошибки, событие
+   Триажёр бросил `ModelError` → `WARNING` с классом ошибки, событие
    `Fallback` и результат fallback (`HeuristicTriager`); поток закрыли (клиент ушёл) —
    инцидент завершает fallback; другие исключения — баг:
    `500`, инцидент остаётся в `triaging`.
@@ -109,5 +109,5 @@ graph TD
 
 - Репозиторий in-memory: данные живут до рестарта процесса, один процесс uvicorn.
 - Триаж синхронный внутри запроса; пока он идёт, параллельный `GET /incidents` видит инцидент в `triaging`.
-- Баг триажёра (исключение не `TriagerError`) или чужой `incident_id`
+- Баг триажёра (исключение не `ModelError`) или чужой `incident_id`
   оставляют инцидент в `triaging` без пути повторить триаж.

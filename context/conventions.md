@@ -20,11 +20,11 @@
 - Доменные ошибки (`IncidentNotFoundError`, `InvalidTransitionError`) —
   в `triage.domain.errors`; поднимают правила переходов и сервис, HTTP-слой
   переводит их в коды ответа (`404`, `409`).
-- `TriagerError` — триажёр не дал результата; сервис ловит только её и
+- `ModelError` — модель не дала результата; сервис инцидентов ловит только её и
   переходит на fallback, остальные исключения триажёра — баги, без перехвата.
-- `LLMUnavailableError(TriagerError)` — провайдер не ответил (любой `openai.APIError`:
+- `LLMUnavailableError(ModelError)` — провайдер не ответил (любой `openai.APIError`:
   сеть, таймаут, HTTP-статус (после ретраев SDK, где они положены), обрыв или событие ошибки в стриме). Сообщение — класс SDK и, для HTTP-статуса, его код, без тела ответа.
-- `LLMContractError(TriagerError)` — ответ провайдера нарушает контракт: отказ модели,
+- `LLMContractError(ModelError)` — ответ провайдера нарушает контракт: отказ модели,
   `finish_reason` `length` / `content_filter`, SSE-кадр, который не декодируется, ответ не по схеме и после
   validation retry (`invalid answer`). Сообщение — наш литерал, без текста ответа и значений провайдера.
 - Ошибки LLM-адаптера: в `except` — только запоминание ошибки (и учёт в breaker'е), запись и `raise` — после
@@ -42,7 +42,7 @@
 - `LLMConfigError` — в окружении переменная, которой SDK `openai` сам меняет
   запрос (`OPENAI_CUSTOM_HEADERS`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`):
   `LLMTriager` не собирается, сервис с `TRIAGER=llm` не стартует. Не
-  `TriagerError` — это конфигурация, а не отказ модели. Чтение `os.environ` в
+  `ModelError` — это конфигурация, а не отказ модели. Чтение `os.environ` в
   `llm/chat.py` — исключение из «конфиг только через `Settings`»: защита от
   чужой настройки SDK, а не настройка; инструментом не закреплено, держится на ревью.
 - `TriageMismatchError` (результат триажа чужого инцидента, LLM05) HTTP-слой
