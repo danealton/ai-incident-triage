@@ -60,6 +60,18 @@
 - **`class Created(BaseModel)`** (L33) — Инцидент создан и оценён; последнее событие.
   - `incident: Incident`
 
+## `triage.domain.knowledge` — [src/triage/domain/knowledge.py](../src/triage/domain/knowledge.py)
+
+### Объекты модуля
+
+- `SERVICE_NAME = re.compile('[a-z0-9-]{1,50}')`
+
+### Классы
+
+- **`class DocType(StrEnum)`** (L7)
+  - `RUNBOOK = 'runbook'`
+  - `INCIDENT = 'incident'`
+
 ## `triage.domain.lifecycle` — [src/triage/domain/lifecycle.py](../src/triage/domain/lifecycle.py)
 
 ### Функции и методы
@@ -357,6 +369,28 @@
 | `InMemoryIncidentRepository.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L16 |
 | `InMemoryIncidentRepository.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L19 |
 | `InMemoryIncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L22 |
+
+## `triage.infrastructure.retrieval` — [src/triage/infrastructure/retrieval/__init__.py](../src/triage/infrastructure/retrieval/__init__.py)
+
+## `triage.infrastructure.retrieval.chunking` — [src/triage/infrastructure/retrieval/chunking.py](../src/triage/infrastructure/retrieval/chunking.py)
+
+### Классы
+
+- **`class CorpusError(ValueError)`** (L10) — Документ корпуса неверен. Текст — только причина: имя файла добавит индексация.
+- **`class Chunk(NamedTuple)`** (L14)
+  - `chunk_id: str`
+  - `doc_id: str`
+  - `title: str`
+  - `section: str`
+  - `service: str`
+  - `doc_type: DocType`
+  - `content: str`
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `chunk_document` | `chunk_document(doc_id: str, text: str) -> list[Chunk]` | — | L24 |
 
 ## `triage.main` — [src/triage/main.py](../src/triage/main.py)
 

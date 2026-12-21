@@ -81,6 +81,7 @@ ERRORS = [
     ("no opening dash", "title: T\nservice: pg-pool\ntype: runbook\n---\n" + BODY, "missing header"),
     ("BOM before dash", "\ufeff" + VALID, "missing header"),
     ("indented dash", " " + VALID, "missing header"),
+    ("text after dash", "---X" + VALID.removeprefix("---"), "missing header"),
     ("blank line before dash", "\n" + VALID, "missing header"),
     ("no-break space after dash", "---\xa0" + VALID.removeprefix("---"), "missing header"),
     ("indented closing dash", document(HEADER, body=NO_COLON_BODY, closing=" ---"), "unclosed header"),
@@ -179,7 +180,7 @@ def test_error_carries_no_document_content(
 
 
 def test_dash_line_in_body_is_text() -> None:
-    chunk = only_chunk(document(HEADER, body="# Overview\nBefore rule.\n---\nAfter rule."))
+    chunk = only_chunk(document(HEADER, body="Before rule.\n---\nAfter rule."))
 
     assert "Before rule.\n---\nAfter rule." in chunk.content
     assert "service: pg-pool" not in chunk.content
