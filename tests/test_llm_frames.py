@@ -74,6 +74,10 @@ ACCEPTED = [
     pytest.param(with_delta(chunk(), content=None), id="content-null"),
     pytest.param(with_delta(chunk(), tool_calls=None), id="tool-calls-null"),
     pytest.param({**chunk(), "usage": None}, id="usage-null"),
+    # Полный `usage` SDK приводит к целым сам, до адаптера.
+    pytest.param({**USAGE_CHUNK, "usage": {**USAGE_CHUNK["usage"], "prompt_tokens": True}}, id="usage-bool-full"),
+    pytest.param({**USAGE_CHUNK, "usage": {**USAGE_CHUNK["usage"], "prompt_tokens": 12.0}}, id="usage-float-full"),
+    pytest.param({**USAGE_CHUNK, "usage": {**USAGE_CHUNK["usage"], "prompt_tokens": "12"}}, id="usage-digits-full"),
     # Читается только первый вариант ответа.
     pytest.param({**chunk(), "choices": [chunk()["choices"][0], {"delta": "x"}]}, id="second-choice-foreign"),
 ]
