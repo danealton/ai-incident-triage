@@ -264,13 +264,13 @@ def test_logs_failed_call_with_no_exception_being_handled(
 def test_escapes_provider_values_so_they_cannot_forge_log_lines(
     clock: FakeClock, caplog_llm: pytest.LogCaptureFixture
 ) -> None:
-    # SDK стрим не валидирует: строки с переводом строки доходят до адаптера как есть (журнал спеки).
-    forged_usage = {"prompt_tokens": "12\nFORGED", "completion_tokens": "9\nFORGED", "total_tokens": 21}
-    items = [*ANSWER[:-1], chunk(finish_reason="stop\nFORGED"), with_usage(USAGE_CHUNK, forged_usage)]
+    # SDK стрим не валидирует: строка с переводом строки доходит до адаптера как есть (журнал спеки). Токены —
+    # только целые: строка в них — кадр чужой формы (спека 06, раздел 5), подделать запись можно лишь `finish_reason`.
+    items = [*ANSWER[:-1], chunk(finish_reason="stop\nFORGED"), USAGE_CHUNK]
 
     triaged(ReplayLLM(chunks_response(items)), clock)
 
-    forged = {"finish_reason": "'stop\\nFORGED'", "input_tokens": "'12\\nFORGED'", "output_tokens": "'9\\nFORGED'"}
+    forged = {"finish_reason": "'stop\\nFORGED'", "input_tokens": "18", "output_tokens": "9"}
     assert llm_values(caplog_llm.records, *forged) == [("INFO", "llm call", forged)]
 
 
