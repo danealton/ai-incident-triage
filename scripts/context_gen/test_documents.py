@@ -200,13 +200,11 @@ class TestDependenciesDocument:
                 make_module("triage.models", imports=("pydantic",)),
             ),
             packages=(
-                PackageFacts(
-                    name="fastapi", group="runtime", constraint=">=0.165", version="0.165.2"
-                ),
-                PackageFacts(name="httpx2", group="runtime", constraint=">=2.16", version="2.16.2"),
-                PackageFacts(name="ruff", group="dev", constraint=">=0.17", version="0.17.6"),
-                PackageFacts(name="httpx2", group="dev", constraint=">=2.16", version="2.16.2"),
-                PackageFacts(name="pytest", group="test", constraint="—", version="—"),
+                PackageFacts(name="fastapi", group="runtime"),
+                PackageFacts(name="httpx2", group="runtime"),
+                PackageFacts(name="ruff", group="dev"),
+                PackageFacts(name="httpx2", group="dev"),
+                PackageFacts(name="pytest", group="test"),
             ),
             makefile_tools=frozenset({"ruff"}),
         )
