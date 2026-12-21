@@ -11,7 +11,7 @@ from pathlib import Path
 
 import httpx2
 import pytest
-from apps import ExplicitSettings
+from apps import TEST_API_KEYS, ExplicitSettings, client_of
 from fastapi.testclient import TestClient
 from llm_fakes import (
     BODY_MARKER,
@@ -40,17 +40,18 @@ INVALID_KEY = "sk-тест-секрет"
 
 @pytest.fixture
 def clean_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Каталог без `.env` и окружение без `TRIAGE_*` разработчика и CI."""
+    """Каталог без `.env` и окружение без `TRIAGE_*` разработчика и CI, кроме ключа клиента."""
     monkeypatch.chdir(tmp_path)
     for name in [name for name in os.environ if name.startswith("TRIAGE_")]:
         monkeypatch.delenv(name)
+    monkeypatch.setenv("TRIAGE_API_KEYS", TEST_API_KEYS)
     return tmp_path
 
 
 def test_apps_do_not_share_incidents() -> None:
     settings = ExplicitSettings()
-    first = TestClient(create_app(settings))
-    second = TestClient(create_app(settings))
+    first = client_of(create_app(settings))
+    second = client_of(create_app(settings))
 
     incident_id = first.post("/incidents", json=INCIDENT).json()["id"]
 
@@ -67,7 +68,7 @@ def test_uses_given_settings() -> None:
 def test_triages_with_heuristics_by_default() -> None:
     # Фейк, а не сеть: мутант «всегда LLM» иначе ушёл бы в fallback и выжил (цикл 2).
     llm = FakeLLM()
-    client = TestClient(create_app(ExplicitSettings(), llm_http_client=llm.client()))
+    client = client_of(create_app(ExplicitSettings(), llm_http_client=llm.client()))
 
     triage = client.post("/incidents", json=INCIDENT).json()["triage"]
 
@@ -76,7 +77,7 @@ def test_triages_with_heuristics_by_default() -> None:
 
 def test_llm_setting_hands_triage_to_model() -> None:
     llm = FakeLLM()
-    client = TestClient(create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client()))
+    client = client_of(create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client()))
 
     response = client.post("/incidents", json=INCIDENT)
 
@@ -91,7 +92,7 @@ def test_falls_back_to_heuristics_when_model_is_unavailable(
 ) -> None:
     # Проводка fallback в create_app (журнал спеки 2.3); логи — при уровнях по умолчанию (WARNING).
     llm = failing_llm(503)
-    client = TestClient(create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client()))
+    client = client_of(create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client()))
 
     response = client.post("/incidents", json=INCIDENT)
 
@@ -116,7 +117,7 @@ def test_falls_back_to_heuristics_when_model_is_unavailable(
 def test_falls_back_to_heuristics_when_model_refuses(caplog: pytest.LogCaptureFixture) -> None:
     # Ошибка контракта — тоже TriagerError: проводка fallback та же, что у отказа провайдера.
     llm = ReplayLLM(chunks_response(refused()))
-    client = TestClient(create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client()))
+    client = client_of(create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client()))
 
     response = client.post("/incidents", json=INCIDENT)
 
@@ -132,7 +133,7 @@ def test_falls_back_to_heuristics_on_broken_stream_frame(caplog: pytest.LogCaptu
     # Битый кадр — LLMContractError, то есть TriagerError: fallback вместо 500 (цикл 4a2).
     llm = ReplayLLM(broken_frame_response())
     app = create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client())
-    client = TestClient(app, raise_server_exceptions=False)
+    client = client_of(app, raise_server_exceptions=False)
 
     response = client.post("/incidents", json=INCIDENT)
 
@@ -164,7 +165,7 @@ def test_falls_back_to_heuristics_when_retry_fails(
     caplog.set_level(logging.INFO, logger="triage.llm")
     llm = ReplayLLM(answer_response("not json"), second())
     app = create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client())
-    client = TestClient(app, raise_server_exceptions=False)
+    client = client_of(app, raise_server_exceptions=False)
 
     response = client.post("/incidents", json=INCIDENT)
 
@@ -192,7 +193,7 @@ def test_app_from_env_refuses_to_start_llm_with_foreign_sdk_variable(
 def test_foreign_sdk_variable_does_not_block_heuristics(monkeypatch: pytest.MonkeyPatch) -> None:
     # Страж, зелёный и без проверки: она — только при сборке LLM-адаптера.
     monkeypatch.setenv("OPENAI_ORG_ID", "org-from-environment")
-    client = TestClient(create_app(ExplicitSettings()))
+    client = client_of(create_app(ExplicitSettings()))
 
     response = client.post("/incidents", json=INCIDENT)
 
@@ -203,7 +204,7 @@ def test_foreign_sdk_variable_does_not_block_heuristics(monkeypatch: pytest.Monk
 # идут через общее приложение из tests/apps.py, собранное при импорте: mutmut не
 # связывает их с create_app и не запускает на её мутантах.
 def test_factory_app_rejects_body_over_limit() -> None:
-    client = TestClient(create_app(ExplicitSettings()))
+    client = client_of(create_app(ExplicitSettings()))
     body = json.dumps(INCIDENT).encode()
 
     response = client.post("/incidents", content=body + b" " * (128 * 1024 + 1 - len(body)), headers=JSON)
@@ -212,7 +213,7 @@ def test_factory_app_rejects_body_over_limit() -> None:
 
 
 def test_factory_app_drops_unencodable_input_from_422() -> None:
-    client = TestClient(create_app(ExplicitSettings()))
+    client = client_of(create_app(ExplicitSettings()))
 
     response = client.post("/incidents", content=b'{"title": "\\ud800", "description": "x"}', headers=JSON)
 
@@ -246,6 +247,30 @@ def test_app_from_env_reads_env_file(clean_env: Path) -> None:
     (clean_env / ".env").write_text("TRIAGE_APP_NAME=from-file\n")
 
     assert app_from_env().openapi()["info"]["title"] == "from-file"
+
+
+@pytest.mark.parametrize("env", ["dev", "prod"])
+@pytest.mark.usefixtures("clean_env")
+def test_app_from_env_refuses_to_start_without_api_keys(env: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Сервис без ключей не бывает открыт случайно: отказ при старте и в любом окружении, открытого режима нет.
+    monkeypatch.delenv("TRIAGE_API_KEYS")
+    monkeypatch.setenv("TRIAGE_ENV", env)
+
+    with pytest.raises(ValidationError) as error:
+        app_from_env()
+
+    assert [detail["loc"] for detail in error.value.errors()] == [("api_keys",)]
+
+
+@pytest.mark.parametrize("env", ["dev", "prod"])
+@pytest.mark.usefixtures("clean_env")
+def test_app_from_env_accepts_only_keys_from_environment(env: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIAGE_ENV", env)
+    application = app_from_env()
+
+    codes = [client.get("/incidents").status_code for client in (client_of(application), TestClient(application))]
+
+    assert codes == [200, 401]
 
 
 @pytest.mark.usefixtures("clean_env")

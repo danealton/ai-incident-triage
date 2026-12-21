@@ -22,8 +22,8 @@ graph TD
 
 | Слой | Модули | Ответственность |
 | --- | --- | --- |
-| Вход | `src/triage/main.py` | маршруты, коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
-| Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
+| Вход | `src/triage/main.py` | маршруты, тенант запроса по ключу (`get_tenant`, без ключа — `401`), коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
+| Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama); поиск тенанта по API-ключу (`auth.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
 | Приложение | `src/triage/application/service.py` | `IncidentService`: сценарии `create`, `create_stream`, `get`, `list`, `resolve` |
 | Домен | `src/triage/domain/` | сущности и DTO (`models.py`), события хода триажа (`events.py`), правила переходов (`lifecycle.py`), реестр владельцев (`owners.py`), порты (`ports.py`), ошибки (`errors.py`) |
 
@@ -43,16 +43,17 @@ graph TD
   `finish_reason` `length` / `content_filter`, а в любой фазе SSE-кадр, который не декодируется, — `LLMContractError` (`TriagerError`)
   без повтора. Перед ответом — фаза инструментов: до трёх запросов с `tools`, без схемы ответа; вызовы исполняются,
   неизвестное имя и неверные аргументы — ошибка для модели, триаж продолжается (спека 04, разделы 4.2–4.3);
-  `lookup_recent_incidents` читает прошлые инциденты из `IncidentRepository` — того же, куда пишет сервис;
+  `lookup_recent_incidents` читает прошлые инциденты тенанта из `IncidentRepository` — того же, куда пишет сервис;
+  тенант — из текущего инцидента, аргументом, а не в поле адаптера: адаптер один на все запросы;
   текст фазы отбрасывается, отказ провайдера и битый кадр прерывают триаж. Ответ не по схеме — один validation retry, вторая неудача — `LLMContractError("invalid answer")`
   (шаг 4, цикл 4b). Закрытие генератора посреди вызова модели закрывает соединение, пишет `error=cancelled`, серию
   breaker'а не меняет; кадр валидного JSON чужой формы — `500`, инцидент в `triaging` (ограничение, журнал спеки 04, цикл 4a2). `openai` импортирует только `triage.infrastructure.llm`
   (контракт `import-linter`).
-- `IncidentRepository` — `get`, `list`, `save` (вставка или замена по
-  `id`), без правил жизненного цикла.
+- `IncidentRepository` — `get` и `list` по тенанту, `save` (вставка или
+  замена по тенанту и `id`), без правил жизненного цикла.
 
 Сборка — фабрика `create_app(settings, llm_http_client=None)`: своё
-приложение, сервис и репозиторий на каждый вызов, сервис — в `app.state`;
+приложение, сервис, репозиторий и ключи на каждый вызов; сервис и ключи — в `app.state`;
 `llm_http_client` — шов для тестов (фейк транспорта `httpx2.MockTransport`). Импорт модулей
 окружение не читает: `uvicorn --factory triage.main:app_from_env`
 собирает `Settings()` при запуске (`make dev`). Эндпоинты (`APIRouter`)
@@ -69,7 +70,7 @@ graph TD
 `complete_triage`, `resolve`), общего `set_status` нет. Недопустимый
 переход → `InvalidTransitionError`, инцидент не меняется; эндпоинт
 `resolve` переводит её в `409`. `IncidentService.resolve` по неизвестному
-`id` → `IncidentNotFoundError`, эндпоинт отдаёт `404`. Переход не мутирует
+или чужому `id` → `IncidentNotFoundError`, эндпоинт отдаёт `404`. Переход не мутирует
 инцидент — возвращает копию, сервис сохраняет её в репозиторий.
 `complete_triage` сверяет `result.incident_id` с `id` инцидента (LLM05):
 расхождение → `TriageMismatchError`, инцидент не меняется.
@@ -78,7 +79,9 @@ graph TD
 
 1. Встроенный лимит FastAPI: тело больше 128 KiB → `413`, обработчик
    не вызывается.
-2. FastAPI валидирует тело как `IncidentIn`; ошибка → `422`.
+2. FastAPI разбирает JSON: не вышло — `422`, не UTF-8 — `400`. Затем ключ:
+   `get_tenant` не нашёл тенанта → `401`. Затем тело — как `IncidentIn`;
+   ошибка → `422`.
 3. `IncidentService.create` создаёт `Incident`: `id`, `created_at` (UTC),
    статус `new`.
 4. `lifecycle.start_triage` → `triaging`; сервис сохраняет инцидент.

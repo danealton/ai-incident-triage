@@ -58,10 +58,12 @@
   `triage.domain.lifecycle`, реестр `triage.domain.owners`, адаптеры портов (`HeuristicTriager`);
   внутренности модулей тесты не трогают. Вместо моков — fake-реализации
   портов из `tests/fakes.py`.
+- HTTP-тесты ходят с ключом: `client_of` и `AUTH` из `tests/apps.py`. Хеши ключей в тестах
+  вычисляются, а не вписаны: строку из 64 hex `gitleaks` может принять за секрет.
 - Запуск: `make test`; перед коммитом — `make check` (без мутаций), перед пушем
   в PR — `make check-full` (с мутациями, его же гоняет CI).
 - Тесты тулинга лежат рядом с его кодом (`scripts/context_gen/`, `scripts/commit_msg/`,
-  `scripts/audit_ignore/`, файлы `test_*.py`);
+  `scripts/audit_ignore/`, `scripts/api_key/`, файлы `test_*.py`);
   `scripts/` в `pythonpath`, `testpaths` и путях ruff/mypy.
 - Гейты качества (скилл `refactoring`): цикломатическая сложность функции < 10
   (`ruff`, правило `C901`), покрытие строк и веток 100% (`make cov`), ни одного
@@ -78,12 +80,13 @@
   `nightly` со случайным seed и `make audit` по `main`.
 - Мутации — два инструмента, у каждого своя зона (`make mutants`):
   - `mutmut` — тела функций без декораторов: `src/triage`, генератор, проверка
-    сообщения коммита, разбор исключений `pip-audit`;
+    сообщения коммита, разбор исключений `pip-audit`, выпуск ключа (`scripts/api_key`);
   - `cosmic-ray` — то, чего `mutmut` не видит: эндпоинты (функции с
     декораторами) и поля моделей на уровне класса — `src/triage/main.py`,
     `src/triage/domain/models.py`, `src/triage/infrastructure/llm/schemas.py`,
-    `src/triage/infrastructure/config.py` (конфиг — `cosmic-ray.toml`). Он пишет мутантов
-    прямо в `src/` и восстанавливает их; `make mutants` сверяет контрольные суммы.
+    `src/triage/infrastructure/config.py`, `src/triage/infrastructure/auth.py` (конфиг —
+    `cosmic-ray.toml`). Он пишет мутантов прямо в `src/` и восстанавливает их; `make mutants`
+    сверяет контрольные суммы.
 - Фаззер API (`tests/test_api_fuzz.py`, Schemathesis) в прогоны мутантов не
   входит: медленный, а под fork mutmut падает. Мутанты в кодах ответов
   убивает `tests/test_api_contract.py`.

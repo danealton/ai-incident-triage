@@ -27,11 +27,11 @@
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `IncidentService.__init__` | `__init__(self, repository: IncidentRepository, triager: Triager, fallback: Triager) -> None` | — | L19 |
-| `IncidentService.create` | `create(self, data: IncidentIn) -> Incident` | — | L26 |
-| `IncidentService.create_stream` | `create_stream(self, data: IncidentIn) -> Generator[ServiceEvent]` | — | L31 |
-| `IncidentService.get` | `get(self, incident_id: str) -> Incident \| None` | — | L61 |
-| `IncidentService.list` | `list(self) -> list[Incident]` | — | L64 |
-| `IncidentService.resolve` | `resolve(self, incident_id: str) -> Incident` | — | L67 |
+| `IncidentService.create` | `create(self, tenant: Tenant, data: IncidentIn) -> Incident` | — | L26 |
+| `IncidentService.create_stream` | `create_stream(self, tenant: Tenant, data: IncidentIn) -> Generator[ServiceEvent]` | — | L31 |
+| `IncidentService.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L61 |
+| `IncidentService.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L64 |
+| `IncidentService.resolve` | `resolve(self, tenant: Tenant, incident_id: str) -> Incident` | — | L67 |
 
 ## `triage.domain` — [src/triage/domain/__init__.py](../src/triage/domain/__init__.py)
 
@@ -40,7 +40,7 @@
 ### Классы
 
 - **`class InvalidTransitionError(Exception)`** (L4) — Переход запрещён из текущего статуса; инцидент остаётся как был.
-- **`class IncidentNotFoundError(Exception)`** (L8) — Инцидента с таким id нет.
+- **`class IncidentNotFoundError(Exception)`** (L8) — Инцидента с таким id у тенанта нет; чужой — тоже «нет»: ошибка не выдаёт, что он есть.
 - **`class TriageMismatchError(Exception)`** (L12) — Результат триажа относится к другому инциденту (LLM05); инцидент остаётся как был.
 - **`class TriagerError(Exception)`** (L16) — Триажёр не дал результата (модель недоступна, ответ нарушил контракт); база для fallback.
 
@@ -72,28 +72,32 @@
 
 ## `triage.domain.models` — [src/triage/domain/models.py](../src/triage/domain/models.py)
 
+### Объекты модуля
+
+- `Tenant = NewType('Tenant', str)`
+
 ### Классы
 
-- **`class Severity(StrEnum)`** (L11)
+- **`class Severity(StrEnum)`** (L14)
   - `LOW = 'low'`
   - `MEDIUM = 'medium'`
   - `HIGH = 'high'`
   - `CRITICAL = 'critical'`
-- **`class IncidentIn(BaseModel)`** (L18)
+- **`class IncidentIn(BaseModel)`** (L21)
   - `title: str = Field(min_length=1, max_length=200)`
   - `description: str = Field(min_length=1, max_length=10000)`
   - `source: str = Field(default='manual', max_length=100)`
   - `severity: Severity = Severity.MEDIUM`
-- **`class Category(StrEnum)`** (L25)
+- **`class Category(StrEnum)`** (L28)
   - `AUTH = 'auth'`
   - `DATABASE = 'database'`
   - `API = 'api'`
   - `INFRASTRUCTURE = 'infrastructure'`
   - `OTHER = 'other'`
-- **`class TriagerKind(StrEnum)`** (L33)
+- **`class TriagerKind(StrEnum)`** (L36)
   - `LLM = 'llm'`
   - `HEURISTIC = 'heuristic'`
-- **`class TriageResult(BaseModel)`** (L38)
+- **`class TriageResult(BaseModel)`** (L41)
   - `incident_id: str`
   - `category: Category`
   - `severity: Severity`
@@ -102,13 +106,14 @@
   - `assignee: str | None`
   - `confidence: float = Field(ge=0, le=1)`
   - `triager: TriagerKind`
-- **`class IncidentStatus(StrEnum)`** (L51)
+- **`class IncidentStatus(StrEnum)`** (L54)
   - `NEW = 'new'`
   - `TRIAGING = 'triaging'`
   - `TRIAGED = 'triaged'`
   - `RESOLVED = 'resolved'`
-- **`class Incident(IncidentIn)`** (L58)
+- **`class Incident(IncidentIn)`** (L61)
   - `id: str`
+  - `tenant: Tenant`
   - `status: IncidentStatus = IncidentStatus.NEW`
   - `created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))`
   - `triage: TriageResult | None = None`
@@ -124,24 +129,41 @@
 ### Классы
 
 - **`class Triager(Protocol)`** (L10) — Оценивает категорию, серьёзность и действия; адаптеры — эвристики и LLM.
-- **`class IncidentRepository(Protocol)`** (L17) — Хранение инцидентов без правил жизненного цикла.
+- **`class IncidentRepository(Protocol)`** (L17) — Хранение инцидентов без правил жизненного цикла; чужих инцидентов для тенанта нет.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `Triager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L13 |
-| `IncidentRepository.get` | `get(self, incident_id: str) -> Incident \| None` | — | L20 |
-| `IncidentRepository.list` | `list(self) -> list[Incident]` | — | L23 |
+| `IncidentRepository.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L20 |
+| `IncidentRepository.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L23 |
 | `IncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L26 |
 
 ## `triage.infrastructure` — [src/triage/infrastructure/__init__.py](../src/triage/infrastructure/__init__.py)
+
+## `triage.infrastructure.auth` — [src/triage/infrastructure/auth.py](../src/triage/infrastructure/auth.py)
+
+### Классы
+
+- **`class ApiKey(BaseModel)`** (L12) — Запись о ключе: сам ключ сервис не хранит, только его SHA-256.
+  - `tenant: Annotated[Tenant, StringConstraints(pattern='^[a-z0-9-]{1,50}$')]`
+  - `hash: Annotated[str, StringConstraints(pattern='^[0-9a-f]{64}$')] = Field(repr=False)`
+- **`class ApiKeys`** (L25) — Сравнивается хеш случайного ключа, а не сам ключ: постоянное время сравнения не нужно.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `key_hash` | `key_hash(key: str) -> str` | — | L20 |
+| `ApiKeys.__init__` | `__init__(self, entries: Sequence[ApiKey]) -> None` | — | L28 |
+| `ApiKeys.tenant_of` | `tenant_of(self, key: str) -> Tenant \| None` | — | L31 |
 
 ## `triage.infrastructure.config` — [src/triage/infrastructure/config.py](../src/triage/infrastructure/config.py)
 
 ### Классы
 
-- **`class Settings(BaseSettings)`** (L29)
+- **`class Settings(BaseSettings)`** (L37)
   - `model_config = …`
   - `app_name: str = 'ai-incident-triage'`
   - `env: str = 'dev'`
@@ -153,6 +175,7 @@
   - `llm_max_tokens: int = Field(default=1000, ge=1, le=8192)`
   - `llm_reasoning_effort: Literal['none', 'low', 'medium', 'high'] | None = None`
   - `llm_api_key: Secret[Annotated[str, StringConstraints(pattern='^[!-~]+$')]] | None = None`
+  - `api_keys: tuple[ApiKey, ...] = ()`
 
 ## `triage.infrastructure.heuristic` — [src/triage/infrastructure/heuristic.py](../src/triage/infrastructure/heuristic.py)
 
@@ -285,7 +308,7 @@
 - `MAX_INCIDENTS = 5`
 - `UNKNOWN_TOOL = 'unknown'`
 - `MAX_OUTPUT_CHARS = 2000`
-- `RUNNERS: dict[str, Callable[[Category, IncidentRepository], dict[str, object]]] = …`
+- `RUNNERS: dict[str, Callable[[Category, Tenant, IncidentRepository], dict[str, object]]] = …`
 
 ### Классы
 
@@ -298,23 +321,23 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `run_tool` | `run_tool(name: str, arguments: str, repository: IncidentRepository) -> ToolRun` | — | L85 |
+| `run_tool` | `run_tool(name: str, arguments: str, tenant: Tenant, repository: IncidentRepository) -> ToolRun` | — | L85 |
 | `public_name` | `public_name(name: str) -> str` | — | L99 |
 
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 
 ### Классы
 
-- **`class InMemoryIncidentRepository`** (L6) — Словарь инцидентов по id; БД подключим позже по программе курса.
+- **`class InMemoryIncidentRepository`** (L6) — Словарь инцидентов по id у каждого тенанта; БД подключим позже по программе курса.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `InMemoryIncidentRepository.__init__` | `__init__(self) -> None` | — | L9 |
-| `InMemoryIncidentRepository.get` | `get(self, incident_id: str) -> Incident \| None` | — | L12 |
-| `InMemoryIncidentRepository.list` | `list(self) -> list[Incident]` | — | L15 |
-| `InMemoryIncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L18 |
+| `InMemoryIncidentRepository.__init__` | `__init__(self) -> None` | — | L13 |
+| `InMemoryIncidentRepository.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L16 |
+| `InMemoryIncidentRepository.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L19 |
+| `InMemoryIncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L22 |
 
 ## `triage.main` — [src/triage/main.py](../src/triage/main.py)
 
@@ -324,26 +347,30 @@
 - `MAX_BODY_BYTES = 128 * 1024`
 - `router = APIRouter()`
 - `InjectedService = Annotated[IncidentService, Depends(get_service)]`
+- `BearerKey = …`
+- `InjectedTenant = Annotated[Tenant, Depends(get_tenant)]`
 - `NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {'model': ErrorMessage, 'description': 'Incident not found'}}`
+- `UNAUTHORIZED: dict[int | str, dict[str, Any]] = …`
 - `BAD_BODY: dict[int | str, dict[str, Any]] = …`
 
 ### Классы
 
-- **`class ErrorMessage(BaseModel)`** (L104) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
+- **`class ErrorMessage(BaseModel)`** (L124) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
   - `detail: str`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L40 |
-| `app_from_env` | `app_from_env() -> FastAPI` | — | L73 |
-| `get_service` | `get_service(request: Request) -> IncidentService` | — | L96 |
-| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L124 |
-| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L130 |
-| `create_incident` | `create_incident(payload: IncidentIn, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=BAD_BODY)` | L135 |
-| `open_stream` | `open_stream(payload: IncidentIn, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L139 |
-| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=BAD_BODY)` | L148 |
-| `list_incidents` | `list_incidents(service: InjectedService) -> list[Incident]` | `@router.get('/incidents')` | L154 |
-| `get_incident` | `get_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=NOT_FOUND)` | L159 |
-| `resolve_incident` | `resolve_incident(incident_id: str, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L173 |
+| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L42 |
+| `app_from_env` | `app_from_env() -> FastAPI` | — | L76 |
+| `get_service` | `get_service(request: Request) -> IncidentService` | — | L99 |
+| `get_tenant` | `get_tenant(request: Request, key: BearerKey) -> Tenant` | — | L110 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L151 |
+| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L157 |
+| `create_incident` | `create_incident(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=UNAUTHORIZED \| BAD_BODY)` | L162 |
+| `open_stream` | `open_stream(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L166 |
+| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=UNAUTHORIZED \| BAD_BODY)` | L175 |
+| `list_incidents` | `list_incidents(tenant: InjectedTenant, service: InjectedService) -> list[Incident]` | `@router.get('/incidents', responses=UNAUTHORIZED)` | L181 |
+| `get_incident` | `get_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=UNAUTHORIZED \| NOT_FOUND)` | L186 |
+| `resolve_incident` | `resolve_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**UNAUTHORIZED, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L201 |

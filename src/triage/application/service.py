@@ -7,7 +7,7 @@ from collections.abc import Generator
 from triage.domain import lifecycle
 from triage.domain.errors import IncidentNotFoundError, TriagerError
 from triage.domain.events import Created, Fallback, ServiceEvent
-from triage.domain.models import Incident, IncidentIn, TriageResult
+from triage.domain.models import Incident, IncidentIn, Tenant, TriageResult
 from triage.domain.ports import IncidentRepository, Triager
 
 logger = logging.getLogger(__name__)
@@ -23,14 +23,14 @@ class IncidentService:
         self._triager = triager
         self._fallback = fallback
 
-    def create(self, data: IncidentIn) -> Incident:
+    def create(self, tenant: Tenant, data: IncidentIn) -> Incident:
         """`create_stream` до конца: путь к триажёру и правило fallback — одни."""
-        [incident] = [event.incident for event in self.create_stream(data) if isinstance(event, Created)]
+        [incident] = [event.incident for event in self.create_stream(tenant, data) if isinstance(event, Created)]
         return incident
 
-    def create_stream(self, data: IncidentIn) -> Generator[ServiceEvent]:
+    def create_stream(self, tenant: Tenant, data: IncidentIn) -> Generator[ServiceEvent]:
         """Создание с триажем: события триажёра, `Fallback` при его отказе, в конце — `Created`."""
-        incident = Incident(id=uuid.uuid4().hex, **data.model_dump())
+        incident = Incident(id=uuid.uuid4().hex, tenant=tenant, **data.model_dump())
         started = lifecycle.start_triage(incident)
         self._repository.save(started)
         try:
@@ -58,14 +58,14 @@ class IncidentService:
         self._repository.save(triaged)
         return triaged
 
-    def get(self, incident_id: str) -> Incident | None:
-        return self._repository.get(incident_id)
+    def get(self, tenant: Tenant, incident_id: str) -> Incident | None:
+        return self._repository.get(tenant, incident_id)
 
-    def list(self) -> list[Incident]:
-        return self._repository.list()
+    def list(self, tenant: Tenant) -> list[Incident]:
+        return self._repository.list(tenant)
 
-    def resolve(self, incident_id: str) -> Incident:
-        incident = self._repository.get(incident_id)
+    def resolve(self, tenant: Tenant, incident_id: str) -> Incident:
+        incident = self._repository.get(tenant, incident_id)
         if incident is None:
             raise IncidentNotFoundError(incident_id)
         resolved = lifecycle.resolve(incident)

@@ -25,7 +25,7 @@ from test_llm_tool_calls import AUTH, DATABASE
 from test_llm_tools import adapter
 
 from triage.domain.events import Delta, ToolFinished, ToolStarted, TriageEvent
-from triage.domain.models import Incident
+from triage.domain.models import Incident, Tenant
 from triage.infrastructure.memory import InMemoryIncidentRepository
 
 OWNER = "get_service_owner"
@@ -72,9 +72,9 @@ def test_events_surround_execution_of_each_call() -> None:
     log: list[str] = []
 
     class Watched(InMemoryIncidentRepository):
-        def list(self) -> list[Incident]:
+        def list(self, tenant: Tenant) -> list[Incident]:
             log.append("run")
-            return super().list()
+            return super().list(tenant)
 
     parts = [call_part(0, AUTH, call_id="call_a", name=LOOKUP), call_part(1, AUTH, call_id="call_b", name=LOOKUP)]
     fake = ReplayLLM(

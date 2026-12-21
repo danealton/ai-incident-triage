@@ -16,7 +16,7 @@ import openai
 import pydantic
 import pytest
 from apps import ExplicitSettings, llm_triager
-from fakes import result_of
+from fakes import DEFAULT, result_of
 from llm_fakes import (
     BODY_MARKER,
     INVALID_UTF8_FRAME,
@@ -53,6 +53,7 @@ from triage.infrastructure.llm.errors import (
 
 INCIDENT = Incident(
     id="inc-7f3a9c",
+    tenant=DEFAULT,
     title="Checkout fails",
     description="deadlock detected in orders",
     source="pagerduty",

@@ -2,9 +2,12 @@
 
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, NewType
 
 from pydantic import BaseModel, Field
+
+# Чей инцидент. Отдельный тип, а не `str`: перестановку тенанта и `id` в аргументах ловит mypy.
+Tenant = NewType("Tenant", str)
 
 
 # Порядок объявления — шкала тяжести: по нему сравнивает оценки LLM-адаптер (`RANK` в `llm/schemas.py`).
@@ -57,6 +60,7 @@ class IncidentStatus(StrEnum):
 
 class Incident(IncidentIn):
     id: str
+    tenant: Tenant
     status: IncidentStatus = IncidentStatus.NEW
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     triage: TriageResult | None = None

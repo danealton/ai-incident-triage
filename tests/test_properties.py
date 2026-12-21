@@ -3,14 +3,13 @@
 import json
 
 import pytest
-from apps import app
-from fastapi.testclient import TestClient
+from apps import app, client_of
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
 from triage.domain.models import Incident, Severity
 
-client = TestClient(app)
+client = client_of(app)
 
 pytestmark = pytest.mark.usefixtures("service")
 

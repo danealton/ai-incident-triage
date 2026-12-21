@@ -8,9 +8,8 @@ from typing import Any
 import httpx2
 import pydantic
 import pytest
-from apps import ExplicitSettings, llm_triager
+from apps import ExplicitSettings, client_of, llm_triager
 from fakes import result_of
-from fastapi.testclient import TestClient
 from llm_fakes import (
     BROKEN_FRAME,
     INVALID_UTF8_FRAME,
@@ -321,7 +320,7 @@ def test_each_adapter_has_its_own_breaker(clock: FakeClock) -> None:
 def test_app_requests_share_breaker(failing_llm: type[FailingLLM]) -> None:
     # Часы настоящие: шва часов у create_app нет, четыре запроса укладываются в миллисекунды.
     llm = failing_llm("error-event")
-    client = TestClient(create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client()))
+    client = client_of(create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client()))
 
     responses = [client.post("/incidents", json=NEW_INCIDENT) for _ in range(4)]
 

@@ -4,7 +4,7 @@ from collections.abc import Generator
 from typing import Protocol
 
 from triage.domain.events import TriageEvent
-from triage.domain.models import Incident, TriageResult
+from triage.domain.models import Incident, Tenant, TriageResult
 
 
 class Triager(Protocol):
@@ -15,13 +15,13 @@ class Triager(Protocol):
 
 
 class IncidentRepository(Protocol):
-    """Хранение инцидентов без правил жизненного цикла."""
+    """Хранение инцидентов без правил жизненного цикла; чужих инцидентов для тенанта нет."""
 
-    def get(self, incident_id: str) -> Incident | None:
-        """Инцидент по id или `None`."""
+    def get(self, tenant: Tenant, incident_id: str) -> Incident | None:
+        """Инцидент тенанта по id; нет такого или чужой — `None`."""
 
-    def list(self) -> list[Incident]:
-        """Все инциденты в порядке первого сохранения."""
+    def list(self, tenant: Tenant) -> list[Incident]:
+        """Инциденты тенанта в порядке первого сохранения."""
 
     def save(self, incident: Incident) -> None:
-        """Сохраняет инцидент; версия с тем же id заменяется."""
+        """Сохраняет инцидент; версия с теми же тенантом и id заменяется."""

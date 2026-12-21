@@ -2,10 +2,18 @@
 
 from typing import Annotated, Literal
 
-from pydantic import AfterValidator, AnyHttpUrl, Field, Secret, StringConstraints
+from pydantic import (
+    AfterValidator,
+    AnyHttpUrl,
+    Field,
+    Secret,
+    StringConstraints,
+    field_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from triage.domain.models import TriagerKind
+from triage.infrastructure.auth import ApiKey
 
 
 def _without_credentials(url: AnyHttpUrl) -> AnyHttpUrl:
@@ -29,7 +37,7 @@ def _without_query(url: AnyHttpUrl) -> AnyHttpUrl:
 class Settings(BaseSettings):
     # hide_input_in_errors: ошибка валидации не повторяет входное значение — ключ
     # не попадёт в текст исключения и в лог при старте (LLM02). Только str / repr:
-    # errors() и json() ошибки вход несут — их не логировать.
+    # errors() и json() ошибки вход несут, как и причина SettingsError при битом JSON — их не логировать.
     model_config = SettingsConfigDict(
         env_prefix="TRIAGE_", env_file=".env", hide_input_in_errors=True
     )
@@ -54,3 +62,18 @@ class Settings(BaseSettings):
     # ключ ушёл бы в Authorization с пробелами или упал UnicodeEncodeError на каждом
     # вызове. Secret маскирует его в repr и str; к SecretStr pattern не применяется.
     llm_api_key: Secret[Annotated[str, StringConstraints(pattern=r"^[!-~]+$")]] | None = None
+    # Ключи клиентов: тенант и SHA-256 ключа, сам ключ сервис не знает. Лишние поля записи не
+    # запрещены: `extra="forbid"` напечатал бы имя поля, а им по ошибке может стать ключ.
+    # Умолчание — отказ: BaseSettings проверяет и умолчания, забытая переменная сервис не открывает.
+    api_keys: tuple[ApiKey, ...] = ()
+
+    @field_validator("api_keys")
+    @classmethod  # pragma: no mutate — без него pydantic сам обернёт функцию с `cls` в classmethod
+    def _keys_are_set_and_unique(cls, api_keys: tuple[ApiKey, ...]) -> tuple[ApiKey, ...]:
+        """Повтор — отказ даже у одного тенанта; у двух тенантов владельца ключа решил бы порядок записей."""
+        if not api_keys:
+            raise ValueError("no API keys: run `make api-key TENANT=acme` and set TRIAGE_API_KEYS")
+        # У `<` и `is not` то же поведение: множество не длиннее списка, малые целые — одни объекты.
+        if len({entry.hash for entry in api_keys}) != len(api_keys):  # pragma: no mutate — см. выше
+            raise ValueError("duplicate hash in API keys")
+        return api_keys

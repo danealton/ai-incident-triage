@@ -6,11 +6,11 @@ from typing import Any
 
 import pytest
 from apps import llm_triager
-from fakes import result_of
-from llm_fakes import FakeLLM
+from fakes import DEFAULT, result_of
+from llm_fakes import FakeLLM, ReplayLLM, answer_response, owner_call
 from test_llm import INCIDENT
 
-from triage.domain.models import Category, Incident, Severity
+from triage.domain.models import Category, Incident, Severity, Tenant
 
 
 def sent_messages(incident: Incident) -> list[dict[str, Any]]:
@@ -28,12 +28,23 @@ def in_order(words: type[Severity | Category], text: str) -> list[str]:
 
 
 def test_system_message_comes_first_and_does_not_depend_on_incident() -> None:
-    other = Incident(id="inc-2", title="T2", description="D2", source="S2", severity=Severity.LOW)
+    other = Incident(id="inc-2", tenant=DEFAULT, title="T2", description="D2", source="S2", severity=Severity.LOW)
 
     first, second = sent_messages(INCIDENT), sent_messages(other)
 
     roles = [[message["role"] for message in messages] for messages in (first, second)]
     assert (roles, first[0] == second[0]) == ([["system", "user"]] * 2, True)
+
+
+def test_tenant_is_in_no_request_to_model() -> None:
+    incident = INCIDENT.model_copy(update={"tenant": Tenant("tenant-marker")})
+    fake = ReplayLLM(answer_response("not json"), answer_response(), tools=[owner_call("call_a", "auth")])
+
+    result_of(llm_triager(http_client=fake.client()), incident)
+
+    # Два раунда инструментов, ответ и его повтор после нарушения схемы.
+    sent = [f"{request.url} {dict(request.headers)} {request.content.decode()}" for request in (*fake.tool_requests, *fake.requests)]
+    assert (len(sent), [text for text in sent if "tenant-marker" in text]) == (4, [])
 
 
 def test_system_message_names_tag_categories_and_severity_scale_in_order() -> None:

@@ -9,7 +9,7 @@ from typing import Any
 import httpx2
 import pytest
 from apps import llm_triager
-from fakes import result_of
+from fakes import DEFAULT, result_of
 from llm_fakes import (
     REFUSAL_TEXT,
     ReplayLLM,
@@ -240,7 +240,7 @@ def test_failure_after_successful_round_counts_once_for_breaker() -> None:
 
 def test_history_of_one_incident_does_not_reach_another() -> None:
     # Вложенный триаж — во время раунда 1 внешнего, следующий — после него: история не хранится на адаптере.
-    other = Incident(id="inc-2", title="T2", description="D2", source="S2", severity=Severity.LOW)
+    other = Incident(id="inc-2", tenant=DEFAULT, title="T2", description="D2", source="S2", severity=Severity.LOW)
     fake = ReplayLLM(
         *(answer_response() for _ in range(3)),
         tools=[owner_call("call_outer", "auth"), owner_call("call_nested", "database")],

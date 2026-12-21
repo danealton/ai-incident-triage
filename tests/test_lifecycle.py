@@ -1,4 +1,5 @@
 import pytest
+from fakes import DEFAULT
 
 from triage.domain import lifecycle
 from triage.domain.errors import InvalidTransitionError, TriageMismatchError
@@ -26,7 +27,7 @@ RESULT = TriageResult(
 def incident_in(status: IncidentStatus) -> Incident:
     triage = RESULT if status in {IncidentStatus.TRIAGED, IncidentStatus.RESOLVED} else None
     return Incident(
-        id="inc-1", title="Login fails", description="401", status=status, triage=triage
+        id="inc-1", tenant=DEFAULT, title="Login fails", description="401", status=status, triage=triage
     )
 
 

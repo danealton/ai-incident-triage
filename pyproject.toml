@@ -67,7 +67,7 @@ addopts = "-q --ignore=mutants --ignore=scripts/mutants"
 
 [tool.coverage.run]
 branch = true
-source = ["src/triage", "scripts/context_gen", "scripts/commit_msg", "scripts/audit_ignore"]
+source = ["src/triage", "scripts/context_gen", "scripts/commit_msg", "scripts/audit_ignore", "scripts/api_key"]
 omit = ["*/test_*.py", "*/conftest.py", "*/__main__.py"]
 
 [tool.coverage.report]
@@ -79,9 +79,12 @@ skip_covered = true
 [tool.mutmut]
 source_paths = ["src/triage"]
 do_not_mutate = ["src/triage/__init__.py"]
+# Его читает test_config: без файла в mutants/ тест падал бы на каждом мутанте.
+also_copy = [".env.example"]
 pytest_add_cli_args_test_selection = ["tests/"]
-# Фаззер Schemathesis — вне мутаций: медленный и падает под fork mutmut.
-pytest_add_cli_args = ["--ignore=tests/test_api_fuzz.py"]
+# Вне мутаций: фаззер Schemathesis — медленный и падает под fork mutmut; test_make_api_key —
+# подпроцесс make, код в нём не мутирован, а Makefile в mutants/ нет.
+pytest_add_cli_args = ["--ignore=tests/test_api_fuzz.py", "--ignore=tests/test_make_api_key.py"]
 
 # Границы слоёв (docs/specs/03-architecture-security.md, раздел 3). Запуск — make boundaries.
 [tool.importlinter]

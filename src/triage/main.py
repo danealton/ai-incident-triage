@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel
 
@@ -23,7 +24,8 @@ from triage.domain.events import (
     ToolFinished,
     ToolStarted,
 )
-from triage.domain.models import Incident, IncidentIn, TriagerKind
+from triage.domain.models import Incident, IncidentIn, Tenant, TriagerKind
+from triage.infrastructure.auth import ApiKeys
 from triage.infrastructure.config import Settings
 from triage.infrastructure.heuristic import HeuristicTriager
 from triage.infrastructure.llm.client import LLMTriager
@@ -60,6 +62,7 @@ def create_app(
         if settings.triager is TriagerKind.LLM  # pragma: no mutate — см. выше
         else HeuristicTriager()
     )
+    app.state.api_keys = ApiKeys(settings.api_keys)
     app.state.service = IncidentService(
         repository,
         triager,
@@ -100,6 +103,23 @@ def get_service(request: Request) -> IncidentService:
 
 InjectedService = Annotated[IncidentService, Depends(get_service)]
 
+# auto_error=False: ответ на запрос без ключа — тот же, что на неверный ключ.
+BearerKey = Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))]
+
+
+def get_tenant(request: Request, key: BearerKey) -> Tenant:
+    """Единственное место, где HTTP узнаёт тенанта (ADR-0003)."""
+    api_keys: ApiKeys = request.app.state.api_keys
+    tenant = api_keys.tenant_of(key.credentials) if key else None
+    if tenant is None:
+        # Регистр имени заголовка не важен: мутанты имени эквивалентны. Значение проверяет test_api_auth.
+        headers = {"WWW-Authenticate": "Bearer"}  # pragma: no mutate — см. выше
+        raise HTTPException(status_code=401, detail="invalid API key", headers=headers)
+    return tenant
+
+
+InjectedTenant = Annotated[Tenant, Depends(get_tenant)]
+
 
 class ErrorMessage(BaseModel):
     """Тело ошибки `HTTPException`: `{"detail": "..."}`."""
@@ -112,6 +132,13 @@ NOT_FOUND: dict[int | str, dict[str, Any]] = {  # pragma: no mutate — анно
     404: {"model": ErrorMessage, "description": "Incident not found"}
 }
 # Схема — в `content`, а не `model`: у SSE-эндпоинта FastAPI записал бы `model` под `text/event-stream`.
+UNAUTHORIZED: dict[int | str, dict[str, Any]] = {  # pragma: no mutate — см. выше
+    401: {
+        "content": {"application/json": {"schema": ErrorMessage.model_json_schema()}},
+        "headers": {"WWW-Authenticate": {"schema": {"type": "string"}}},
+        "description": "No valid API key",
+    }
+}
 BAD_BODY: dict[int | str, dict[str, Any]] = {  # pragma: no mutate — см. выше
     400: {
         "content": {"application/json": {"schema": ErrorMessage.model_json_schema()}},
@@ -131,33 +158,33 @@ def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
-@router.post("/incidents", status_code=201, responses=BAD_BODY)
-def create_incident(payload: IncidentIn, service: InjectedService) -> Incident:
-    return service.create(payload)
+@router.post("/incidents", status_code=201, responses=UNAUTHORIZED | BAD_BODY)
+def create_incident(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Incident:
+    return service.create(tenant, payload)
 
 
-def open_stream(payload: IncidentIn, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]:
+def open_stream(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]:
     """Поток сервиса; выход зависимости закрывает его: сам FastAPI при уходе клиента бросает генератор незакрытым."""
-    with closing(service.create_stream(payload)) as events:
+    with closing(service.create_stream(tenant, payload)) as events:
         yield events
 
 
 # Других параметров не добавлять: при их 422 зависимость уже выполнена. Область зависимости — по умолчанию
 # (`request`): с `function` поток закрылся бы до ответа.
-@router.post("/incidents/stream", response_class=EventSourceResponse, responses=BAD_BODY)
+@router.post("/incidents/stream", response_class=EventSourceResponse, responses=UNAUTHORIZED | BAD_BODY)
 def stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]:
     for event in events:
         yield _sse(event)
 
 
-@router.get("/incidents")
-def list_incidents(service: InjectedService) -> list[Incident]:
-    return service.list()
+@router.get("/incidents", responses=UNAUTHORIZED)
+def list_incidents(tenant: InjectedTenant, service: InjectedService) -> list[Incident]:
+    return service.list(tenant)
 
 
-@router.get("/incidents/{incident_id}", responses=NOT_FOUND)
-def get_incident(incident_id: str, service: InjectedService) -> Incident:
-    incident = service.get(incident_id)
+@router.get("/incidents/{incident_id}", responses=UNAUTHORIZED | NOT_FOUND)
+def get_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident:
+    incident = service.get(tenant, incident_id)
     if incident is None:
         raise HTTPException(status_code=404, detail="incident not found")
     return incident
@@ -166,13 +193,14 @@ def get_incident(incident_id: str, service: InjectedService) -> Incident:
 @router.post(
     "/incidents/{incident_id}/resolve",
     responses={
+        **UNAUTHORIZED,
         **NOT_FOUND,
         409: {"model": ErrorMessage, "description": "Incident already resolved"},
     },
 )
-def resolve_incident(incident_id: str, service: InjectedService) -> Incident:
+def resolve_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident:
     try:
-        return service.resolve(incident_id)
+        return service.resolve(tenant, incident_id)
     except IncidentNotFoundError as error:
         raise HTTPException(status_code=404, detail="incident not found") from error
     except InvalidTransitionError as error:

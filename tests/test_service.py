@@ -2,7 +2,15 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from fakes import FailingTriager, FakeTriager, ModelDown, result_of
+from fakes import (
+    ACME,
+    DEFAULT,
+    GLOBEX,
+    FailingTriager,
+    FakeTriager,
+    ModelDown,
+    result_of,
+)
 
 from triage.application.service import IncidentService
 from triage.domain.errors import (
@@ -18,8 +26,8 @@ from triage.domain.events import (
     ToolStarted,
     TriageEvent,
 )
-from triage.domain.models import IncidentIn
-from triage.domain.ports import Triager
+from triage.domain.models import Incident, IncidentIn, IncidentStatus, Tenant
+from triage.domain.ports import IncidentRepository, Triager
 from triage.infrastructure.heuristic import HeuristicTriager
 from triage.infrastructure.memory import InMemoryIncidentRepository
 
@@ -27,10 +35,12 @@ LOGIN_FAILS = IncidentIn(title="Login fails", description="401")
 
 
 def make_service(
-    triager: Triager | None = None, fallback: Triager | None = None
+    triager: Triager | None = None,
+    fallback: Triager | None = None,
+    repository: IncidentRepository | None = None,
 ) -> IncidentService:
     return IncidentService(
-        InMemoryIncidentRepository(), triager or FakeTriager(), fallback or FakeTriager()
+        repository or InMemoryIncidentRepository(), triager or FakeTriager(), fallback or FakeTriager()
     )
 
 
@@ -39,7 +49,7 @@ class TestCreate:
         triager = FakeTriager()
         service = make_service(triager)
 
-        incident = service.create(LOGIN_FAILS)
+        incident = service.create(DEFAULT, LOGIN_FAILS)
 
         assert (incident.status, incident.triage) == ("triaged", result_of(triager, incident))
         assert incident.model_dump(include={"title", "description", "source", "severity"}) == (
@@ -50,29 +60,36 @@ class TestCreate:
         triager = FakeTriager()
         service = make_service(triager)
 
-        incident = service.create(LOGIN_FAILS)
+        incident = service.create(DEFAULT, LOGIN_FAILS)
 
         assert [(seen.id, seen.status) for seen in triager.seen] == [(incident.id, "triaging")]
 
     def test_saves_created_incident(self) -> None:
         service = make_service()
 
-        incident = service.create(LOGIN_FAILS)
+        incident = service.create(DEFAULT, LOGIN_FAILS)
 
-        assert service.get(incident.id) == incident
+        assert service.get(DEFAULT, incident.id) == incident
 
     def test_assigns_unique_ids(self) -> None:
         service = make_service()
 
-        first = service.create(LOGIN_FAILS)
-        second = service.create(LOGIN_FAILS)
+        first = service.create(DEFAULT, LOGIN_FAILS)
+        second = service.create(DEFAULT, LOGIN_FAILS)
 
         assert first.id != second.id
+
+    def test_incident_belongs_to_tenant_of_its_call(self) -> None:
+        service = make_service()
+
+        incidents = [service.create(tenant, LOGIN_FAILS) for tenant in (ACME, GLOBEX)]
+
+        assert [incident.tenant for incident in incidents] == ["acme", "globex"]
 
     def test_stamps_creation_time_in_utc(self) -> None:
         before = datetime.now(UTC)
 
-        incident = make_service().create(LOGIN_FAILS)
+        incident = make_service().create(DEFAULT, LOGIN_FAILS)
 
         after = datetime.now(UTC)
         assert before <= incident.created_at <= after
@@ -81,19 +98,19 @@ class TestCreate:
 
 class TestFallback:
     def test_triages_with_fallback_when_triager_gives_no_result(self) -> None:
-        fallback = FakeTriager()
-        service = make_service(FailingTriager(ModelDown("model down")), fallback)
+        fallback, repository = FakeTriager(), InMemoryIncidentRepository()
+        service = make_service(FailingTriager(ModelDown("model down")), fallback, repository)
 
-        incident = service.create(LOGIN_FAILS)
+        incident = service.create(ACME, LOGIN_FAILS)
 
-        assert [(seen.id, seen.status) for seen in fallback.seen] == [(incident.id, "triaging")]
+        assert [(seen.id, seen.tenant, seen.status) for seen in fallback.seen] == [(incident.id, "acme", "triaging")]
         assert (incident.status, incident.triage) == ("triaged", result_of(fallback, incident))
-        assert service.list() == [incident]
+        assert repository.list(ACME) == [incident]
 
     def test_skips_fallback_when_triager_succeeds(self) -> None:
         fallback = FakeTriager()
 
-        make_service(FakeTriager(), fallback).create(LOGIN_FAILS)
+        make_service(FakeTriager(), fallback).create(DEFAULT, LOGIN_FAILS)
 
         assert fallback.seen == []
 
@@ -102,9 +119,9 @@ class TestFallback:
         service = make_service(FailingTriager(RuntimeError("bug")), fallback)
 
         with pytest.raises(RuntimeError, match="bug"):
-            service.create(LOGIN_FAILS)
+            service.create(DEFAULT, LOGIN_FAILS)
 
-        assert [incident.status for incident in service.list()] == ["triaging"]
+        assert [incident.status for incident in service.list(DEFAULT)] == ["triaging"]
         assert fallback.seen == []
 
     def test_lets_result_of_another_incident_through_without_fallback(self) -> None:
@@ -112,9 +129,9 @@ class TestFallback:
         service = make_service(FakeTriager(incident_id="foreign"), fallback)
 
         with pytest.raises(TriageMismatchError):
-            service.create(LOGIN_FAILS)
+            service.create(DEFAULT, LOGIN_FAILS)
 
-        assert [incident.status for incident in service.list()] == ["triaging"]
+        assert [incident.status for incident in service.list(DEFAULT)] == ["triaging"]
         assert fallback.seen == []
 
     def test_warns_with_error_class_but_not_its_text(
@@ -123,7 +140,7 @@ class TestFallback:
         service = make_service(FailingTriager(ModelDown("secret detail")))
 
         with caplog.at_level(logging.WARNING):
-            service.create(LOGIN_FAILS)
+            service.create(DEFAULT, LOGIN_FAILS)
 
         # Точное сообщение — контракт LLM02: ни текста ошибки, ни текста инцидента.
         assert [(record.levelname, record.getMessage()) for record in caplog.records] == [
@@ -136,12 +153,12 @@ PROGRESS: list[TriageEvent] = [ToolStarted(name="lookup"), Delta(text="Login")]
 
 
 def statuses(service: IncidentService) -> list[str]:
-    return [incident.status for incident in service.list()]
+    return [incident.status for incident in service.list(DEFAULT)]
 
 
-def take(service: IncidentService, count: int) -> list[ServiceEvent]:
+def take(service: IncidentService, count: int, tenant: Tenant = DEFAULT) -> list[ServiceEvent]:
     """Читает `count` событий и закрывает поток, как при уходе клиента."""
-    stream = service.create_stream(LOGIN_FAILS)
+    stream = service.create_stream(tenant, LOGIN_FAILS)
     seen = [event for _, event in zip(range(count), stream, strict=False)]
     stream.close()
     return seen
@@ -152,16 +169,54 @@ class TestCreateStream:
         triager = FakeTriager(events=PROGRESS)
         service = make_service(triager)
 
-        events = list(service.create_stream(LOGIN_FAILS))
+        events = list(service.create_stream(DEFAULT, LOGIN_FAILS))
 
-        [incident] = service.list()
+        [incident] = service.list(DEFAULT)
         assert events == [*PROGRESS, Created(incident=incident)]
         assert (incident.status, incident.triage) == ("triaged", result_of(triager, incident))
+
+    def test_triager_and_created_get_incident_of_caller(self) -> None:
+        triager = FakeTriager()
+
+        [created] = make_service(triager).create_stream(ACME, LOGIN_FAILS)
+
+        assert isinstance(created, Created)
+        assert ([seen.tenant for seen in triager.seen], created.incident.tenant) == (["acme"], "acme")
+
+    def test_every_saved_state_belongs_to_caller(self) -> None:
+        repository = InMemoryIncidentRepository()
+        stream = make_service(FakeTriager(events=PROGRESS), repository=repository).create_stream(ACME, LOGIN_FAILS)
+
+        next(stream)
+        during = [(incident.tenant, incident.status) for incident in repository.list(ACME)]
+        [*_, created] = stream
+
+        assert isinstance(created, Created)
+        assert (during, repository.list(ACME)) == ([("acme", "triaging")], [created.incident])
+
+    @pytest.mark.parametrize(
+        ("triager", "fallback_calls"),
+        [(FakeTriager(events=PROGRESS), []), (FailingTriager(ModelDown("down"), PROGRESS), ["acme", "globex"])],
+        ids=["answer", "failure"],
+    )
+    def test_open_streams_keep_their_tenants(self, triager: Triager, fallback_calls: list[str]) -> None:
+        fallback, repository = FakeTriager(), InMemoryIncidentRepository()
+        service = make_service(triager, fallback, repository)
+        streams = [service.create_stream(tenant, LOGIN_FAILS) for tenant in (ACME, GLOBEX)]
+
+        for stream in streams:
+            next(stream)
+        last = [list(stream)[-1] for stream in streams]
+
+        assert [event.incident.tenant for event in last if isinstance(event, Created)] == ["acme", "globex"]
+        stored = [[incident.tenant for incident in repository.list(tenant)] for tenant in (ACME, GLOBEX)]
+        assert stored == [["acme"], ["globex"]]
+        assert [seen.tenant for seen in fallback.seen] == fallback_calls
 
     def test_gives_events_while_incident_is_still_triaging(self) -> None:
         service = make_service(FakeTriager(events=PROGRESS))
 
-        seen = [(type(event).__name__, statuses(service)) for event in service.create_stream(LOGIN_FAILS)]
+        seen = [(type(event).__name__, statuses(service)) for event in service.create_stream(DEFAULT, LOGIN_FAILS)]
 
         assert seen == [("ToolStarted", ["triaging"]), ("Delta", ["triaging"]), ("Created", ["triaged"])]
 
@@ -173,9 +228,9 @@ class TestCreateStream:
         fallback = FakeTriager(events=[Delta(text="Fallback")])
         service = make_service(FailingTriager(ModelDown("secret detail"), before), fallback)
 
-        events = list(service.create_stream(LOGIN_FAILS))
+        events = list(service.create_stream(DEFAULT, LOGIN_FAILS))
 
-        [incident] = service.list()
+        [incident] = service.list(DEFAULT)
         assert events == [*before, Fallback(reason="ModelDown"), Delta(text="Fallback"), Created(incident=incident)]
         assert (incident.status, len(fallback.seen)) == ("triaged", 1)
         assert [record.getMessage() for record in caplog.records] == ["triager failed, using fallback: ModelDown"]
@@ -186,7 +241,7 @@ class TestCreateStream:
         seen: list[ServiceEvent] = []
 
         with pytest.raises(RuntimeError, match="bug"):
-            for event in service.create_stream(LOGIN_FAILS):
+            for event in service.create_stream(DEFAULT, LOGIN_FAILS):
                 seen += [event]
 
         assert (seen, statuses(service), fallback.seen) == (PROGRESS, ["triaging"], [])
@@ -199,11 +254,19 @@ class TestCloseStream:
 
         seen = take(service, 1)
 
-        [incident] = service.list()
+        [incident] = service.list(DEFAULT)
         assert (seen, triager.closed) == (PROGRESS[:1], True)
         assert (incident.status, incident.triage) == ("triaged", result_of(fallback, incident))
         # Триажёр не отказывал: записи об отказе нет.
         assert caplog.records == []
+
+    def test_fallback_gets_and_saves_incident_of_caller(self) -> None:
+        fallback, repository = FakeTriager(), InMemoryIncidentRepository()
+
+        take(make_service(FakeTriager(events=PROGRESS), fallback, repository), 1, ACME)
+
+        assert [(seen.tenant, seen.status) for seen in fallback.seen] == [("acme", "triaging")]
+        assert [(incident.tenant, incident.status) for incident in repository.list(ACME)] == [("acme", "triaged")]
 
     def test_after_failure_runs_fallback_once(self, caplog: pytest.LogCaptureFixture) -> None:
         fallback = FakeTriager()
@@ -221,44 +284,138 @@ class TestCloseStream:
 
         [created] = take(service, 1)
 
-        assert (created, fallback.seen) == (Created(incident=service.list()[0]), [])
+        assert (created, fallback.seen) == (Created(incident=service.list(DEFAULT)[0]), [])
 
 
 def test_lists_incidents_in_creation_order() -> None:
     service = make_service()
 
-    first = service.create(LOGIN_FAILS)
-    second = service.create(IncidentIn(title="DB timeout", description="deadlock"))
+    first = service.create(DEFAULT, LOGIN_FAILS)
+    second = service.create(DEFAULT, IncidentIn(title="DB timeout", description="deadlock"))
 
-    assert service.list() == [first, second]
+    assert service.list(DEFAULT) == [first, second]
 
 
 def test_get_returns_none_for_unknown_id() -> None:
-    assert make_service().get("nope") is None
+    assert make_service().get(DEFAULT, "nope") is None
 
 
 class TestResolve:
     def test_resolves_and_saves_incident_keeping_its_triage(self) -> None:
         service = make_service()
-        incident = service.create(LOGIN_FAILS)
+        incident = service.create(DEFAULT, LOGIN_FAILS)
 
-        resolved = service.resolve(incident.id)
+        resolved = service.resolve(DEFAULT, incident.id)
 
         assert resolved == incident.model_copy(update={"status": "resolved"})
-        assert service.get(incident.id) == resolved
+        assert service.get(DEFAULT, incident.id) == resolved
 
     def test_rejects_unknown_id(self) -> None:
         service = make_service()
-        service.create(LOGIN_FAILS)
+        service.create(DEFAULT, LOGIN_FAILS)
 
         with pytest.raises(IncidentNotFoundError, match="nope"):
-            service.resolve("nope")
+            service.resolve(DEFAULT, "nope")
 
     def test_rejects_resolved_incident_and_keeps_it(self) -> None:
         service = make_service()
-        resolved = service.resolve(service.create(LOGIN_FAILS).id)
+        resolved = service.resolve(DEFAULT, service.create(DEFAULT, LOGIN_FAILS).id)
 
         with pytest.raises(InvalidTransitionError, match="resolved → resolved"):
-            service.resolve(resolved.id)
+            service.resolve(DEFAULT, resolved.id)
 
-        assert service.get(resolved.id) == resolved
+        assert service.get(DEFAULT, resolved.id) == resolved
+
+
+class Recorded(InMemoryIncidentRepository):
+    """Запоминает каждую запись: временную правку чужого инцидента по итогу не видно."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.saved: list[Incident] = []
+
+    def save(self, incident: Incident) -> None:
+        self.saved.append(incident)
+        super().save(incident)
+
+
+@pytest.mark.parametrize("closed", [False, True], ids=["open", "closed"])
+class TestTenants:
+    """Чужого инцидента для тенанта нет, есть у него свои (`ACME`) или нет (`GLOBEX`); `closed` — о чужом."""
+
+    @pytest.fixture
+    def repository(self) -> Recorded:
+        return Recorded()
+
+    @pytest.fixture
+    def service(self, repository: Recorded) -> IncidentService:
+        return make_service(repository=repository)
+
+    @pytest.fixture
+    def own(self, service: IncidentService) -> Incident:
+        return service.create(ACME, LOGIN_FAILS)
+
+    @pytest.fixture
+    def foreign(self, service: IncidentService, repository: Recorded, own: Incident, closed: bool) -> Incident:
+        incident = service.create(DEFAULT, LOGIN_FAILS)
+        if closed:
+            incident = incident.model_copy(update={"status": IncidentStatus.RESOLVED})
+            repository.save(incident)
+        # Дальше — только записи самого теста.
+        repository.saved.clear()
+        return incident
+
+    def test_get_finds_only_incident_of_caller(
+        self, service: IncidentService, own: Incident, foreign: Incident, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        caplog.set_level(logging.DEBUG, logger="triage")
+
+        found = [service.get(tenant, item.id) for tenant in (ACME, DEFAULT, GLOBEX) for item in (own, foreign)]
+
+        assert found == [own, None, None, foreign, None, None]
+        assert caplog.records == []
+
+    def test_list_has_only_incidents_of_caller(
+        self, service: IncidentService, own: Incident, foreign: Incident
+    ) -> None:
+        second = service.create(ACME, LOGIN_FAILS)
+
+        listed = [service.list(tenant) for tenant in (ACME, DEFAULT, GLOBEX)]
+
+        assert listed == [[own, second], [foreign], []]
+
+    def test_resolve_closes_and_saves_only_incident_of_caller(
+        self, service: IncidentService, repository: Recorded, own: Incident, foreign: Incident
+    ) -> None:
+        resolved = service.resolve(ACME, own.id)
+
+        assert resolved == own.model_copy(update={"status": "resolved"})
+        assert repository.saved == [resolved]
+        assert repository.list(DEFAULT) == [foreign]
+
+    def test_second_resolve_of_own_incident_is_rejected(
+        self, service: IncidentService, repository: Recorded, own: Incident, foreign: Incident
+    ) -> None:
+        resolved = service.resolve(ACME, own.id)
+
+        with pytest.raises(InvalidTransitionError, match="resolved → resolved"):
+            service.resolve(ACME, own.id)
+
+        assert repository.saved == [resolved]
+
+    @pytest.mark.parametrize("caller", [ACME, GLOBEX])
+    def test_resolve_does_not_know_foreign_incident(
+        self,
+        service: IncidentService,
+        repository: Recorded,
+        foreign: Incident,
+        caller: Tenant,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        caplog.set_level(logging.DEBUG, logger="triage")
+
+        # Не `InvalidTransitionError` у закрытого: он выдал бы, что такой инцидент есть.
+        with pytest.raises(IncidentNotFoundError, match=f"^{foreign.id}$"):
+            service.resolve(caller, foreign.id)
+
+        assert (repository.saved, caplog.records) == ([], [])
