@@ -30,6 +30,7 @@ from llm_fakes import (
     TrickleStream,
     answer_response,
     broken_frame_response,
+    chunks_response,
     status_response,
     streamed,
 )
@@ -308,6 +309,12 @@ ADAPTER_FAILURES = [
     pytest.param(replayed(lambda: broken_frame_response(ANSWER[:2])), LLMContractError, id="broken-frame"),
     pytest.param(
         replayed(lambda: broken_frame_response(ANSWER[:2], INVALID_UTF8_FRAME)), LLMContractError, id="invalid-utf8"
+    ),
+    # Кадр чужой формы (спека 06, раздел 5): в `__context__` была бы ValidationError со значением кадра.
+    pytest.param(
+        replayed(lambda: chunks_response([*ANSWER[:2], {"choices": [{"index": 0, "delta": MODEL_ANSWER["reasoning"]}]}])),
+        LLMContractError,
+        id="foreign-frame",
     ),
     # Validation retry (цикл 4b): ответ не по схеме, затем снова не по схеме, отказ провайдера или битый кадр —
     # в `__context__` ошибки попытки 2 была бы ValidationError с ответом модели.
