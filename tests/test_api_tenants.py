@@ -179,3 +179,35 @@ def test_simultaneous_requests_do_not_mix_tenants(
     anyio.run(ask_both)
 
     assert answers == {tenant: (True, {tenant}) for tenant in KEY_OF}
+
+
+NAMED = {
+    "header": {"headers": {"X-Tenant": "globex"}},
+    "query": {"params": {"tenant": "globex"}},
+    "cookie": {"headers": {"Cookie": "tenant=globex"}},
+    # `globex` есть в настройках: выдуманного тенанта сервис мог бы отбросить.
+    "body": {"json": {**INCIDENT, "tenant": "globex"}},
+}
+
+
+@pytest.mark.parametrize("named", NAMED.values(), ids=NAMED.keys())
+@pytest.mark.parametrize("operation", OPERATIONS)
+def test_tenant_named_by_client_is_ignored(
+    application: FastAPI, stored: IncidentService, operation: str, named: dict[str, Any]
+) -> None:
+    own, foreign = add(stored, ACME), add(stored, GLOBEX)
+    if operation == "resolve":
+        # `409` на закрытый чужой выдал бы и то, что он есть, и его статус.
+        foreign = stored.resolve(GLOBEX, foreign.id)
+    method, path, body = OPERATIONS[operation]
+    acme = client(application, ACME_KEY)
+
+    of_own, of_foreign = (
+        acme.request(method, path.format(incident.id), **{"json": body, **named}) for incident in (own, foreign)
+    )
+
+    assert (of_own.is_success, '"tenant":"acme"' in of_own.text) == (True, True)
+    if operation in {"get", "resolve"}:
+        assert (of_foreign.status_code, of_foreign.json()) == NOT_FOUND
+    assert "globex" not in of_own.text + of_foreign.text
+    assert stored.list(GLOBEX) == [foreign]
