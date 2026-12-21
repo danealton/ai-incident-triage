@@ -44,7 +44,8 @@ from triage.domain.models import (
     TriageResult,
     TriagerKind,
 )
-from triage.infrastructure.llm.client import FOREIGN_SDK_ENV, LLMTriager
+from triage.infrastructure.llm.chat import FOREIGN_SDK_ENV
+from triage.infrastructure.llm.client import LLMTriager
 from triage.infrastructure.llm.errors import (
     LLMConfigError,
     LLMContractError,
