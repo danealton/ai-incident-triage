@@ -13,4 +13,4 @@ class LLMUnavailableError(ModelError):
 
 
 class LLMContractError(ModelError):
-    """Ответ провайдера нарушает контракт: отказ модели, `finish_reason` `length` / `content_filter`, кадр стрима не декодируется, ответ не по схеме и после validation retry; без текста ответа."""
+    """Ответ провайдера нарушает контракт: отказ модели, `finish_reason` `length` / `content_filter`, кадр стрима не декодируется или чужой формы, ответ не по схеме и после validation retry; без текста ответа."""
