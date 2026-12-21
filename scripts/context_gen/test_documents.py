@@ -183,10 +183,10 @@ class TestDependenciesDocument:
             "\n"
             "## Сторонние пакеты\n"
             "\n"
-            "Из `pyproject.toml`; версии — из `uv.lock`.\n"
+            "Из `pyproject.toml`; ограничения и версии — там же и в `uv.lock`.\n"
             "\n"
-            "| Пакет | Группа | Ограничение | Версия | Где используется |\n"
-            "| :--- | :--- | :--- | :--- | :--- |\n"
+            "| Пакет | Группа | Где используется |\n"
+            "| :--- | :--- | :--- |\n"
             "\n"
             "## Импортируются, но не объявлены в `pyproject.toml`\n"
             "\n"
@@ -203,19 +203,31 @@ class TestDependenciesDocument:
                 PackageFacts(
                     name="fastapi", group="runtime", constraint=">=0.165", version="0.165.2"
                 ),
+                PackageFacts(name="httpx2", group="runtime", constraint=">=2.16", version="2.16.2"),
                 PackageFacts(name="ruff", group="dev", constraint=">=0.17", version="0.17.6"),
                 PackageFacts(name="httpx2", group="dev", constraint=">=2.16", version="2.16.2"),
+                PackageFacts(name="pytest", group="test", constraint="—", version="—"),
             ),
             makefile_tools=frozenset({"ruff"}),
         )
 
         dependencies = render_documents(facts)["dependencies.md"]
 
-        assert (
-            "| `fastapi` | runtime | `>=0.165` | 0.165.2 | `src/triage/main.py` |" in dependencies
+        # Раздел целиком: ограничений и версий нет — их держат `pyproject.toml` и `uv.lock`, которые меняет
+        # Dependabot; пакет в двух группах — две строки.
+        packages = dependencies.split("## Сторонние пакеты\n")[1].split("\n## ")[0]
+        assert packages == (
+            "\n"
+            "Из `pyproject.toml`; ограничения и версии — там же и в `uv.lock`.\n"
+            "\n"
+            "| Пакет | Группа | Где используется |\n"
+            "| :--- | :--- | :--- |\n"
+            "| `fastapi` | runtime | `src/triage/main.py` |\n"
+            "| `httpx2` | runtime | напрямую не импортируется |\n"
+            "| `ruff` | dev | CLI в `Makefile` |\n"
+            "| `httpx2` | dev | напрямую не импортируется |\n"
+            "| `pytest` | test | напрямую не импортируется |\n"
         )
-        assert "| `ruff` | dev | `>=0.17` | 0.17.6 | CLI в `Makefile` |" in dependencies
-        assert "| `httpx2` | dev | `>=2.16` | 2.16.2 | напрямую не импортируется |" in dependencies
         assert "- `pydantic` — в `src/triage/models.py`" in dependencies
 
     def test_says_none_when_no_hubs_or_undeclared_imports(self) -> None:

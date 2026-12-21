@@ -104,6 +104,25 @@ STALE = (1, ["context/dependencies.md устарел — запустите make
 
 
 class TestPackages:
+    # Dependabot поднимает ограничение и версию в `pyproject.toml` и `uv.lock`, а `context/` не перегенерирует:
+    # его PR не должен падать на `docs-check`.
+    @pytest.mark.parametrize(
+        "bumped",
+        [
+            project({"runtime": ["fastapi>=0.166"], "dev": ["ruff>=0.17"]}, {**LOCKED, "fastapi": "0.166.0"}),
+            project({"runtime": ["fastapi>=0.165"], "dev": ["ruff>=0.18"]}, {**LOCKED, "ruff": "0.18.0"}),
+        ],
+        ids=["runtime", "dev"],
+    )
+    def test_check_ignores_bumped_constraint_and_locked_version(
+        self, make_repo: RepoFactory, bumped: dict[str, str]
+    ) -> None:
+        root = make_repo({**HAND_WRITTEN, **STORE, **PROJECT})
+        run(root, check=False)
+        write(root, bumped)
+
+        assert run(root, check=True) == (0, [])
+
     # Состав пакетов и их группы — по-прежнему часть документа.
     @pytest.mark.parametrize(
         "changed",
