@@ -1,10 +1,13 @@
 """Чанкер корпуса: разбор шапки markdown-документа и нарезка по заголовкам, без ввода-вывода."""
 
+import re
 from typing import NamedTuple
 
 from triage.domain.knowledge import SERVICE_NAME, DocType
 
 _KEYS = ("title", "service", "type")
+_HEADING = re.compile(r"(#{1,3})[ \t]+(.*\S)[ \t]*")
+_FENCE = re.compile(r"(`{3,}|~{3,})[ \t]*(.*)")
 
 
 class CorpusError(ValueError):
@@ -30,19 +33,47 @@ def chunk_document(doc_id: str, text: str) -> list[Chunk]:
         raise CorpusError("unclosed header")
     title, service, doc_type = _header(lines[1:closing])
     body = lines[closing + 1 :]
-    if not body:
-        return []
     return [
         Chunk(
             chunk_id="",  # pragma: no mutate — заглушка до подцикла 2в
             doc_id=doc_id,
             title=title,
-            section="",  # pragma: no mutate — заглушка до подцикла 2б
+            section=" > ".join(path),
             service=service,
             doc_type=doc_type,
-            content="\n".join(body),
+            content=f"[Doc: {_clean(title)} | Section: {' > '.join(map(_clean, path))} | Service: {service}]\n{text}",
         )
+        for path, text in _sections(title, body)
     ]
+
+
+def _sections(title: str, body: list[str]) -> list[tuple[list[str], str]]:
+    """Разделы с непустым текстом: путь заголовков и текст без крайних пробельных строк."""
+    found: list[tuple[list[str], list[str]]] = [([title], [])]
+    levels = ["", ""]  # levels[i] — заголовок уровня i + 1, пустой — уровень пропущен
+    fence: str | None = None
+    for line in body:
+        if fence is None and (heading := _HEADING.fullmatch(line)):
+            level = len(heading[1])
+            levels = [*levels[: level - 1], heading[2], ""]
+            found.append(([name for name in levels if name], []))
+            continue
+        found[-1][1].append(line)
+        if marker := _FENCE.match(line):
+            if fence is None:
+                fence = marker[1]
+            elif marker[1].startswith(fence) and not marker[2]:  # маркер — повтор одного символа
+                fence = None
+    result = []
+    for path, lines in found:
+        kept = [i for i, line in enumerate(lines) if line.strip()]
+        if kept:
+            result.append((path, "\n".join(lines[kept[0] : kept[-1] + 1])))
+    return result
+
+
+def _clean(name: str) -> str:
+    return name.replace("|", "/").replace("]", ")")
 
 
 def _is_dash(line: str) -> bool:

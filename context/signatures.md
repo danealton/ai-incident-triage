@@ -376,8 +376,8 @@
 
 ### Классы
 
-- **`class CorpusError(ValueError)`** (L10) — Документ корпуса неверен. Текст — только причина: имя файла добавит индексация.
-- **`class Chunk(NamedTuple)`** (L14)
+- **`class CorpusError(ValueError)`** (L13) — Документ корпуса неверен. Текст — только причина: имя файла добавит индексация.
+- **`class Chunk(NamedTuple)`** (L17)
   - `chunk_id: str`
   - `doc_id: str`
   - `title: str`
@@ -390,7 +390,7 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `chunk_document` | `chunk_document(doc_id: str, text: str) -> list[Chunk]` | — | L24 |
+| `chunk_document` | `chunk_document(doc_id: str, text: str) -> list[Chunk]` | — | L27 |
 
 ## `triage.main` — [src/triage/main.py](../src/triage/main.py)
 

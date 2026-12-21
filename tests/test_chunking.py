@@ -236,6 +236,7 @@ def test_trailing_spaces_and_tabs_do_not_turn_heading_into_text(heading: str) ->
     [
         pytest.param("# A\na\n### C\nc\n## B\nb", [("A", "a"), ("A > C", "c"), ("A > B", "b")], id="skipped level"),
         pytest.param("## B\nb", [("B", "b")], id="no top level"),
+        pytest.param("## B\nb\n## C\nc", [("B", "b"), ("C", "c")], id="siblings without top level"),
         pytest.param("### C\nc\n# A\na", [("C", "c"), ("A", "a")], id="top level resets deeper"),
         pytest.param("# A\nfirst\n## B\nb\n# A\nsecond", [("A", "first"), ("A > B", "b"), ("A", "second")],
                      id="repeated path keeps both sections"),
