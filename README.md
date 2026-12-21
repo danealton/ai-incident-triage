@@ -70,8 +70,10 @@ TRIAGE_LLM_API_KEY=<ключ>
 
 Эндпоинты, DTO и жизненный цикл инцидента — в [спеке ядра](docs/specs/01-core-module.md).
 
-Ключ клиента — в заголовке `Authorization: Bearer`, без верного ключа — `401`. Открыты `/health` и документация API:
-`/docs`, `/redoc`, `/openapi.json`.
+Ключ клиента — в заголовке `Authorization: Bearer`, без верного ключа — `401` ([ADR-0003](docs/adr/0003-api-keys.md)). Открыты `/health` и документация API:
+`/docs`, `/docs/oauth2-redirect`, `/redoc`, `/openapi.json`. Ключ принадлежит тенанту: клиент видит и закрывает только
+его инциденты, чужой — `404`, как несуществующий; в ответе есть поле `tenant`, в теле запроса оно игнорируется
+([спека 05](docs/specs/05-api-keys.md)).
 
 Пример, `TRIAGE_KEY` — ключ, который напечатал `make api-key`:
 
