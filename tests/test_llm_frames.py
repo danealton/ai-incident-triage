@@ -1,5 +1,6 @@
 """Кадр стрима — валидный JSON чужой формы (спека 06, раздел 5): `LLMContractError`, а не `AttributeError`."""
 
+import logging
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -19,9 +20,11 @@ from llm_fakes import (
     sse_body,
     with_delta,
 )
+from llm_records import llm_values
 from test_llm import ANSWER, INCIDENT, UNCAUGHT
+from test_llm_tool_calls import AUTH
 
-from triage.domain.events import TriageEvent
+from triage.domain.events import ToolStarted, TriageEvent
 from triage.infrastructure.llm import chat
 from triage.infrastructure.llm.client import LLMTriager
 
@@ -38,6 +41,11 @@ def choice_frame(**fields: Any) -> dict[str, Any]:
 
 def without(item: dict[str, Any], *keys: str) -> dict[str, Any]:
     return {key: value for key, value in item.items() if key not in keys}
+
+
+def part_frame(part: dict[str, Any]) -> dict[str, Any]:
+    """Чанк с одной частью вызова инструмента `part`."""
+    return with_delta(chunk(), tool_calls=[part])
 
 
 def around(frame: Any) -> list[Any]:
@@ -82,6 +90,9 @@ ACCEPTED = [
     pytest.param({**USAGE_CHUNK, "usage": {"prompt_tokens": True, "completion_tokens": 9}}, id="usage-bool-partial"),
     pytest.param({**USAGE_CHUNK, "usage": {"prompt_tokens": 12.0, "completion_tokens": 9}}, id="usage-float-partial"),
     pytest.param({**USAGE_CHUNK, "usage": {"prompt_tokens": "12", "completion_tokens": 9}}, id="usage-digits-partial"),
+    pytest.param({**USAGE_CHUNK, "usage": {"prompt_tokens": 18, "completion_tokens": True}}, id="output-bool-partial"),
+    pytest.param({**USAGE_CHUNK, "usage": {"prompt_tokens": 18, "completion_tokens": 12.0}}, id="output-float-partial"),
+    pytest.param({**USAGE_CHUNK, "usage": {"prompt_tokens": 18, "completion_tokens": "12"}}, id="output-digits-partial"),
     # Читается только первый вариант ответа.
     pytest.param({**chunk(), "choices": [chunk()["choices"][0], {"delta": "x"}]}, id="second-choice-foreign"),
 ]
@@ -98,6 +109,38 @@ def test_frame_shape_the_adapter_does_not_read_passes(frame: Any, phase: str) ->
     result = outcome(llm_triager(http_client=fake.client()))
 
     assert (result, len(fake.tool_requests), len(fake.requests)) == (OK, 1, 1)
+
+
+# Номер вызова, который приводится к целому, — номер: с `type: "x"` часть вызова SDK не приводит, приводит модель
+# адаптера.
+@pytest.mark.parametrize("index", [True, 0.0, "0"], ids=["bool", "float", "digits"])
+def test_call_part_index_that_is_an_integer_is_accepted(index: Any) -> None:
+    part = {"index": index, "id": "call_a", "type": "x", "function": {"name": "get_service_owner", "arguments": AUTH}}
+    fake = ReplayLLM(answer_response(), tools=[chunks_response(around(part_frame(part)))])
+
+    events, result = run(llm_triager(http_client=fake.client()))
+
+    started = [event for event in events if isinstance(event, ToolStarted)]
+    assert (result, started, len(fake.tool_requests)) == (OK, [ToolStarted(name="get_service_owner")], 2)
+
+
+# Записанные токены принятого кадра: целое по правилу SDK, неполный `usage` не теряется.
+@pytest.mark.parametrize(
+    ("usage", "tokens"),
+    [
+        pytest.param({**USAGE_CHUNK["usage"], "prompt_tokens": True}, ("1", "9"), id="bool-full"),
+    ],
+)
+def test_logs_tokens_of_accepted_usage_as_integers(
+    usage: dict[str, Any], tokens: tuple[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(logging.INFO, logger="triage.llm")
+    fake = ReplayLLM(chunks_response([*ANSWER, {**USAGE_CHUNK, "usage": usage}]))
+
+    result = outcome(llm_triager(http_client=fake.client()))
+
+    expected = {"input_tokens": tokens[0], "output_tokens": tokens[1]}
+    assert (result, llm_values(caplog.records, *expected)) == (OK, [("INFO", "llm call", expected)])
 
 
 # Чужое значение в читаемом поле: `to_dict()` / `model_dump()` кадра SDK отдали бы его в `warnings`.
