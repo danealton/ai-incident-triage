@@ -1,5 +1,6 @@
 """Fake-адаптеры доменных портов для тестов."""
 
+import hashlib
 from collections.abc import Generator, Sequence
 
 from triage.domain.errors import ModelError
@@ -70,3 +71,21 @@ def events_of(triager: Triager, incident: Incident) -> tuple[list[TriageEvent], 
 
     events = list(whole())
     return events, results[0]
+
+
+class FakeEmbeddings:
+    """Вектор зависит только от текста; `requests` — тексты каждого вызова, `vectors` — ответ вместо вычисленного."""
+
+    def __init__(self, model: str = "fake-embed/doc", dimension: int = 3) -> None:
+        self.model = model
+        self.dimension = dimension
+        self.requests: list[list[str]] = []
+        self.vectors: list[list[float]] | None = None
+
+    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        self.requests.append(list(texts))
+        return [self.vector(text) for text in texts] if self.vectors is None else self.vectors
+
+    def vector(self, text: str) -> list[float]:
+        """Не нормирован: норму обязана привести индексация."""
+        return [float(byte + 1) for byte in hashlib.sha256(text.encode()).digest()[: self.dimension]]

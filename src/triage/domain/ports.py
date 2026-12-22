@@ -1,6 +1,6 @@
-"""Порты домена: триажёр (AI-порт) и репозиторий инцидентов."""
+"""Порты домена: триажёр (AI-порт), репозиторий инцидентов и эмбеддинги."""
 
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from typing import Protocol
 
 from triage.domain.events import TriageEvent
@@ -25,3 +25,14 @@ class IncidentRepository(Protocol):
 
     def save(self, incident: Incident) -> None:
         """Сохраняет инцидент; версия с теми же тенантом и id заменяется."""
+
+
+class EmbeddingPort(Protocol):
+    """Векторы текстов базы знаний."""
+
+    @property
+    def model(self) -> str:
+        """Имя пространства векторов документов: модель и префикс документа. Другой вектор — другое имя."""
+
+    def embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
+        """Векторы документов в порядке `texts`."""
