@@ -74,7 +74,7 @@ def events_of(triager: Triager, incident: Incident) -> tuple[list[TriageEvent], 
 
 
 class FakeEmbeddings:
-    """Вектор зависит только от текста; `requests` — тексты каждого вызова, `vectors` — ответ вместо вычисленного."""
+    """Вектор зависит от модели и текста; `requests` — тексты каждого вызова, `vectors` — ответ вместо вычисленного."""
 
     def __init__(self, model: str = "fake-embed/doc", dimension: int = 3) -> None:
         self.model = model
@@ -88,4 +88,19 @@ class FakeEmbeddings:
 
     def vector(self, text: str) -> list[float]:
         """Не нормирован: норму обязана привести индексация."""
-        return [float(byte + 1) for byte in hashlib.sha256(text.encode()).digest()[: self.dimension]]
+        digest = hashlib.sha256(f"{self.model}\n{text}".encode()).digest()
+        return [float(byte + 1) for byte in digest[: self.dimension]]
+
+
+class FailingEmbeddings(FakeEmbeddings):
+    """Отвечает на первые `answers` запросов, затем бросает заданное исключение."""
+
+    def __init__(self, error: Exception, answers: int = 0) -> None:
+        super().__init__()
+        self._error = error
+        self._answers = answers
+
+    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        if len(self.requests) == self._answers:
+            raise self._error
+        return super().embed_documents(texts)

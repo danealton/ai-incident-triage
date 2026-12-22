@@ -8,7 +8,7 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
-from fakes import FakeEmbeddings
+from fakes import FailingEmbeddings, FakeEmbeddings, ModelDown
 
 from triage.infrastructure.retrieval.chunking import CorpusError
 from triage.infrastructure.retrieval.index import IndexingError, index_corpus
@@ -190,6 +190,8 @@ def test_indexing_shows_nothing(tmp_path: Path, caplog: pytest.LogCaptureFixture
     write(tmp_path, "acme/pool.md")
 
     index(tmp_path, FakeEmbeddings())
+    write(tmp_path, "acme/pool.md", f"{RECOVERY}\n{CAUSES}")
+    index(tmp_path, FakeEmbeddings())
 
     assert files(tmp_path) == ["acme.sqlite"]
     assert (caplog.records, "".join(capsys.readouterr())) == ([], "")
@@ -273,3 +275,124 @@ def test_failed_write_keeps_previous_index(tmp_path: Path) -> None:
 
     assert path.read_bytes() == before
     assert files(tmp_path) == [f"acme.{os.getpid()}.sqlite.tmp", "acme.sqlite"]
+
+
+# Повторная индексация
+
+
+def snapshot(path: Path) -> list[list[tuple[object, ...]]]:
+    return [rows(path, sql) for sql in ("SELECT * FROM meta", "SELECT * FROM chunks", "SELECT rowid, * FROM chunks_fts")]
+
+
+def built_from_scratch(root: Path, scratch: Path, embeddings: FakeEmbeddings) -> list[list[tuple[object, ...]]]:
+    index_corpus(root / "knowledge", scratch, FakeEmbeddings(embeddings.model, embeddings.dimension))
+    return snapshot(scratch / "acme.sqlite")
+
+
+def change(path: Path, *statements: str) -> None:
+    with closing(sqlite3.connect(path)) as db:
+        for statement in statements:
+            db.execute(statement)
+        db.commit()
+
+
+def contents(root: Path) -> list[str]:
+    return [str(content) for (content,) in acme(root, "SELECT content FROM chunks ORDER BY id")]
+
+
+def test_changed_title_requests_every_chunk_of_the_document(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md", f"{RECOVERY}\n{CAUSES}")
+    index(tmp_path, FakeEmbeddings())
+    write(tmp_path, "acme/pool.md", f"{RECOVERY}\n{CAUSES}", title="PostgreSQL")
+    embeddings = FakeEmbeddings()
+
+    index(tmp_path, embeddings)
+
+    assert embeddings.requests == [contents(tmp_path)]
+    assert snapshot(tmp_path / "index" / "acme.sqlite") == built_from_scratch(tmp_path, tmp_path / "scratch", embeddings)
+
+
+@pytest.mark.parametrize("dimension", [3, 4])
+def test_another_model_requests_everything(dimension: int, tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md", f"{RECOVERY}\n{CAUSES}")
+    index(tmp_path, FakeEmbeddings("nomic/a", 3))
+    embeddings = FakeEmbeddings("nomic/b", dimension)
+
+    index(tmp_path, embeddings)
+
+    assert embeddings.requests == [contents(tmp_path)]
+    assert acme(tmp_path, "SELECT model, dimension FROM meta") == [("nomic/b", dimension)]
+    assert snapshot(tmp_path / "index" / "acme.sqlite") == built_from_scratch(tmp_path, tmp_path / "scratch", embeddings)
+
+
+@pytest.mark.parametrize(
+    "statements",
+    [["UPDATE meta SET format = 0"], ["UPDATE meta SET format = 2"], ["UPDATE meta SET format = 2", "ALTER TABLE chunks DROP COLUMN vector"]],
+    ids=["older", "newer", "newer-without-vector"],
+)
+def test_another_file_format_requests_everything(statements: list[str], tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md", f"{RECOVERY}\n{CAUSES}")
+    index(tmp_path, FakeEmbeddings())
+    path = tmp_path / "index" / "acme.sqlite"
+    change(path, *statements)
+    embeddings = FakeEmbeddings()
+
+    index(tmp_path, embeddings)
+
+    assert embeddings.requests == [contents(tmp_path)]
+    assert snapshot(path) == built_from_scratch(tmp_path, tmp_path / "scratch", embeddings)
+
+
+def test_dimension_may_change_when_no_previous_vector_is_used(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md", RECOVERY)
+    index(tmp_path, FakeEmbeddings(dimension=3))
+    write(tmp_path, "acme/pool.md", CAUSES)
+
+    index(tmp_path, FakeEmbeddings(dimension=4))
+
+    assert acme(tmp_path, "SELECT dimension FROM meta") == [(4,)]
+
+
+def test_failed_provider_keeps_indexes_not_yet_replaced(tmp_path: Path) -> None:
+    for name in ["acme", "globex", "initech"]:
+        write(tmp_path, f"{name}/pool.md")
+    index(tmp_path, FakeEmbeddings())
+    before = {name: (tmp_path / "index" / name).read_bytes() for name in files(tmp_path)}
+    for name in ["acme", "globex", "initech"]:
+        write(tmp_path, f"{name}/pool.md", CAUSES)
+    error = ModelDown("no answer")
+
+    with pytest.raises(ModelDown) as info:
+        index(tmp_path, FailingEmbeddings(error, answers=1))
+
+    after = {name: (tmp_path / "index" / name).read_bytes() for name in files(tmp_path)}
+    assert info.value is error
+    assert [name for name in before if after[name] != before[name]] == ["acme.sqlite"]
+    assert list(after) == list(before)
+
+
+def test_open_connection_keeps_reading_the_previous_index(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md")
+    index(tmp_path, FakeEmbeddings())
+    path = tmp_path / "index" / "acme.sqlite"
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+        # Открыть файл, но не читать `chunks`: прочитанное SQLite ответил бы из своего кеша.
+        assert db.execute("SELECT tenant FROM meta").fetchall() == [("acme",)]
+        write(tmp_path, "acme/pool.md", CAUSES)
+
+        index(tmp_path, FakeEmbeddings())
+
+        assert db.execute("SELECT chunk_id FROM chunks").fetchall() == [("pool#recovery",)]
+    assert acme(tmp_path, "SELECT chunk_id FROM chunks") == [("pool#causes",)]
+
+
+def test_changed_tenant_leaves_the_other_file_as_it_was(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md")
+    write(tmp_path, "globex/pool.md")
+    index(tmp_path, FakeEmbeddings())
+    before = (tmp_path / "index" / "globex.sqlite").read_bytes()
+    write(tmp_path, "acme/pool.md", CAUSES)
+
+    index(tmp_path, FakeEmbeddings())
+
+    assert (tmp_path / "index" / "globex.sqlite").read_bytes() == before
