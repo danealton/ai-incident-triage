@@ -460,6 +460,216 @@ def test_section_of_1500_chars_is_one_part_as_is() -> None:
     assert parts(text) == [text]
 
 
+def test_section_of_1501_chars_is_two_parts() -> None:
+    a, b = words("a", 749), words("b", 750)
+
+    assert parts(f"{a}\n\n{b}") == [a, f"{a[550:]}\n\n{b}"]
+
+
+@pytest.mark.parametrize("gap", ["\n\n\n", "\n\n\n\n", "\n \t\n", "\n\xa0\n\n \n"])
+def test_section_long_only_by_blank_lines_is_one_normalized_part(gap: str) -> None:
+    a, b = words("a", 749), words("b", 749)
+
+    assert parts(f"{a}{gap}{b}") == [f"{a}\n\n{b}"]
+
+
+def test_paragraphs_are_kept_whole_and_joined_while_they_fit() -> None:
+    a, b, c = words("a", 700), words("b", 700), words("c", 700)
+
+    assert parts(f"{a}\n\n{b}\n\n{c}") == [f"{a}\n\n{b}", f"{b[500:]}\n\n{c}"]
+
+
+def test_part_is_filled_up_to_1500_chars() -> None:
+    a, b, c = words("a", 749), words("b", 749), words("c", 100)
+
+    assert parts(f"{a}\n\n{b}\n\n{c}") == [f"{a}\n\n{b}", f"{b[550:]}\n\n{c}"]
+
+
+def test_part_is_filled_with_words_up_to_1500_chars() -> None:
+    a, b = words("a", 1494) + " zzzzz", words("b", 100)
+
+    assert parts(f"{a} {b}") == [a, f"{a[1300:]} {b}"]
+
+
+def test_paragraph_of_1501_chars_is_split_by_words() -> None:
+    a = words("a", 1501)
+
+    assert parts(a) == [a[:1499], a[1300:]]
+
+
+def test_paragraph_over_1500_chars_with_trailing_spaces_is_split_by_words() -> None:
+    a, b = words("a", 1499), words("b", 100)
+
+    assert parts(f"{a}  \n\n{b}") == [a, f"{a[1300:]}\n\n{b}"]
+
+
+def test_paragraph_long_only_by_spaces_is_split_by_words() -> None:
+    a, b = words("a", 500), words("b", 1399)
+    wide = b.replace(" ", "  ")
+
+    assert len(wide) > 1500
+    assert parts(f"{a}\n\n{wide}") == [f"{a}\n\n{b[:994]}", f"{b[795:]}"]
+
+
+def test_paragraph_keeps_its_lines_and_blank_lines_between_paragraphs_become_one() -> None:
+    a = "    - step  one\n\tthen  \n" + words("a", 700)
+    b = "  indented\n" + words("b", 700) + "  "
+    c = words("c", 700) + "  "
+
+    assert parts(f"{a}\n\n\n{b}\n \t\n\xa0\n{c}") == [f"{a}\n\n{b}", f"{b[-197:]}\n\n{c}"]
+
+
+@pytest.mark.parametrize(
+    ("length", "start"),
+    [
+        pytest.param(1200, 1000, id="tail of 200 chars is taken"),
+        pytest.param(1201, 1005, id="tail of 201 chars is one word shorter"),
+    ],
+)
+def test_overlap_is_longest_tail_of_whole_words_up_to_200_chars(length: int, start: int) -> None:
+    a, b = words("a", length), words("b", 1000)
+
+    assert parts(f"{a}\n\n{b}") == [a, f"{a[start:]}\n\n{b}"]
+
+
+def test_overlap_goes_over_paragraph_border() -> None:
+    a, b, c = words("a", 1200), words("b", 100), words("c", 1000)
+
+    assert parts(f"{a}\n\n{b}\n\n{c}") == [f"{a}\n\n{b}", f"{a[1105:]}\n\n{b}\n\n{c}"]
+
+
+def test_overlap_goes_into_overlap_of_previous_part() -> None:
+    a, b, c = words("a", 1450), words("b", 50), words("c", 1300)
+
+    assert parts(f"{a}\n\n{b}\n\n{c}") == [a, f"{a[1250:]}\n\n{b}", f"{a[1305:]}\n\n{b}\n\n{c}"]
+
+
+def test_overlap_keeps_spaces_and_line_breaks() -> None:
+    tail = "step  one\n    two  \n\n" + words("t", 100) + "  "
+    a = words("a", 1000) + " " + "z" * 201 + "\n" + tail  # слово из 201 символа отсекает начало перекрытия
+    b = words("b", 1000)
+
+    assert parts(f"{a}\n\n{b}") == [a, f"{tail}\n\n{b}"]
+
+
+@pytest.mark.parametrize("space", ["\n", "\t", "\xa0", "  "])
+def test_overlap_starts_at_word_after_any_space(space: str) -> None:
+    a, last, b = words("a", 1000), "z" * 196, words("b", 1000)
+
+    assert parts(f"{a}{space}{last}\n\n{b}") == [f"{a}{space}{last}", f"{last}\n\n{b}"]
+
+
+@pytest.mark.parametrize(
+    ("length", "overlap"),
+    [
+        pytest.param(1450, 48, id="room for 48 chars"),
+        pytest.param(1451, 43, id="room for 47 chars"),
+        pytest.param(1495, 3, id="room for last word only"),
+        pytest.param(1496, 0, id="no room for last word"),
+        pytest.param(1498, 0, id="room for 0 chars"),
+        pytest.param(1500, 0, id="no room at all"),
+    ],
+)
+def test_overlap_is_cut_to_keep_part_within_1500_chars(length: int, overlap: int) -> None:
+    a, b = words("a", 1003), words("b", length)
+
+    expected = f"{a[-overlap:]}\n\n{b}" if overlap else b
+    assert parts(f"{a}\n\n{b}") == [a, expected]
+
+
+def test_overlap_before_long_word_is_cut_by_one_space() -> None:
+    a, word = words("a", 1003), "z" * 1451
+
+    assert parts(f"{a} {word}") == [a, f"{a[-48:]} {word}"]
+
+
+@pytest.mark.parametrize("space", [" ", "\n", "  ", "\n    ", "\xa0"])
+def test_paragraph_over_1500_chars_is_split_by_words_joined_with_space(space: str) -> None:
+    a = words("a", 4700)
+
+    assert parts(a.replace(" ", space)) == [a[:1499], a[1300:2799], a[2600:4099], a[3900:]]
+
+
+def test_words_of_long_paragraph_share_parts_with_neighbour_paragraphs() -> None:
+    a, b, c = words("a", 100), words("b", 2000), words("c", 100)
+
+    assert parts(f"{a}\n\n{b}\n\n{c}") == [f"{a}\n\n{b[:1394]}", f"{b[1195:]}\n\n{c}"]
+
+
+def test_word_over_1500_chars_is_cut_into_pieces_without_overlap() -> None:
+    word = "".join(f"{n:04}" for n in range(800))
+
+    assert parts(f"before {word} after") == ["before", word[:1500], word[1500:3000], f"{word[3000:]} after"]
+
+
+def test_rest_of_long_word_shares_part_with_next_paragraph() -> None:
+    word = "".join(f"{n:04}" for n in range(400))
+    b, c = words("b", 100), words("c", 1400)
+
+    assert parts(f"{word}\n\n{b}\n\n{c}") == [word[:1500], f"{word[1500:]}\n\n{b}", f"{b[5:]}\n\n{c}"]
+
+
+@pytest.mark.parametrize("length", [1501, 3000, 3001])
+def test_word_pieces_keep_every_char(length: int) -> None:
+    word = "".join(f"{n:04}" for n in range(800))[:length]
+
+    assert parts(word) == [word[start : start + 1500] for start in range(0, length, 1500)]
+
+
+def test_trailing_spaces_alone_are_no_overlap() -> None:
+    a, b = words("a", 1000) + " " + "z" * 201 + "  ", words("b", 1000)
+
+    assert parts(f"{a}\n\n{b}") == [a, b]
+
+
+@pytest.mark.parametrize(("length", "overlaps"), [(200, True), (201, False)])
+def test_last_word_over_200_chars_gives_no_overlap(length: int, overlaps: bool) -> None:
+    a, last, b = words("a", 1000), ("-z" * 101)[:length], words("b", 1000)
+
+    assert parts(f"{a} {last}\n\n{b}") == [f"{a} {last}", f"{last}\n\n{b}" if overlaps else b]
+
+
+def test_parts_are_numbered_after_dot_and_keep_section_fields() -> None:
+    header = ["title: Pool", "service: api-gateway", "type: incident"]
+    a = words("a", 4000)
+
+    chunks = chunk_document("gw", document(header, f"{a}\n# Recovery\n{a}\n## Recovery\nlast"))
+
+    assert [chunk.chunk_id for chunk in chunks] == [
+        "gw#intro", "gw#intro.2", "gw#intro.3",
+        "gw#recovery", "gw#recovery.2", "gw#recovery.3",
+        "gw#recovery-2",
+    ]
+    assert [chunk.section for chunk in chunks] == ["Pool"] * 3 + ["Recovery"] * 3 + ["Recovery > Recovery"]
+    assert [chunk.content.partition("\n")[0] for chunk in chunks] == [
+        f"[Doc: Pool | Section: {chunk.section} | Service: api-gateway]" for chunk in chunks
+    ]
+    assert {(chunk.doc_id, chunk.title, chunk.service, chunk.doc_type) for chunk in chunks} == {
+        ("gw", "Pool", "api-gateway", DocType.INCIDENT)
+    }
+
+
+WORD = st.sampled_from(["pool", "retry", "ERR_POOL_429", "db", "connection", "timeout"])
+MARKDOWN_BLOCK = st.one_of(
+    st.lists(WORD, min_size=1, max_size=10).map(" ".join),
+    st.tuples(WORD, st.integers(1, 600)).map(lambda pair: " ".join([pair[0]] * pair[1])),
+    st.integers(201, 3200).map(lambda length: "x" * length),
+    st.tuples(WORD, st.integers(1, 300), st.integers(201, 3200), st.sampled_from([" ", "\n", "  "])).map(
+        lambda drawn: drawn[3].join([*[drawn[0]] * drawn[1], "x" * drawn[2], drawn[0]])
+    ),
+    st.tuples(st.integers(1, 4), WORD).map(lambda pair: "#" * pair[0] + " " + pair[1]),
+    st.sampled_from(["```", "", " \t"]),
+)
+
+
+@given(body=st.lists(MARKDOWN_BLOCK, max_size=12).map("\n\n".join))
+def test_any_markdown_gives_parts_within_limit_and_unique_ids(body: str) -> None:
+    chunks = chunk_document(DOC_ID, document(HEADER, body))
+
+    assert [len(text) for _, text in sections(body) if len(text) > 1500] == []
+    assert len({chunk.chunk_id for chunk in chunks}) == len(chunks)
+
+
 STEM = st.sampled_from(["pool", "retry", "db", "connection", "timeout", "w" * 150])
 PARAGRAPH = st.tuples(st.lists(STEM, min_size=1, max_size=3), st.integers(1, 400)).map(lambda pair: pair[0] * pair[1])
 
