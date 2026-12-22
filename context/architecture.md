@@ -23,7 +23,7 @@ graph TD
 | Слой | Модули | Ответственность |
 | --- | --- | --- |
 | Вход | `src/triage/main.py` | маршруты, тенант запроса по ключу (`get_tenant`, без ключа — `401`), коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
-| Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama); поиск тенанта по API-ключу (`auth.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
+| Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama); база знаний (`retrieval/`): чтение и нарезка корпуса, индекс SQLite на тенанта; поиск тенанта по API-ключу (`auth.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
 | Приложение | `src/triage/application/service.py` | `IncidentService`: сценарии `create`, `create_stream`, `get`, `list`, `resolve` |
 | Домен | `src/triage/domain/` | сущности и DTO (`models.py`), события хода триажа (`events.py`), правила переходов (`lifecycle.py`), реестр владельцев (`owners.py`), порты (`ports.py`), ошибки (`errors.py`) |
 

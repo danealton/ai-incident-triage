@@ -133,3 +133,10 @@ type = "forbidden"
 source_modules = ["triage.**"]
 forbidden_modules = ["openai"]
 ignore_imports = ["triage.infrastructure.llm.** -> openai"]
+
+[[tool.importlinter.contracts]]
+name = "SQLite импортирует только адаптер triage.infrastructure.retrieval"
+type = "forbidden"
+source_modules = ["triage.**"]
+forbidden_modules = ["sqlite3"]
+ignore_imports = ["triage.infrastructure.retrieval.** -> sqlite3"]

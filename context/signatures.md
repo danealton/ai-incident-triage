@@ -143,6 +143,7 @@
 
 - **`class Triager(Protocol)`** (L10) — Оценивает категорию, серьёзность и действия; адаптеры — эвристики и LLM.
 - **`class IncidentRepository(Protocol)`** (L17) — Хранение инцидентов без правил жизненного цикла; чужих инцидентов для тенанта нет.
+- **`class EmbeddingPort(Protocol)`** (L30) — Векторы текстов базы знаний.
 
 ### Функции и методы
 
@@ -152,6 +153,8 @@
 | `IncidentRepository.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L20 |
 | `IncidentRepository.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L23 |
 | `IncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L26 |
+| `EmbeddingPort.model` | `model(self) -> str` | `@property` | L34 |
+| `EmbeddingPort.embed_documents` | `embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]` | — | L37 |
 
 ## `triage.infrastructure` — [src/triage/infrastructure/__init__.py](../src/triage/infrastructure/__init__.py)
 
@@ -400,6 +403,18 @@
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `read_corpus` | `read_corpus(corpus: Path) -> dict[Tenant, list[Chunk]]` | — | L12 |
+
+## `triage.infrastructure.retrieval.index` — [src/triage/infrastructure/retrieval/index.py](../src/triage/infrastructure/retrieval/index.py)
+
+### Классы
+
+- **`class IndexingError(ValueError)`** (L30) — Индекс не построен. В тексте — тенант или файл и причина, без текста документов.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `index_corpus` | `index_corpus(corpus: Path, index_dir: Path, embeddings: EmbeddingPort) -> None` | — | L34 |
 
 ## `triage.main` — [src/triage/main.py](../src/triage/main.py)
 
