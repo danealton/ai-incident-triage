@@ -23,6 +23,8 @@ CREATE TABLE chunks (
 );
 CREATE VIRTUAL TABLE chunks_fts USING fts5(content, tokenize = 'porter unicode61');
 """
+_LABEL = "SELECT tenant, model, format FROM meta"
+_VECTORS = "SELECT content_hash, vector FROM chunks"
 _ADD_LABEL = "INSERT INTO meta VALUES (?, ?, ?, ?)"
 _ADD_CHUNK = "INSERT INTO chunks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 _ADD_TEXT = "INSERT INTO chunks_fts (rowid, content) VALUES (?, ?)"
@@ -37,19 +39,36 @@ def index_corpus(corpus: Path, index_dir: Path, embeddings: EmbeddingPort) -> No
     tenants = read_corpus(corpus)
     index_dir.mkdir(parents=True, exist_ok=True)
     for tenant, chunks in tenants.items():
-        vectors = _embed(tenant, [chunk.content for chunk in chunks], embeddings)
+        path = index_dir / f"{tenant}.sqlite"
+        vectors = _vectors(path, tenant, chunks, embeddings)
         temporary = index_dir / f"{tenant}.{os.getpid()}.sqlite.tmp"
         temporary.write_bytes(_database(tenant, embeddings.model, chunks, vectors))
-        temporary.replace(index_dir / f"{tenant}.sqlite")
+        temporary.replace(path)
 
 
-def _embed(tenant: Tenant, texts: list[str], embeddings: EmbeddingPort) -> list[array[float]]:
-    vectors = [_unit(tenant, vector) for vector in embeddings.embed_documents(texts)]
-    if len(vectors) != len(texts):
-        raise IndexingError(f"{tenant}: wrong number of vectors")
-    if len({len(vector) for vector in vectors}) != 1:
+def _vectors(path: Path, tenant: Tenant, chunks: list[Chunk], embeddings: EmbeddingPort) -> list[array[float]]:
+    """Векторы чанков: из прежнего файла тенанта, а каких там нет — от провайдера."""
+    vectors = _known_vectors(path, (tenant, embeddings.model, _FORMAT))
+    missing = [chunk.content for chunk in chunks if _hash(chunk.content) not in vectors]
+    if missing:
+        embedded = [_unit(tenant, vector) for vector in embeddings.embed_documents(missing)]
+        if len(embedded) != len(missing):
+            raise IndexingError(f"{tenant}: wrong number of vectors")
+        vectors |= zip(map(_hash, missing), embedded)
+    used = [vectors[_hash(chunk.content)] for chunk in chunks]
+    if len({len(vector) for vector in used}) != 1:
         raise IndexingError(f"{tenant}: vectors of different dimensions")
-    return vectors
+    return used
+
+
+def _known_vectors(path: Path, label: tuple[Tenant, str, int]) -> dict[str, array[float]]:
+    if not path.exists():
+        return {}
+    uri = f"{path.absolute().as_uri()}?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as db:  # pragma: no mutate — в этой сборке SQLite URI включён и без флага
+        if db.execute(_LABEL).fetchone() != label:
+            return {}
+        return {content_hash: array("f", vector) for content_hash, vector in db.execute(_VECTORS)}
 
 
 def _unit(tenant: Tenant, vector: Sequence[float]) -> array[float]:
@@ -65,8 +84,11 @@ def _database(tenant: Tenant, model: str, chunks: list[Chunk], vectors: list[arr
         db.executescript(_SCHEMA)
         db.execute(_ADD_LABEL, (tenant, model, len(vectors[0]), _FORMAT))
         for number, (chunk, vector) in enumerate(zip(chunks, vectors), start=1):
-            content_hash = hashlib.sha256(chunk.content.encode()).hexdigest()
-            db.execute(_ADD_CHUNK, (number, *chunk, content_hash, vector.tobytes()))
+            db.execute(_ADD_CHUNK, (number, *chunk, _hash(chunk.content), vector.tobytes()))
             db.execute(_ADD_TEXT, (number, chunk.content))
         db.commit()
         return db.serialize()
+
+
+def _hash(text: str) -> str:
+    return hashlib.sha256(text.encode()).hexdigest()

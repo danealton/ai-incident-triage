@@ -110,7 +110,7 @@ graph LR
 | `uvicorn` | runtime | `src/triage/__init__.py` |
 | `cosmic-ray` | dev | CLI в `Makefile` |
 | `coverage` | dev | CLI в `Makefile` |
-| `hypothesis` | dev | `tests/conftest.py`, `tests/test_api_fuzz.py`, `tests/test_chunking.py`, `tests/test_properties.py` |
+| `hypothesis` | dev | `tests/conftest.py`, `tests/test_api_fuzz.py`, `tests/test_chunking.py`, `tests/test_index.py`, `tests/test_properties.py` |
 | `import-linter` | dev | напрямую не импортируется |
 | `mutmut` | dev | CLI в `Makefile` |
 | `mypy` | dev | CLI в `Makefile` |
