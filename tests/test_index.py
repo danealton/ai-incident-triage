@@ -1,16 +1,21 @@
 import hashlib
 import os
 import resource
+import shutil
 import sqlite3
 import traceback
 from array import array
 from contextlib import closing
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
-from fakes import FailingEmbeddings, FakeEmbeddings, ModelDown
+from fakes import ACME, FailingEmbeddings, FakeEmbeddings, ModelDown
+from hypothesis import given
+from hypothesis import strategies as st
 
 from triage.infrastructure.retrieval.chunking import CorpusError
+from triage.infrastructure.retrieval.corpus import read_corpus
 from triage.infrastructure.retrieval.index import IndexingError, index_corpus
 
 RECOVERY = "# Recovery\nRestart the pool."
@@ -396,3 +401,167 @@ def test_changed_tenant_leaves_the_other_file_as_it_was(tmp_path: Path) -> None:
     index(tmp_path, FakeEmbeddings())
 
     assert (tmp_path / "index" / "globex.sqlite").read_bytes() == before
+
+
+def test_repeated_run_requests_nothing_and_changes_nothing(tmp_path: Path) -> None:
+    write(tmp_path, "acme/a.md", f"{RECOVERY}\n{CAUSES}")
+    write(tmp_path, "acme/b.md")
+    write(tmp_path, "globex/a.md")
+    index(tmp_path, FakeEmbeddings())
+    paths = [tmp_path / "index" / name for name in files(tmp_path)]
+    before = [snapshot(path) for path in paths]
+    embeddings = FakeEmbeddings()
+
+    index(tmp_path, embeddings)
+
+    assert embeddings.requests == []
+    assert [snapshot(path) for path in paths] == before
+
+
+@pytest.mark.parametrize("name", ["index", "in dex?mode=memory#x%20"])
+@pytest.mark.parametrize("relative", [False, True])
+def test_previous_index_is_found_by_any_path(name: str, relative: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write(tmp_path, "acme/pool.md")
+    monkeypatch.chdir(tmp_path)
+    index_dir = Path(name) if relative else tmp_path / name
+    index_corpus(tmp_path / "knowledge", index_dir, FakeEmbeddings())
+    embeddings = FakeEmbeddings()
+
+    index_corpus(tmp_path / "knowledge", index_dir, embeddings)
+
+    assert embeddings.requests == []
+
+
+def test_changed_section_is_requested_alone(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md", f"{RECOVERY} zebrasecret\n{CAUSES}")
+    index(tmp_path, FakeEmbeddings())
+    write(tmp_path, "acme/pool.md", f"# Recovery\nRaise the limit.\n{CAUSES}")
+    embeddings = FakeEmbeddings()
+
+    index(tmp_path, embeddings)
+
+    assert embeddings.requests == [["[Doc: Postgres | Section: Recovery | Service: pg-pool]\nRaise the limit."]]
+    assert acme(tmp_path, "SELECT rowid FROM chunks_fts WHERE chunks_fts MATCH 'zebrasecret'") == []
+    assert snapshot(tmp_path / "index" / "acme.sqlite") == built_from_scratch(tmp_path, tmp_path / "scratch", embeddings)
+
+
+def test_removed_document_leaves_no_trace(tmp_path: Path) -> None:
+    write(tmp_path, "acme/a.md", "# Recovery\nzebrasecret")
+    write(tmp_path, "acme/b.md", f"{RECOVERY}\n{CAUSES}")
+    index(tmp_path, FakeEmbeddings())
+    path = tmp_path / "index" / "acme.sqlite"
+    assert b"zebrasecret" in path.read_bytes()
+    (tmp_path / "knowledge" / "acme" / "a.md").unlink()
+    embeddings = FakeEmbeddings()
+
+    index(tmp_path, embeddings)
+
+    assert embeddings.requests == []
+    assert b"zebrasecret" not in path.read_bytes()
+    assert snapshot(path) == built_from_scratch(tmp_path, tmp_path / "scratch", embeddings)
+
+
+def test_added_document_is_requested_alone(tmp_path: Path) -> None:
+    write(tmp_path, "acme/b.md", f"{RECOVERY}\n{CAUSES}")
+    index(tmp_path, FakeEmbeddings())
+    write(tmp_path, "acme/a.md", "# Rollback\nRoll back.", service="gateway")
+    embeddings = FakeEmbeddings()
+
+    index(tmp_path, embeddings)
+
+    assert embeddings.requests == [["[Doc: Postgres | Section: Rollback | Service: gateway]\nRoll back."]]
+    assert snapshot(tmp_path / "index" / "acme.sqlite") == built_from_scratch(tmp_path, tmp_path / "scratch", embeddings)
+
+
+def test_one_of_equal_sections_is_removed_without_requests(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md", f"{RECOVERY}\n{RECOVERY}")
+    index(tmp_path, FakeEmbeddings())
+    write(tmp_path, "acme/pool.md", RECOVERY)
+    embeddings = FakeEmbeddings()
+
+    index(tmp_path, embeddings)
+
+    assert embeddings.requests == []
+    assert acme(tmp_path, "SELECT chunk_id FROM chunks") == [("pool#recovery",)]
+
+
+def test_new_vector_of_another_dimension_keeps_previous_index(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md", RECOVERY)
+    index(tmp_path, FakeEmbeddings(dimension=3))
+    path = tmp_path / "index" / "acme.sqlite"
+    before = path.read_bytes()
+    write(tmp_path, "acme/pool.md", f"{RECOVERY}\n{CAUSES}")
+
+    with pytest.raises(IndexingError) as info:
+        index(tmp_path, FakeEmbeddings(dimension=4))
+
+    assert str(info.value) == "acme: vectors of different dimensions"
+    assert path.read_bytes() == before
+
+
+def test_file_labelled_with_another_tenant_gives_no_vectors(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md")
+    index(tmp_path, FakeEmbeddings())
+    write(tmp_path, "globex/pool.md")
+    shutil.copy(tmp_path / "index" / "acme.sqlite", tmp_path / "index" / "globex.sqlite")
+    embeddings = FakeEmbeddings()
+
+    index(tmp_path, embeddings)
+
+    assert embeddings.requests == [contents(tmp_path)]
+    assert rows(tmp_path / "index" / "globex.sqlite", "SELECT tenant FROM meta") == [("globex",)]
+
+
+def test_changed_type_reaches_the_index_without_requests(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md", doc_type="incident")
+    index(tmp_path, FakeEmbeddings())
+    write(tmp_path, "acme/pool.md", doc_type="runbook")
+    embeddings = FakeEmbeddings()
+
+    index(tmp_path, embeddings)
+
+    assert embeddings.requests == []
+    assert acme(tmp_path, "SELECT doc_type FROM chunks") == [("runbook",)]
+
+
+def test_number_of_vectors_is_checked_for_missing_texts_only(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md", RECOVERY)
+    index(tmp_path, FakeEmbeddings())
+    write(tmp_path, "acme/pool.md", f"{RECOVERY}\n{CAUSES}")
+    embeddings = FakeEmbeddings()
+    embeddings.vectors = [[1.0, 2.0, 3.0], [3.0, 2.0, 1.0]]
+
+    with pytest.raises(IndexingError) as info:
+        index(tmp_path, embeddings)
+
+    assert str(info.value) == "acme: wrong number of vectors"
+
+
+DOCUMENTS = st.dictionaries(
+    st.sampled_from(["a", "b", "c"]),
+    st.lists(st.sampled_from([RECOVERY, RECOVERY.upper(), CAUSES, "# Recovery\nRaise the limit.", "# Rollback\nRoll back."]), min_size=1, max_size=3),
+    min_size=1,
+)
+
+
+@given(states=st.lists(DOCUMENTS, min_size=1, max_size=4))
+def test_index_follows_any_sequence_of_corpus_states(states: list[dict[str, list[str]]]) -> None:
+    known: set[str] = set()
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        for state in states:
+            shutil.rmtree(root / "knowledge", ignore_errors=True)
+            for doc_id, sections in state.items():
+                write(root, f"acme/{doc_id}.md", "\n".join(sections))
+            chunks = read_corpus(root / "knowledge")[ACME]
+            embeddings = FakeEmbeddings()
+
+            index(root, embeddings)
+
+            expected = [(chunk.chunk_id, chunk.content, unit(embeddings.vector(chunk.content))) for chunk in chunks]
+            texts = [chunk.content for chunk in chunks]
+            missing = [text for text in texts if text not in known]
+            assert acme(root, "SELECT chunk_id, content, vector FROM chunks ORDER BY id") == expected
+            assert acme(root, "SELECT rowid, content FROM chunks_fts ORDER BY rowid") == list(enumerate(texts, start=1))
+            assert embeddings.requests == ([missing] if missing else [])
+            known = set(texts)
