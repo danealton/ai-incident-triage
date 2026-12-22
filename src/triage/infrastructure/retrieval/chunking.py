@@ -35,7 +35,7 @@ def chunk_document(doc_id: str, text: str) -> list[Chunk]:
     body = lines[closing + 1 :]
     return [
         Chunk(
-            chunk_id="",  # pragma: no mutate — заглушка до подцикла 2в
+            chunk_id=f"{doc_id}#{section_id}",
             doc_id=doc_id,
             title=title,
             section=" > ".join(path),
@@ -43,33 +43,45 @@ def chunk_document(doc_id: str, text: str) -> list[Chunk]:
             doc_type=doc_type,
             content=f"[Doc: {_clean(title)} | Section: {' > '.join(map(_clean, path))} | Service: {service}]\n{text}",
         )
-        for path, text in _sections(title, body)
+        for section_id, path, text in _sections(title, body)
     ]
 
 
-def _sections(title: str, body: list[str]) -> list[tuple[list[str], str]]:
-    """Разделы с непустым текстом: путь заголовков и текст без крайних пробельных строк."""
-    found: list[tuple[list[str], list[str]]] = [([title], [])]
+def _sections(title: str, body: list[str]) -> list[tuple[str, list[str], str]]:
+    """Разделы с непустым текстом: id, путь заголовков и текст без крайних пробельных строк.
+
+    Id занимают и пустые разделы, и intro: правка текста не меняет id остальных.
+    """
+    found: list[tuple[str, list[str], list[str]]] = [("intro", [title], [])]
     levels = ["", ""]  # levels[i] — заголовок уровня i + 1, пустой — уровень пропущен
     fence: str | None = None
     for line in body:
         if fence is None and (heading := _HEADING.fullmatch(line)):
             level = len(heading[1])
             levels = [*levels[: level - 1], heading[2], ""]
-            found.append(([name for name in levels if name], []))
+            section_id = _free_id(heading[2], {taken for taken, _, _ in found})
+            found.append((section_id, [name for name in levels if name], []))
             continue
-        found[-1][1].append(line)
+        found[-1][2].append(line)
         if marker := _FENCE.match(line):
             if fence is None:
                 fence = marker[1]
             elif marker[1].startswith(fence) and not marker[2]:  # маркер — повтор одного символа
                 fence = None
     result = []
-    for path, lines in found:
+    for section_id, path, lines in found:
         kept = [i for i, line in enumerate(lines) if line.strip()]
         if kept:
-            result.append((path, "\n".join(lines[kept[0] : kept[-1] + 1])))
+            result.append((section_id, path, "\n".join(lines[kept[0] : kept[-1] + 1])))
     return result
+
+
+def _free_id(heading: str, taken: set[str]) -> str:
+    slug = "-".join(re.findall(r"[a-z0-9]+", heading.lower())) or "section"
+    if slug not in taken:
+        return slug
+    # Номеров столько же, сколько занятых id, а среди них сам slug: свободный найдётся.
+    return next(free for n, _ in enumerate(taken, start=2) if (free := f"{slug}-{n}") not in taken)
 
 
 def _clean(name: str) -> str:
