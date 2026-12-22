@@ -1,6 +1,7 @@
-"""Чанкер корпуса: разбор шапки markdown-документа и нарезка по заголовкам, без ввода-вывода."""
+"""Чанкер корпуса: разбор шапки markdown-документа и нарезка по заголовкам и длине, без ввода-вывода."""
 
 import re
+from collections.abc import Iterator
 from typing import NamedTuple
 
 from triage.domain.knowledge import SERVICE_NAME, DocType
@@ -8,6 +9,9 @@ from triage.domain.knowledge import SERVICE_NAME, DocType
 _KEYS = ("title", "service", "type")
 _HEADING = re.compile(r"(#{1,3})[ \t]+(.*\S)[ \t]*")
 _FENCE = re.compile(r"(`{3,}|~{3,})[ \t]*(.*)")
+_WORD_START = re.compile(r"(?<=\s)\S")
+_PART_LIMIT = 1500  # символов: текст части с перекрытием, без contextual header
+_OVERLAP_LIMIT = 200
 
 
 class CorpusError(ValueError):
@@ -35,15 +39,16 @@ def chunk_document(doc_id: str, text: str) -> list[Chunk]:
     body = lines[closing + 1 :]
     return [
         Chunk(
-            chunk_id=f"{doc_id}#{section_id}",
+            chunk_id=f"{doc_id}#{section_id}" if number == 1 else f"{doc_id}#{section_id}.{number}",
             doc_id=doc_id,
             title=title,
             section=" > ".join(path),
             service=service,
             doc_type=doc_type,
-            content=f"[Doc: {_clean(title)} | Section: {' > '.join(map(_clean, path))} | Service: {service}]\n{text}",
+            content=f"[Doc: {_clean(title)} | Section: {' > '.join(map(_clean, path))} | Service: {service}]\n{part}",
         )
         for section_id, path, text in _sections(title, body)
+        for number, part in enumerate(_parts(text), start=1)
     ]
 
 
@@ -82,6 +87,39 @@ def _free_id(heading: str, taken: set[str]) -> str:
         return slug
     # Номеров столько же, сколько занятых id, а среди них сам slug: свободный найдётся.
     return next(free for n, _ in enumerate(taken, start=2) if (free := f"{slug}-{n}") not in taken)
+
+
+def _parts(text: str) -> list[str]:
+    if len(text) <= _PART_LIMIT:
+        return [text]
+    parts = [""]
+    for separator, unit in _units(text):
+        added = separator + unit
+        if len(parts[-1]) + len(added) <= _PART_LIMIT:
+            parts[-1] += added
+        else:
+            overlap = _tail(parts[-1], min(_OVERLAP_LIMIT, _PART_LIMIT - len(added)))
+            parts.append(overlap + added if overlap else unit)
+    return parts
+
+
+def _units(text: str) -> Iterator[tuple[str, str]]:
+    """Абзацы, слова абзаца длиннее предела и куски слова длиннее предела — с разделителем перед каждым.
+
+    Между кусками слова разделитель ни на что не влияет: кусок длиной в предел занимает часть целиком.
+    """
+    separator = ""
+    for paragraph in re.split(r"\n\s*\n", text):
+        for word in [paragraph] if len(paragraph) <= _PART_LIMIT else paragraph.split():
+            for start in range(0, len(word), _PART_LIMIT):
+                yield separator, word[start : start + _PART_LIMIT]
+                separator = " "
+        separator = "\n\n"
+
+
+def _tail(part: str, limit: int) -> str | None:
+    """Наибольший хвост из целых слов не длиннее `limit`."""
+    return next((part[word.start() :] for word in _WORD_START.finditer(part) if len(part) - word.start() <= limit), None)
 
 
 def _clean(name: str) -> str:
