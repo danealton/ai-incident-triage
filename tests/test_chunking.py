@@ -329,3 +329,109 @@ def test_line_separator_in_heading_splits_heading_from_text() -> None:
 
     assert chunk.section == "Head"
     assert chunk.content == f"[Doc: {TITLE} | Section: Head | Service: pg-pool]\ntail text\nmore"
+
+
+# `chunk_id`: `<doc_id>#<id раздела>`, id раздела — только от заголовков документа.
+
+
+def section_ids(body: str) -> list[str]:
+    ids = [chunk.chunk_id for chunk in chunk_document(DOC_ID, document(HEADER, body))]
+    prefix = f"{DOC_ID}#"
+    assert [chunk_id for chunk_id in ids if not chunk_id.startswith(prefix)] == []
+    return [chunk_id.removeprefix(prefix) for chunk_id in ids]
+
+
+def with_text(*headings: str) -> str:
+    return "\n".join(f"{heading}\ntext" for heading in headings)
+
+
+@pytest.mark.parametrize("doc_id", [DOC_ID, "PG_pool.v2"])
+def test_chunk_id_is_doc_id_as_is_and_section_id(doc_id: str) -> None:
+    [chunk] = chunk_document(doc_id, document(HEADER, "# Recovery\ntext"))
+
+    assert chunk.chunk_id == f"{doc_id}#recovery"
+
+
+@pytest.mark.parametrize(
+    ("heading", "expected"),
+    [
+        ("Pool: Recovery & Retry!", "pool-recovery-retry"),
+        ("-- (Step 10) --", "step-10"),
+        ("Ünïcode", "n-code"),
+        ("Straße ٣ x²", "stra-e-x"),
+        ("pg_pool", "pg-pool"),
+        ("Error 53300", "error-53300"),
+        ("503", "503"),
+        ("CI/CD: don't retry v2.1", "ci-cd-don-t-retry-v2-1"),
+        ("\u212aeep \u017fafe", "keep-afe"),  # знак кельвина в нижнем регистре — ASCII `k`, длинная s — не ASCII
+        ("Recovery after connection pool exhaustion on the primary database",
+         "recovery-after-connection-pool-exhaustion-on-the-primary-database"),
+        ("!!!", "section"),
+    ],
+)
+def test_section_id_is_slug_of_heading(heading: str, expected: str) -> None:
+    assert section_ids(f"## {heading}\ntext") == [expected]
+
+
+@pytest.mark.parametrize(
+    ("headings", "expected"),
+    [
+        pytest.param(["## Recovery", "## Recovery", "## Recovery 2"], ["recovery", "recovery-2", "recovery-2-2"],
+                     id="numbered heading after repeat"),
+        pytest.param(["## Recovery 2", "## Recovery", "## Recovery"], ["recovery-2", "recovery", "recovery-3"],
+                     id="numbered heading before repeat"),
+        pytest.param(["## Recovery 3", *["## Recovery"] * 3], ["recovery-3", "recovery", "recovery-2", "recovery-4"],
+                     id="first free number"),
+        pytest.param(["## Recovery 2", "## Recovery 3", "## Recovery", "## Recovery"],
+                     ["recovery-2", "recovery-3", "recovery", "recovery-4"], id="several taken numbers in a row"),
+        pytest.param(["## Intro", "## Intro"], ["intro-2", "intro-3"], id="repeated intro heading"),
+        pytest.param(["# Recovery", "## recovery!", "# Setup", "### Recovery"],
+                     ["recovery", "recovery-2", "setup", "recovery-3"], id="same slug on any level and path"),
+        pytest.param(["## Section", "## !!!"], ["section", "section-2"], id="empty slug after section"),
+        pytest.param(["## !!!", "## ???", "## Section"], ["section", "section-2", "section-3"],
+                     id="empty slug before section"),
+    ],
+)
+def test_taken_section_id_gets_first_free_number(headings: list[str], expected: list[str]) -> None:
+    assert section_ids(with_text(*headings)) == expected
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        pytest.param("Intro text.\n## Intro\ntext", ["intro", "intro-2"], id="intro with text"),
+        pytest.param("## Intro\ntext", ["intro-2"], id="no intro"),
+        pytest.param(" \n\n## Intro\ntext", ["intro-2"], id="blank intro"),
+        pytest.param("## Recovery\n\n## Recovery\ntext", ["recovery-2"], id="blank section"),
+        pytest.param("## Recovery\n\n## Recovery\n\n## Recovery\ntext", ["recovery-3"], id="two blank sections"),
+        pytest.param("## Recovery 2\n\n## Recovery\ntext\n## Recovery\ntext", ["recovery", "recovery-3"],
+                     id="blank numbered section"),
+        pytest.param(f"Intro text.\n# {TITLE}\ntext", ["intro", "postgres-pool-exhaustion"],
+                     id="heading equal to title"),
+    ],
+)
+def test_intro_and_blank_sections_take_their_ids(body: str, expected: list[str]) -> None:
+    assert section_ids(body) == expected
+
+
+@pytest.mark.parametrize(
+    ("intro", "edited"),
+    [
+        pytest.param("", "Other words, same headings.", id="other text"),
+        pytest.param("", "word " * 400 + "\n\n" + "more " * 200, id="text for several parts"),
+        pytest.param("", " \n", id="blank text"),
+        pytest.param("", "#### Cleanup\n```\n## Cleanup\n```", id="headings that are text"),
+        pytest.param("Intro appears.\n", "first", id="intro appears"),
+    ],
+)
+def test_text_edit_keeps_ids_of_other_sections(intro: str, edited: str) -> None:
+    body = f"{intro}# Setup\nsetup\n## Recovery\n{edited}\n## Recovery\nsecond\n# Cleanup\ncleanup"
+
+    chunks = chunk_document(DOC_ID, document(HEADER, body))
+
+    ids = {chunk.content.partition("\n")[2]: chunk.chunk_id for chunk in chunks}
+    assert {text: ids[text] for text in ("setup", "second", "cleanup")} == {
+        "setup": f"{DOC_ID}#setup",
+        "second": f"{DOC_ID}#recovery-2",
+        "cleanup": f"{DOC_ID}#cleanup",
+    }
