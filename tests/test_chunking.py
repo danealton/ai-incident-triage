@@ -1,6 +1,9 @@
+import itertools
 import traceback
 
 import pytest
+from hypothesis import given
+from hypothesis import strategies as st
 
 from triage.domain.knowledge import DocType
 from triage.infrastructure.retrieval.chunking import Chunk, CorpusError, chunk_document
@@ -435,3 +438,53 @@ def test_text_edit_keeps_ids_of_other_sections(intro: str, edited: str) -> None:
         "second": f"{DOC_ID}#recovery-2",
         "cleanup": f"{DOC_ID}#cleanup",
     }
+
+
+# Нарезка раздела длиннее 1500 символов. Ожидания — точные срезы исходного текста.
+
+
+def words(prefix: str, length: int) -> str:
+    """Текст ровно `length` символов: слова `a000 a001 …` начинаются на позициях, кратных 5; последний символ — `x`."""
+    return " ".join(f"{prefix}{n:03}" for n in range(length // 5 + 1))[: length - 1] + "x"
+
+
+def parts(text: str) -> list[str]:
+    return [part for _, part in sections(f"# A\n{text}")]
+
+
+def test_section_of_1500_chars_is_one_part_as_is() -> None:
+    gap = "\n\n\n\n \t\n"
+    text = words("a", 700) + gap + words("b", 800 - len(gap))
+
+    assert len(text) == 1500
+    assert parts(text) == [text]
+
+
+STEM = st.sampled_from(["pool", "retry", "db", "connection", "timeout", "w" * 150])
+PARAGRAPH = st.tuples(st.lists(STEM, min_size=1, max_size=3), st.integers(1, 400)).map(lambda pair: pair[0] * pair[1])
+
+
+@given(drawn=st.lists(st.lists(PARAGRAPH, min_size=1, max_size=4), min_size=1, max_size=4))
+def test_parts_keep_every_word_of_section_in_order(drawn: list[list[list[str]]]) -> None:
+    number = itertools.count()
+    source = [[[f"{stem}{next(number)}" for stem in paragraph] for paragraph in section] for section in drawn]
+    body = "\n".join(
+        f"## Section {n}\n" + "\n\n".join(" ".join(paragraph) for paragraph in section)
+        for n, section in enumerate(source)
+    )
+
+    restored: dict[str, list[str]] = {}
+    previous: list[str] = []
+    for chunk in chunk_document(DOC_ID, document(HEADER, body)):
+        kept = restored.setdefault(chunk.chunk_id.partition("#")[2].partition(".")[0], [])
+        text = chunk.content.partition("\n")[2]
+        current = text.split()
+        # Слова уникальны: перекрытие с предыдущей частью — единственный общий префикс и суффикс.
+        overlap = next(n for n in range(len(current), -1, -1) if not n or previous[-n:] == current[:n]) if kept else 0
+        assert overlap < len(current)
+        assert len(" ".join(current[:overlap])) <= 200
+        assert text in body
+        kept += current[overlap:]
+        previous = current
+
+    assert list(restored.values()) == [[word for paragraph in section for word in paragraph] for section in source]
