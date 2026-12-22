@@ -565,3 +565,98 @@ def test_index_follows_any_sequence_of_corpus_states(states: list[dict[str, list
             assert acme(root, "SELECT rowid, content FROM chunks_fts ORDER BY rowid") == list(enumerate(texts, start=1))
             assert embeddings.requests == ([missing] if missing else [])
             known = set(texts)
+
+
+# Прежний файл — не индекс или не читается
+
+NOT_AN_INDEX: dict[str, list[str] | bytes] = {
+    "garbage": b"not a database" * 500,
+    "short": b"x",
+    "empty": b"",
+    "no-meta": ["DROP TABLE meta"],
+    "no-column": ["ALTER TABLE meta DROP COLUMN tenant"],
+    "no-row": ["DELETE FROM meta"],
+    "no-chunks": ["DROP TABLE chunks"],
+    "no-vector": ["ALTER TABLE chunks DROP COLUMN vector"],
+}
+
+
+def spoil(path: Path, how: list[str] | bytes) -> None:
+    if isinstance(how, bytes):
+        path.write_bytes(how)
+    else:
+        change(path, *how)
+
+
+@pytest.mark.parametrize("how", NOT_AN_INDEX.values(), ids=NOT_AN_INDEX)
+@pytest.mark.parametrize("tenant", ["acme", "globex"])
+def test_file_that_is_not_an_index_is_left_alone(how: list[str] | bytes, tenant: str, tmp_path: Path) -> None:
+    write(tmp_path, f"{tenant}/pool.md")
+    index(tmp_path, FakeEmbeddings())
+    path = tmp_path / "index" / f"{tenant}.sqlite"
+    spoil(path, how)
+    before = path.read_bytes()
+    write(tmp_path, f"{tenant}/pool.md", CAUSES)
+    embeddings = FakeEmbeddings()
+
+    with pytest.raises(IndexingError) as info:
+        index(tmp_path, embeddings)
+
+    assert str(info.value) == f"{tenant}.sqlite: not an index"
+    assert (embeddings.requests, path.read_bytes()) == ([], before)
+    assert files(tmp_path) == [f"{tenant}.sqlite"]
+
+
+def test_file_that_cannot_be_read_is_another_error(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md")
+    path = tmp_path / "index" / "acme.sqlite"
+    path.mkdir(parents=True)
+    embeddings = FakeEmbeddings()
+
+    with pytest.raises(sqlite3.OperationalError) as info:
+        index(tmp_path, embeddings)
+
+    assert info.value.__notes__ == [str(path)]
+    assert embeddings.requests == []
+
+
+def test_database_with_interrupted_write_is_not_repaired(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md")
+    index(tmp_path, FakeEmbeddings())
+    path = tmp_path / "index" / "acme.sqlite"
+    journal = path.with_name("acme.sqlite-journal")
+    with closing(sqlite3.connect(path)) as db:
+        # Кеш в одну страницу: начатая запись сразу попадает в файл, а прежние страницы — в журнал.
+        db.execute("PRAGMA cache_size = 1")
+        db.executemany("INSERT INTO meta (model) VALUES (?)", [("x" * 1000,)] * 100)
+        interrupted, saved = path.read_bytes(), journal.read_bytes()
+    path.write_bytes(interrupted)
+    journal.write_bytes(saved)
+
+    with pytest.raises(sqlite3.OperationalError) as info:
+        index(tmp_path, FakeEmbeddings())
+
+    assert info.value.__notes__ == [str(path)]
+    assert (path.read_bytes(), journal.read_bytes()) == (interrupted, saved)
+
+
+def damage(path: Path) -> None:
+    """Заголовок базы цел, вторая страница испорчена: это сбой чтения, а не чужой файл."""
+    content = bytearray(path.read_bytes())
+    content[4096:8192] = b"\xff" * 4096
+    path.write_bytes(content)
+
+
+def test_damaged_index_is_not_taken_for_a_foreign_file(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md")
+    index(tmp_path, FakeEmbeddings())
+    path = tmp_path / "index" / "acme.sqlite"
+    damage(path)
+    before = path.read_bytes()
+    embeddings = FakeEmbeddings()
+
+    with pytest.raises(sqlite3.DatabaseError, match="malformed") as info:
+        index(tmp_path, embeddings)
+
+    assert info.value.__notes__ == [str(path)]
+    assert (embeddings.requests, path.read_bytes()) == ([], before)
