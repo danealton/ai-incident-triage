@@ -660,3 +660,23 @@ def test_damaged_index_is_not_taken_for_a_foreign_file(tmp_path: Path) -> None:
 
     assert info.value.__notes__ == [str(path)]
     assert (embeddings.requests, path.read_bytes()) == ([], before)
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["UPDATE meta SET tenant = CAST(X'FF' AS TEXT)", "UPDATE chunks SET content_hash = CAST(X'FF' AS TEXT)"],
+    ids=["label", "chunks"],
+)
+def test_text_that_is_not_utf8_is_a_reading_error(statement: str, tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md")
+    index(tmp_path, FakeEmbeddings())
+    path = tmp_path / "index" / "acme.sqlite"
+    change(path, statement)
+    before = path.read_bytes()
+    embeddings = FakeEmbeddings()
+
+    with pytest.raises(sqlite3.DatabaseError, match="UTF-8") as info:
+        index(tmp_path, embeddings)
+
+    assert info.value.__notes__ == [str(path)]
+    assert (embeddings.requests, path.read_bytes()) == ([], before)
