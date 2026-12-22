@@ -104,7 +104,7 @@ def test_label_names_tenant_model_dimension_and_format(model: str, dimension: in
 def test_vectors_are_normalized_and_stay_with_their_chunks(tmp_path: Path) -> None:
     write(tmp_path, "acme/pool.md", f"{RECOVERY}\n{CAUSES}")
     embeddings = FakeEmbeddings()
-    embeddings.vectors = [[3.0, 4.0], [0.0, -2.0]]
+    embeddings.vectors = [[3.0, 4.0], [0.0, -0.5]]
 
     index(tmp_path, embeddings)
 

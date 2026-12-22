@@ -2,6 +2,7 @@
 
 import hashlib
 import math
+import os
 import sqlite3
 from array import array
 from collections.abc import Sequence
@@ -34,14 +35,27 @@ class IndexingError(ValueError):
 def index_corpus(corpus: Path, index_dir: Path, embeddings: EmbeddingPort) -> None:
     """Индекс каждого тенанта корпуса — `<index_dir>/<тенант>.sqlite`."""
     tenants = read_corpus(corpus)
-    index_dir.mkdir(parents=True)
+    index_dir.mkdir(parents=True, exist_ok=True)
     for tenant, chunks in tenants.items():
-        vectors = [_unit(vector) for vector in embeddings.embed_documents([chunk.content for chunk in chunks])]
-        (index_dir / f"{tenant}.sqlite").write_bytes(_database(tenant, embeddings.model, chunks, vectors))
+        vectors = _embed(tenant, [chunk.content for chunk in chunks], embeddings)
+        temporary = index_dir / f"{tenant}.{os.getpid()}.sqlite.tmp"
+        temporary.write_bytes(_database(tenant, embeddings.model, chunks, vectors))
+        temporary.replace(index_dir / f"{tenant}.sqlite")
 
 
-def _unit(vector: Sequence[float]) -> array[float]:
+def _embed(tenant: Tenant, texts: list[str], embeddings: EmbeddingPort) -> list[array[float]]:
+    vectors = [_unit(tenant, vector) for vector in embeddings.embed_documents(texts)]
+    if len(vectors) != len(texts):
+        raise IndexingError(f"{tenant}: wrong number of vectors")
+    if len({len(vector) for vector in vectors}) != 1:
+        raise IndexingError(f"{tenant}: vectors of different dimensions")
+    return vectors
+
+
+def _unit(tenant: Tenant, vector: Sequence[float]) -> array[float]:
     norm = math.hypot(*vector)
+    if not 0 < norm < math.inf:
+        raise IndexingError(f"{tenant}: vector without direction")
     return array("f", [value / norm for value in vector])
 
 
