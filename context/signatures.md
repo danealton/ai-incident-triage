@@ -87,29 +87,30 @@
 ### Объекты модуля
 
 - `Tenant = NewType('Tenant', str)`
+- `TENANT_PATTERN = '^[a-z0-9-]{1,50}$'`
 
 ### Классы
 
-- **`class Severity(StrEnum)`** (L14)
+- **`class Severity(StrEnum)`** (L15)
   - `LOW = 'low'`
   - `MEDIUM = 'medium'`
   - `HIGH = 'high'`
   - `CRITICAL = 'critical'`
-- **`class IncidentIn(BaseModel)`** (L21)
+- **`class IncidentIn(BaseModel)`** (L22)
   - `title: str = Field(min_length=1, max_length=200)`
   - `description: str = Field(min_length=1, max_length=10000)`
   - `source: str = Field(default='manual', max_length=100)`
   - `severity: Severity = Severity.MEDIUM`
-- **`class Category(StrEnum)`** (L28)
+- **`class Category(StrEnum)`** (L29)
   - `AUTH = 'auth'`
   - `DATABASE = 'database'`
   - `API = 'api'`
   - `INFRASTRUCTURE = 'infrastructure'`
   - `OTHER = 'other'`
-- **`class TriagerKind(StrEnum)`** (L36)
+- **`class TriagerKind(StrEnum)`** (L37)
   - `LLM = 'llm'`
   - `HEURISTIC = 'heuristic'`
-- **`class TriageResult(BaseModel)`** (L41)
+- **`class TriageResult(BaseModel)`** (L42)
   - `incident_id: str`
   - `category: Category`
   - `severity: Severity`
@@ -118,12 +119,12 @@
   - `assignee: str | None`
   - `confidence: float = Field(ge=0, le=1)`
   - `triager: TriagerKind`
-- **`class IncidentStatus(StrEnum)`** (L54)
+- **`class IncidentStatus(StrEnum)`** (L55)
   - `NEW = 'new'`
   - `TRIAGING = 'triaging'`
   - `TRIAGED = 'triaged'`
   - `RESOLVED = 'resolved'`
-- **`class Incident(IncidentIn)`** (L61)
+- **`class Incident(IncidentIn)`** (L62)
   - `id: str`
   - `tenant: Tenant`
   - `status: IncidentStatus = IncidentStatus.NEW`
@@ -159,7 +160,7 @@
 ### Классы
 
 - **`class ApiKey(BaseModel)`** (L12) — Запись о ключе: сам ключ сервис не хранит, только его SHA-256.
-  - `tenant: Annotated[Tenant, StringConstraints(pattern='^[a-z0-9-]{1,50}$')]`
+  - `tenant: Annotated[Tenant, StringConstraints(pattern=TENANT_PATTERN)]`
   - `hash: Annotated[str, StringConstraints(pattern='^[0-9a-f]{64}$')] = Field(repr=False)`
 - **`class ApiKeys`** (L25) — Сравнивается хеш случайного ключа, а не сам ключ: постоянное время сравнения не нужно.
 

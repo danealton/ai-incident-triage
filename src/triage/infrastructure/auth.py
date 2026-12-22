@@ -6,13 +6,13 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field, StringConstraints
 
-from triage.domain.models import Tenant
+from triage.domain.models import TENANT_PATTERN, Tenant
 
 
 class ApiKey(BaseModel):
     """Запись о ключе: сам ключ сервис не хранит, только его SHA-256."""
 
-    tenant: Annotated[Tenant, StringConstraints(pattern=r"^[a-z0-9-]{1,50}$")]
+    tenant: Annotated[Tenant, StringConstraints(pattern=TENANT_PATTERN)]
     # repr=False: запись входит в настройки, а их repr может попасть в лог.
     hash: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] = Field(repr=False)
 
