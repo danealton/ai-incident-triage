@@ -8,6 +8,7 @@ from array import array
 from collections.abc import Sequence
 from contextlib import closing
 from pathlib import Path
+from typing import Any
 
 from triage.domain.models import Tenant
 from triage.domain.ports import EmbeddingPort
@@ -64,11 +65,30 @@ def _vectors(path: Path, tenant: Tenant, chunks: list[Chunk], embeddings: Embedd
 def _known_vectors(path: Path, label: tuple[Tenant, str, int]) -> dict[str, array[float]]:
     if not path.exists():
         return {}
-    uri = f"{path.absolute().as_uri()}?mode=ro"
-    with closing(sqlite3.connect(uri, uri=True)) as db:  # pragma: no mutate — в этой сборке SQLite URI включён и без флага
-        if db.execute(_LABEL).fetchone() != label:
-            return {}
-        return {content_hash: array("f", vector) for content_hash, vector in db.execute(_VECTORS)}
+    found = _read(path, _LABEL)
+    if not found:
+        raise IndexingError(f"{path.name}: not an index")
+    if found != [label]:
+        return {}
+    vectors = _read(path, _VECTORS)
+    if vectors is None:
+        raise IndexingError(f"{path.name}: not an index")
+    return {content_hash: array("f", vector) for content_hash, vector in vectors}
+
+
+def _read(path: Path, sql: str) -> list[Any] | None:
+    """Строки файла индекса; `None` — файл не база или в нём нет нужных таблиц и столбцов."""
+    try:
+        uri = f"{path.absolute().as_uri()}?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as db:  # pragma: no mutate — в этой сборке SQLite URI включён и без флага
+            return db.execute(sql).fetchall()
+    except sqlite3.DatabaseError as error:
+        # Код есть только у ошибок самой SQLite: у «Could not decode to UTF-8» его нет.
+        if getattr(error, "sqlite_errorcode", None) in (sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_ERROR):
+            return None
+        # Нет прав, занят, повреждён: в тексте SQLite файл не назван.
+        error.add_note(str(path))
+        raise
 
 
 def _unit(tenant: Tenant, vector: Sequence[float]) -> array[float]:
