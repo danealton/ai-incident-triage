@@ -32,6 +32,7 @@ graph LR
     triage_infrastructure_memory["triage.infrastructure.memory"]
     triage_infrastructure_retrieval["triage.infrastructure.retrieval"]
     triage_infrastructure_retrieval_chunking["triage.infrastructure.retrieval.chunking"]
+    triage_infrastructure_retrieval_corpus["triage.infrastructure.retrieval.corpus"]
     triage_main["triage.main"]
     triage_application_service --> triage_domain
     triage_application_service --> triage_domain_errors
@@ -74,6 +75,8 @@ graph LR
     triage_infrastructure_llm_tools --> triage_infrastructure_llm_schemas
     triage_infrastructure_memory --> triage_domain_models
     triage_infrastructure_retrieval_chunking --> triage_domain_knowledge
+    triage_infrastructure_retrieval_corpus --> triage_domain_models
+    triage_infrastructure_retrieval_corpus --> triage_infrastructure_retrieval_chunking
     triage_main --> triage_application_service
     triage_main --> triage_domain_errors
     triage_main --> triage_domain_events
@@ -85,8 +88,8 @@ graph LR
     triage_main --> triage_infrastructure_memory
 ```
 
-- **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.infrastructure.retrieval`, `triage.infrastructure.retrieval.chunking`, `triage.main`
-- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (14), `triage.domain.events` (6), `triage.domain.errors` (4), `triage.domain.owners` (3), `triage.domain.ports` (3), `triage.infrastructure.config` (3), `triage.infrastructure.auth` (2), `triage.infrastructure.llm.errors` (2), `triage.infrastructure.llm.schemas` (2)
+- **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.infrastructure.retrieval`, `triage.infrastructure.retrieval.corpus`, `triage.main`
+- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (15), `triage.domain.events` (6), `triage.domain.errors` (4), `triage.domain.owners` (3), `triage.domain.ports` (3), `triage.infrastructure.config` (3), `triage.infrastructure.auth` (2), `triage.infrastructure.llm.errors` (2), `triage.infrastructure.llm.schemas` (2)
 
 ## Сторонние пакеты
 
@@ -107,7 +110,7 @@ graph LR
 | `mutmut` | dev | CLI в `Makefile` |
 | `mypy` | dev | CLI в `Makefile` |
 | `pip-audit` | dev | CLI в `Makefile` |
-| `pytest` | dev | `tests/conftest.py`, `tests/leaks.py`, `tests/llm_fakes.py`, `tests/test_api.py`, `tests/test_api_auth.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py`, `tests/test_auth.py`, `tests/test_body_limit.py`, `tests/test_chunking.py`, `tests/test_config.py`, `tests/test_lifecycle.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`, `tests/test_llm_tools.py`, `tests/test_make_api_key.py`, `tests/test_memory.py`, `tests/test_models.py`, `tests/test_properties.py`, `tests/test_service.py`, `tests/test_validation.py` |
+| `pytest` | dev | `tests/conftest.py`, `tests/leaks.py`, `tests/llm_fakes.py`, `tests/test_api.py`, `tests/test_api_auth.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py`, `tests/test_auth.py`, `tests/test_body_limit.py`, `tests/test_chunking.py`, `tests/test_config.py`, `tests/test_corpus.py`, `tests/test_lifecycle.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`, `tests/test_llm_tools.py`, `tests/test_make_api_key.py`, `tests/test_memory.py`, `tests/test_models.py`, `tests/test_properties.py`, `tests/test_service.py`, `tests/test_validation.py` |
 | `ruff` | dev | CLI в `Makefile` |
 | `schemathesis` | dev | `tests/test_api_fuzz.py` |
 
@@ -115,7 +118,7 @@ graph LR
 
 - `anyio` — в `tests/test_api_stream.py`, `tests/test_api_tenants.py`
 - `apps` — в `tests/conftest.py`, `tests/test_api.py`, `tests/test_api_auth.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py`, `tests/test_body_limit.py`, `tests/test_config.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tools.py`, `tests/test_properties.py`, `tests/test_validation.py`
-- `fakes` — в `tests/test_api.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_heuristic.py`, `tests/test_lifecycle.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tools.py`, `tests/test_memory.py`, `tests/test_service.py`
+- `fakes` — в `tests/test_api.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_corpus.py`, `tests/test_heuristic.py`, `tests/test_lifecycle.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tools.py`, `tests/test_memory.py`, `tests/test_service.py`
 - `leaks` — в `tests/test_api_auth.py`, `tests/test_config.py`
 - `llm_fakes` — в `tests/conftest.py`, `tests/test_api_auth.py`, `tests/test_api_stream.py`, `tests/test_app.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`, `tests/test_llm_tools.py`
 - `llm_records` — в `tests/test_api_stream.py`, `tests/test_app.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_llm_tool_calls.py`

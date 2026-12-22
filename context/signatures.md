@@ -377,7 +377,7 @@
 
 ### Классы
 
-- **`class CorpusError(ValueError)`** (L17) — Документ корпуса неверен. Текст — только причина: имя файла добавит индексация.
+- **`class CorpusError(ValueError)`** (L17) — Корпус неверен. Чанкер даёт только причину, путь в корпусе добавляет `read_corpus`.
 - **`class Chunk(NamedTuple)`** (L21)
   - `chunk_id: str`
   - `doc_id: str`
@@ -392,6 +392,14 @@
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `chunk_document` | `chunk_document(doc_id: str, text: str) -> list[Chunk]` | — | L31 |
+
+## `triage.infrastructure.retrieval.corpus` — [src/triage/infrastructure/retrieval/corpus.py](../src/triage/infrastructure/retrieval/corpus.py)
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `read_corpus` | `read_corpus(corpus: Path) -> dict[Tenant, list[Chunk]]` | — | L12 |
 
 ## `triage.main` — [src/triage/main.py](../src/triage/main.py)
 
