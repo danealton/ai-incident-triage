@@ -1,5 +1,8 @@
 import hashlib
+import os
+import resource
 import sqlite3
+import traceback
 from array import array
 from contextlib import closing
 from pathlib import Path
@@ -8,7 +11,7 @@ import pytest
 from fakes import FakeEmbeddings
 
 from triage.infrastructure.retrieval.chunking import CorpusError
-from triage.infrastructure.retrieval.index import index_corpus
+from triage.infrastructure.retrieval.index import IndexingError, index_corpus
 
 RECOVERY = "# Recovery\nRestart the pool."
 CAUSES = "# Causes\nToo many connections."
@@ -190,3 +193,83 @@ def test_indexing_shows_nothing(tmp_path: Path, caplog: pytest.LogCaptureFixture
 
     assert files(tmp_path) == ["acme.sqlite"]
     assert (caplog.records, "".join(capsys.readouterr())) == ([], "")
+
+
+# Отказы
+
+
+@pytest.mark.parametrize(
+    ("vectors", "reason"),
+    [
+        ([[1.0, 2.0]], "wrong number of vectors"),
+        ([[1.0, 2.0]] * 3, "wrong number of vectors"),
+        ([], "wrong number of vectors"),
+        ([[1.0, 2.0], [0.0, 0.0]], "vector without direction"),
+        ([[float("nan"), 1.0], [1.0, 2.0]], "vector without direction"),
+        ([[1.0, 2.0], [float("inf"), 1.0]], "vector without direction"),
+        ([[], []], "vector without direction"),
+        ([[1.0, 2.0], [1.0, 2.0, 3.0]], "vectors of different dimensions"),
+    ],
+    ids=["fewer", "more", "none", "zero", "nan", "inf", "empty", "dimensions"],
+)
+@pytest.mark.parametrize("tenant", ["acme", "globex"])
+def test_unusable_vectors_leave_no_index(vectors: list[list[float]], reason: str, tenant: str, tmp_path: Path) -> None:
+    write(tmp_path, f"{tenant}/pool.md", f"{RECOVERY}\n{CAUSES}")
+    embeddings = FakeEmbeddings()
+    embeddings.vectors = vectors
+
+    with pytest.raises(IndexingError) as info:
+        index(tmp_path, embeddings)
+
+    assert str(info.value) == f"{tenant}: {reason}"
+    assert not list(tmp_path.glob("index/*"))
+
+
+def test_vector_error_names_the_tenant_that_failed(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md", f"{RECOVERY}\n{CAUSES}")
+    write(tmp_path, "globex/pool.md")
+    embeddings = FakeEmbeddings()
+    embeddings.vectors = [[1.0, 2.0], [3.0, 4.0]]
+
+    with pytest.raises(IndexingError) as info:
+        index(tmp_path, embeddings)
+
+    assert str(info.value) == "globex: wrong number of vectors"
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("vectors", [[], [[1.0, 2.0], [0.0, 0.0]], [[1.0, 2.0], [1.0]]], ids=["number", "zero", "dimensions"])
+def test_vector_error_does_not_carry_document_text(
+    vectors: list[list[float]], tmp_path: Path, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    caplog.set_level(1)
+    write(tmp_path, "acme/pool.md", f"{RECOVERY} zebrasecret\n{CAUSES} zebrasecret")
+    embeddings = FakeEmbeddings()
+    embeddings.vectors = vectors
+
+    with pytest.raises(IndexingError) as info:
+        index(tmp_path, embeddings)
+
+    assert (info.value.__context__, vars(info.value)) == (None, {})
+    assert "zebrasecret" not in "".join(traceback.format_exception(info.value))
+    assert (caplog.records, "".join(capsys.readouterr())) == ([], "")
+
+
+def test_failed_write_keeps_previous_index(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md")
+    index(tmp_path, FakeEmbeddings())
+    path = tmp_path / "index" / "acme.sqlite"
+    before = path.read_bytes()
+    write(tmp_path, "acme/pool.md", CAUSES)
+    soft, hard = resource.getrlimit(resource.RLIMIT_FSIZE)
+
+    # Настоящий отказ записи посреди файла; предел — на весь процесс, поэтому только вокруг вызова.
+    resource.setrlimit(resource.RLIMIT_FSIZE, (1000, hard))
+    try:
+        with pytest.raises(OSError, match="File too large"):
+            index(tmp_path, FakeEmbeddings())
+    finally:
+        resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
+
+    assert path.read_bytes() == before
+    assert files(tmp_path) == [f"acme.{os.getpid()}.sqlite.tmp", "acme.sqlite"]
