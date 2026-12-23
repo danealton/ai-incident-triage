@@ -466,14 +466,14 @@
 
 ### Классы
 
-- **`class SqliteHybridRetriever`** (L37)
+- **`class SqliteHybridRetriever`** (L39)
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `SqliteHybridRetriever.__init__` | `__init__(self, index_dir: Path, embeddings: EmbeddingPort) -> None` | — | L38 |
-| `SqliteHybridRetriever.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L42 |
+| `SqliteHybridRetriever.__init__` | `__init__(self, index_dir: Path, embeddings: EmbeddingPort) -> None` | — | L40 |
+| `SqliteHybridRetriever.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L44 |
 
 ## `triage.main` — [src/triage/main.py](../src/triage/main.py)
 

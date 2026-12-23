@@ -7,6 +7,7 @@ import sqlite3
 from array import array
 from pathlib import Path
 
+from triage.domain.errors import KnowledgeUnavailableError, ModelError
 from triage.domain.knowledge import (
     ALL_SERVICES,
     SHARED,
@@ -17,9 +18,10 @@ from triage.domain.knowledge import (
     ServiceScope,
 )
 from triage.domain.ports import EmbeddingPort
-from triage.infrastructure.retrieval.database import open_index
+from triage.infrastructure.retrieval.database import FORMAT, LABEL, open_index
 from triage.infrastructure.retrieval.fusion import rrf
 
+_DIMENSION = "SELECT dimension FROM meta"
 _SERVICES = "SELECT DISTINCT service FROM chunks"
 _BY_VECTOR = """
 SELECT chunk_id, doc_id, content, title, section, service, doc_type FROM chunks
@@ -40,17 +42,35 @@ class SqliteHybridRetriever:
         self._embeddings = embeddings
 
     def retrieve(self, query: SearchQuery) -> list[RetrievedChunk]:
-        with open_index(self._index_dir / f"{query.tenant}.sqlite") as db:
-            vector = self._embeddings.embed_query(query.text)
-            db.create_function(
-                "cosine",  # pragma: no mutate — имена функций SQLite не различают регистр
-                1,
-                lambda stored: math.sumprod(vector, array("f", stored)),
-            )
-            allowed = {"services": json.dumps(_services(db, query.services)), "doc_type": query.doc_type}
-            by_vector = {row[0]: row for row in db.execute(_BY_VECTOR, allowed)}
-            words = _words(query.text)
-            by_words = {row[0]: row for row in db.execute(_BY_WORDS, allowed | {"words": words})} if words else {}
+        path = self._index_dir / f"{query.tenant}.sqlite"
+        try:
+            with open_index(path) as db:
+                return self._search(db, path.name, query)
+        except sqlite3.Error as error:
+            # Код есть только у ошибок самой SQLite: у «Could not decode to UTF-8» его нет.
+            if getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_CANTOPEN:
+                raise KnowledgeUnavailableError(f"{path.name}: index is not available") from error
+            # В тексте SQLite файл не назван.
+            error.add_note(str(path))
+            raise
+
+    def _search(self, db: sqlite3.Connection, name: str, query: SearchQuery) -> list[RetrievedChunk]:
+        # Метка — на каждом запросе и до провайдера: индекс могли собрать заново другой моделью.
+        if db.execute(LABEL).fetchall() != [(query.tenant, self._embeddings.model, FORMAT)]:
+            raise KnowledgeUnavailableError(f"{name}: index does not match")
+        vector = self._embeddings.embed_query(query.text)
+        # Нулевой вектор и `nan` не роняют косинус: порядок по `chunk_id` выглядел бы как результат.
+        if [(len(vector),)] != db.execute(_DIMENSION).fetchall() or not 0 < math.hypot(*vector) < math.inf:
+            raise ModelError("unusable query vector")
+        db.create_function(
+            "cosine",  # pragma: no mutate — имена функций SQLite не различают регистр
+            1,
+            lambda stored: math.sumprod(vector, array("f", stored)),
+        )
+        allowed = {"services": json.dumps(_services(db, query.services)), "doc_type": query.doc_type}
+        by_vector = {row[0]: row for row in db.execute(_BY_VECTOR, allowed)}
+        words = _words(query.text)
+        by_words = {row[0]: row for row in db.execute(_BY_WORDS, allowed | {"words": words})} if words else {}
         found = by_vector | by_words
         ranked = rrf([list(by_vector), list(by_words)])
         return [_chunk(*found[chunk_id], score=score) for chunk_id, score in ranked[: query.top_k]]
