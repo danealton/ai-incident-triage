@@ -23,6 +23,13 @@ def _without_credentials(url: AnyHttpUrl) -> AnyHttpUrl:
     return url
 
 
+def _without_embedding_credentials(url: AnyHttpUrl) -> AnyHttpUrl:
+    """Эмбеддинги вызываются без ключа (спека 06, раздел 7); кредлы в URL видны в repr настроек."""
+    if url.username or url.password:
+        raise ValueError("credentials in URL are not allowed: embeddings are called without a key")
+    return url
+
+
 def _without_query(url: AnyHttpUrl) -> AnyHttpUrl:
     """SDK дописывает путь после query: `…/v1?a=1` → `…/v1/?a=1chat/completions`.
 
@@ -52,8 +59,12 @@ class Settings(BaseSettings):
     ] = AnyHttpUrl(
         "http://localhost:11434/v1"
     )
-    embedding_base_url: AnyHttpUrl = AnyHttpUrl("http://stub.invalid")
-    knowledge_dir: str | None = "stub"
+    # Не от `llm_base_url`: облачный чат работает с локальными эмбеддингами.
+    embedding_base_url: Annotated[
+        AnyHttpUrl, AfterValidator(_without_embedding_credentials), AfterValidator(_without_query)
+    ] = AnyHttpUrl("http://localhost:11434/v1")
+    # Каталог индексов, а не корпуса. Строка, а не Path: пустое значение стало бы текущим каталогом.
+    knowledge_dir: str | None = Field(default=None, min_length=1)
     llm_model: str = Field(default="qwen3:8b", min_length=1)
     # inf отменил бы защиту от зависшей модели.
     llm_timeout_seconds: float = Field(default=60, gt=0, allow_inf_nan=False)
