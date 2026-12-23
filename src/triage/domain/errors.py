@@ -1,4 +1,4 @@
-"""Доменные ошибки: жизненный цикл инцидента и отказ триажёра."""
+"""Доменные ошибки: жизненный цикл инцидента, отказ модели и недоступный индекс базы знаний."""
 
 
 class InvalidTransitionError(Exception):
@@ -15,3 +15,7 @@ class TriageMismatchError(Exception):
 
 class ModelError(Exception):
     """Модель не дала результата (недоступна, ответ нарушил контракт); у триажа — база для fallback."""
+
+
+class KnowledgeUnavailableError(Exception):
+    """Индекса тенанта нет или он не подходит: чинить индекс (обычно `make index`), а не модель."""

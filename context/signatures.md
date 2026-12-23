@@ -43,6 +43,7 @@
 - **`class IncidentNotFoundError(Exception)`** (L8) — Инцидента с таким id у тенанта нет; чужой — тоже «нет»: ошибка не выдаёт, что он есть.
 - **`class TriageMismatchError(Exception)`** (L12) — Результат триажа относится к другому инциденту (LLM05); инцидент остаётся как был.
 - **`class ModelError(Exception)`** (L16) — Модель не дала результата (недоступна, ответ нарушил контракт); у триажа — база для fallback.
+- **`class KnowledgeUnavailableError(Exception)`** (L20) — Индекса тенанта нет или он не подходит: чинить индекс (обычно `make index`), а не модель.
 
 ## `triage.domain.events` — [src/triage/domain/events.py](../src/triage/domain/events.py)
 

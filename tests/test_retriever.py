@@ -2,6 +2,7 @@
 
 import gc
 import math
+import shutil
 import sqlite3
 import traceback
 import warnings
@@ -17,7 +18,7 @@ from fakes import ACME, GLOBEX, FailingEmbeddings, FakeEmbeddings, ModelDown
 from hypothesis import given
 from hypothesis import strategies as st
 
-from triage.domain.errors import ModelError
+from triage.domain.errors import KnowledgeUnavailableError, ModelError
 from triage.domain.knowledge import (
     ALL_SERVICES,
     ChunkMetadata,
@@ -510,6 +511,103 @@ def remove(root: Path) -> None:
     (root / "index" / "acme.sqlite").unlink()
 
 
+def remove_directory(root: Path) -> None:
+    shutil.rmtree(root / "index")
+
+
+@pytest.mark.parametrize("lose", [remove, remove_directory], ids=["file", "directory"])
+def test_missing_index_is_reported_before_the_provider_is_asked(lose: Callable[[Path], None], tmp_path: Path) -> None:
+    search, embeddings = indexed(tmp_path)
+    lose(tmp_path)
+    with pytest.raises(KnowledgeUnavailableError) as caught:
+        search.retrieve(ask())
+    assert str(caught.value) == "acme.sqlite: index is not available"
+    assert embeddings.questions == []
+    assert not (tmp_path / "index" / "acme.sqlite").exists()
+
+
+def test_missing_index_is_named_by_its_tenant_and_found_after_indexing(tmp_path: Path) -> None:
+    """Отказ не остаётся в экземпляре: `make index` чинит поиск без перезапуска."""
+    search, embeddings = indexed(tmp_path)
+    with pytest.raises(KnowledgeUnavailableError) as caught:
+        search.retrieve(ask(tenant=GLOBEX))
+    assert str(caught.value) == "globex.sqlite: index is not available"
+    write(tmp_path, "globex/b.md", "# One\nalpha")
+    index_corpus(tmp_path / "knowledge", tmp_path / "index", embeddings)
+    assert ids(search.retrieve(ask(tenant=GLOBEX))) == ["b#one"]
+
+
+def test_index_without_access_is_reported(tmp_path: Path) -> None:
+    search, embeddings = indexed(tmp_path)
+    path = tmp_path / "index" / "acme.sqlite"
+    path.chmod(0)
+    try:
+        with pytest.raises(KnowledgeUnavailableError) as caught:
+            search.retrieve(ask())
+    finally:
+        path.chmod(0o600)
+    assert str(caught.value) == "acme.sqlite: index is not available"
+    assert embeddings.questions == []
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE meta SET tenant = 'globex'",
+        "UPDATE meta SET model = 'fake-embed/other'",
+        "UPDATE meta SET format = format + 1",
+        "UPDATE meta SET format = format - 1",
+        "DELETE FROM meta",
+        "INSERT INTO meta SELECT 'globex', model, dimension, format FROM meta",
+    ],
+    ids=["tenant", "model", "newer-format", "older-format", "no-label", "two-labels"],
+)
+def test_index_with_another_label_is_reported_before_the_provider_is_asked(statement: str, tmp_path: Path) -> None:
+    search, embeddings = indexed(tmp_path)
+    change(tmp_path, statement)
+    with pytest.raises(KnowledgeUnavailableError) as caught:
+        search.retrieve(ask())
+    assert str(caught.value) == "acme.sqlite: index does not match"
+    assert embeddings.questions == []
+
+
+def test_index_rebuilt_with_another_model_is_noticed_until_it_is_rebuilt_again(tmp_path: Path) -> None:
+    """Размерность та же: без сверки метки порядок был бы бессмысленным, а ошибки не было бы."""
+    write(tmp_path, "globex/b.md", "# One\nalpha")
+    search, embeddings = indexed(tmp_path)
+    assert ids(search.retrieve(ask(tenant=GLOBEX))) == ["b#one"]
+    index_corpus(tmp_path / "knowledge", tmp_path / "index", FakeEmbeddings(model="fake-embed/other"))
+    with pytest.raises(KnowledgeUnavailableError) as caught:
+        search.retrieve(ask(tenant=GLOBEX))
+    assert str(caught.value) == "globex.sqlite: index does not match"
+    assert embeddings.questions == [QUESTION]
+    index_corpus(tmp_path / "knowledge", tmp_path / "index", embeddings)
+    assert ids(search.retrieve(ask(tenant=GLOBEX))) == ["b#one"]
+
+
+@pytest.mark.parametrize("services", [ALL_SERVICES, frozenset({"billing"})], ids=["found", "nothing-in-scope"])
+@pytest.mark.parametrize(
+    "vector",
+    [[0.0, 0.0, 0.0], [1.0, 1.0, math.nan], [1.0, 1.0, -math.inf], [], [1.0, 1.0], [1.0, 1.0, 1.0, 1.0]],
+    ids=["zero", "nan", "infinity", "empty", "short", "long"],
+)
+def test_unusable_query_vector_is_a_model_error(vector: list[float], services: ServiceScope, tmp_path: Path) -> None:
+    search, embeddings = indexed(tmp_path)
+    embeddings.query_vector = vector
+    with pytest.raises(ModelError) as caught:
+        search.retrieve(ask(services=services))
+    assert str(caught.value) == "unusable query vector"
+    assert embeddings.questions == [QUESTION]
+
+
+def test_query_vector_is_compared_with_the_dimension_of_the_label(tmp_path: Path) -> None:
+    search, _ = indexed(tmp_path)
+    change(tmp_path, "UPDATE meta SET dimension = 4")
+    with pytest.raises(ModelError) as caught:
+        search.retrieve(ask())
+    assert str(caught.value) == "unusable query vector"
+
+
 def empty(root: Path) -> None:
     (root / "index" / "acme.sqlite").write_bytes(b"")
 
@@ -547,6 +645,17 @@ BROKEN = WITHOUT_LABEL | {
 }
 
 
+@pytest.mark.parametrize("name", BROKEN)
+def test_broken_index_is_an_error_of_sqlite_with_the_path(name: str, tmp_path: Path) -> None:
+    """Сбой не выдаётся ни за «индекса нет», ни за «ничего не найдено»; без метки провайдер не спрошен."""
+    search, embeddings = indexed(tmp_path)
+    BROKEN[name](tmp_path)
+    with pytest.raises(sqlite3.Error) as caught:
+        search.retrieve(ask())
+    assert getattr(caught.value, "__notes__", []) == [str(tmp_path / "index" / "acme.sqlite")]
+    assert embeddings.questions == ([] if name in WITHOUT_LABEL else [QUESTION])
+
+
 def test_provider_error_passes_unchanged(tmp_path: Path) -> None:
     indexed(tmp_path)
     down = ModelDown("down")
@@ -581,6 +690,7 @@ def untouched(root: Path) -> None:
 
 FAILURES = BROKEN | {
     "missing": remove,
+    "label": changed("DELETE FROM meta"),
     "vector": untouched,
     "provider": untouched,
 }
@@ -601,7 +711,7 @@ def test_failure_does_not_show_the_question(
 ) -> None:
     search = failing(tmp_path, name)
     caplog.set_level(1)
-    with pytest.raises((sqlite3.Error, ModelError)) as caught:
+    with pytest.raises((sqlite3.Error, KnowledgeUnavailableError, ModelError)) as caught:
         search.retrieve(ask(ASKED))
     shown = [*traceback.format_exception(caught.value), repr(vars(caught.value)), *map(repr, map(vars, caplog.records))]
     assert ASKED not in "".join([*shown, *capsys.readouterr()])
@@ -609,8 +719,8 @@ def test_failure_does_not_show_the_question(
 
 @pytest.mark.parametrize(
     ("name", "expected"),
-    [("no-chunks", sqlite3.Error), ("garbage", sqlite3.Error)],
-    ids=["no-chunks", "garbage"],
+    [("label", KnowledgeUnavailableError), ("vector", ModelError), ("no-chunks", sqlite3.Error), ("garbage", sqlite3.Error)],
+    ids=["label", "vector", "no-chunks", "garbage"],
 )
 def test_connection_is_closed_after_a_failure(name: str, expected: type[Exception], tmp_path: Path) -> None:
     search = failing(tmp_path, name)
@@ -620,7 +730,7 @@ def test_connection_is_closed_after_a_failure(name: str, expected: type[Exceptio
         warnings.simplefilter("always")
         try:
             search.retrieve(ask())
-        except (sqlite3.Error, ModelError) as error:
+        except (sqlite3.Error, KnowledgeUnavailableError, ModelError) as error:
             failure = error.with_traceback(None)  # кадр `retrieve` держит соединение
         del search
         assert unclosed(caught) == []
