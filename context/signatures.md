@@ -310,6 +310,21 @@
 | `LLMTriager.__init__` | `__init__(self, settings: Settings, repository: IncidentRepository, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L47 |
 | `LLMTriager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L57 |
 
+## `triage.infrastructure.llm.embeddings` — [src/triage/infrastructure/llm/embeddings.py](../src/triage/infrastructure/llm/embeddings.py)
+
+### Классы
+
+- **`class NomicEmbeddings`** (L10) — Адаптер `EmbeddingPort`; `http_client` — шов для тестов.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `NomicEmbeddings.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None) -> None` | — | L13 |
+| `NomicEmbeddings.model` | `model(self) -> str` | `@property` | L17 |
+| `NomicEmbeddings.embed_documents` | `embed_documents(self, texts: Sequence[str]) -> list[list[float]]` | — | L20 |
+| `NomicEmbeddings.embed_query` | `embed_query(self, text: str) -> list[float]` | — | L23 |
+
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 
 ### Классы
