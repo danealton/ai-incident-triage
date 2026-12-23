@@ -499,6 +499,47 @@ def test_key_as_extra_field_name_stays_out_of_text(
     assert leaked_parts((API_KEY, API_KEY_HASH), repr(settings) + str(settings), caplog, capsys) == []
 
 
+def set_entries(monkeypatch: pytest.MonkeyPatch, *entries: object) -> None:
+    """`TRIAGE_API_KEYS` из записей любой формы, в том числе не словарей."""
+    monkeypatch.setenv("TRIAGE_API_KEYS", json.dumps(entries))
+
+
+def assert_refused_silently(
+    recwarn: pytest.WarningsRecorder, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Отказ — только исключением: ни записей в логе, ни предупреждений; ключа и хеша нет нигде."""
+    caplog.set_level(1)
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    shown = "".join(traceback.format_exception(error.value))
+    leaked = leaked_parts((API_KEY, API_KEY_HASH), shown, caplog, capsys)
+    assert (leaked, caplog.records, recwarn.list) == ([], [], [])
+
+
+@pytest.mark.parametrize("entry", ["acme", ["tenant", "hash"], None, 1], ids=["string", "list", "null", "number"])
+def test_rejects_api_key_that_is_not_an_object(entry: object, monkeypatch: pytest.MonkeyPatch) -> None:
+    set_entries(monkeypatch, entry)
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    assert [detail["loc"] for detail in error.value.errors()] == [("api_keys", 0)]
+
+
+@pytest.mark.parametrize("entry", [API_KEY, [API_KEY]], ids=["key", "list"])
+def test_key_instead_of_entry_is_not_shown(
+    entry: object,
+    monkeypatch: pytest.MonkeyPatch,
+    recwarn: pytest.WarningsRecorder,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    set_entries(monkeypatch, entry)
+
+    assert_refused_silently(recwarn, caplog, capsys)
+
+
 def test_reads_api_keys_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     # Границы имени — 1 и 50 символов, дефис на любом месте; у одного тенанта может быть два ключа.
     entries = [("a", API_KEY_HASH), ("-0--" + "z" * 45 + "-", OTHER_HASH), ("a", hashlib.sha256(b"third").hexdigest())]
