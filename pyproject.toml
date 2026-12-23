@@ -79,8 +79,8 @@ skip_covered = true
 [tool.mutmut]
 source_paths = ["src/triage"]
 do_not_mutate = ["src/triage/__init__.py"]
-# Его читает test_config: без файла в mutants/ тест падал бы на каждом мутанте.
-also_copy = [".env.example"]
+# Их читают test_config и test_knowledge_corpus: без них в mutants/ тесты падали бы на каждом мутанте.
+also_copy = [".env.example", "knowledge"]
 pytest_add_cli_args_test_selection = ["tests/"]
 # Вне мутаций: фаззер Schemathesis — медленный и падает под fork mutmut; test_make_api_key и
 # test_make_index — подпроцессы, код в них не мутирован; для первого в mutants/ нет и Makefile.

@@ -618,3 +618,33 @@
   Принято: перенос строки в имени файла корпуса даёт ошибку в две строки (корпус доверенный); успешный запуск без шва проверяет
   живой прогон. Протокол красноты: 52 неверные реализации, каждая роняет тест. mutmut по `build_index`: 40 из 40. Gate 2 — без
   замечаний к коду; уточнены докстринг `main` и `README.md`. `*.sqlite` в `.gitignore` — намеренно: каталог задаёт настройка.
+- 2026-12-23. Шаг 5е. Корпус: `acme` — 12 документов, `globex` — 3. Gate 1 — один круг: тесты не считали документы каждого сервиса и
+  искали коды подстрокой без регистра, а верный адрес перед точкой ронял тест — исправлено; 28 испорченных корпусов роняют тесты,
+  3 допустимые правки — нет. Не закрыто тестом, вычитано: разное лечение, разные причины симптома, вымышленность имён; адрес IPv6.
+  Вычитка корпуса (Gate 2 в режиме документов) нашла десять ошибок по существу, среди них запрос SQL, который показывал ждущую
+  сессию вместо блокирующей, и удаление идущей загрузки — исправлены; второй круг — без обязательных правок.
+- 2026-12-23. Живой прогон шага 5: Ollama 0.32.4, `nomic-embed-text`, итоговый корпус. `make index` — 2 запроса, по одному на
+  тенанта; повторный — ни одного. Эмбеддинг вопроса вместе с поиском — 0,03–0,07 с; сразу после начала загрузки модели чата — 8,1, 3,2 и 2,0 с (на
+  черновике корпуса — 5,0, 1,5 и 1,5) при пределе 15 с. Без сервера: готовый индекс собирается повторно, новый — ошибка
+  `nomic-embed-text: APIConnectionError`.
+  Место первого чанка верного документа в выдаче из пяти:
+
+  | Вопрос к `acme` | Верный документ | Место |
+  | --- | --- | --- |
+  | `ERR_POOL_429` | `checkout-connection-pool` | 1 |
+  | what does `ERR_POOL_430` mean | `billing-invoice-lock` | 1 |
+  | `ERR_TOKEN_NBF` | `auth-token-clock-skew` | 1 |
+  | `ERR_RATES_STALE` in the log | `billing-currency-rates` | 1 |
+  | people paid but the shop still says it is waiting for money | `checkout-payment-webhook` | 2 |
+  | nobody can log in since a minute ago, servers look idle | `auth-expired-certificate` | 2 |
+  | how do I return to the previous version after a bad deploy | `shared-deploy-rollback` | 1 |
+  | a subscriber was billed two times for one month | `billing-double-charge-postmortem` | 4 |
+  | why did everyone have to sign in again after the upgrade | `auth-login-storm-postmortem` | 1 |
+  | the server has no room left for logs | `shared-disk-space` | 3 |
+  | how to configure a VPN for a new laptop | нет в корпусе | посторонние |
+  | what is the vacation policy | нет в корпусе | посторонние |
+
+  Коды находятся первыми, перефразированные вопросы — слабее; место — у первого чанка верного документа, сам раздел с
+  ответом бывает и пятым. Порога в поиске нет. Вопросы под
+  корпус не подгонялись; постоянная оценка — ДЗ №8. `ERR_POOL_429` у `globex` находит только его документы, первый —
+  `gateway-connection-pool`.
