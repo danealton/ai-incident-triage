@@ -487,21 +487,49 @@ def test_api_key_hash_stays_out_of_settings_text(monkeypatch: pytest.MonkeyPatch
     assert [API_KEY_HASH[:8] in text for text in shown] == [False, False, False]
 
 
-def test_key_as_extra_field_name_stays_out_of_text(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
-) -> None:
-    caplog.set_level(logging.DEBUG)
-    # Запрет лишних полей напечатал бы имя поля, то есть ключ.
-    monkeypatch.setenv("TRIAGE_API_KEYS", json.dumps([{"tenant": "acme", "hash": API_KEY_HASH, API_KEY: ""}]))
-
-    settings = load()
-
-    assert leaked_parts((API_KEY, API_KEY_HASH), repr(settings) + str(settings), caplog, capsys) == []
-
-
 def set_entries(monkeypatch: pytest.MonkeyPatch, *entries: object) -> None:
     """`TRIAGE_API_KEYS` из записей любой формы, в том числе не словарей."""
     monkeypatch.setenv("TRIAGE_API_KEYS", json.dumps(entries))
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{"servics": ["db"]}, {"Tenant": "acme"}, {"comment": None}, {"comment": ""}, {"": "acme"}, {"a": 1, "b": 2}],
+    ids=["typo", "capital", "null", "empty-value", "empty-name", "two"],
+)
+@pytest.mark.parametrize("position", [0, 1])
+def test_rejects_unknown_field_of_api_key(position: int, extra: dict[str, object], monkeypatch: pytest.MonkeyPatch) -> None:
+    entries: list[dict[str, object]] = [{"tenant": "acme", "hash": API_KEY_HASH}, {"tenant": "globex", "hash": OTHER_HASH}]
+    entries[position] |= extra
+    set_entries(monkeypatch, *entries)
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    assert [(detail["loc"], detail["msg"]) for detail in error.value.errors()] == [
+        (("api_keys", position), "Value error, unknown field in API key entry")
+    ]
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"tenant": "acme", "Hash": API_KEY_HASH},
+        {"tenant": "Acme", "hash": "zz", "servics": 1},
+        {"tenant": "acme", "hash": API_KEY_HASH, "tenant ": "globex"},
+    ],
+    ids=["instead-of-required", "wrong-values", "trailing-space"],
+)
+def test_unknown_field_is_the_only_error_of_its_entry(entry: dict[str, object], monkeypatch: pytest.MonkeyPatch) -> None:
+    # Лишнее поле — во всех записях: отказ первой не скрывает вторую.
+    set_entries(monkeypatch, entry, entry)
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    assert [(detail["loc"], detail["msg"]) for detail in error.value.errors()] == [
+        (("api_keys", position), "Value error, unknown field in API key entry") for position in (0, 1)
+    ]
 
 
 def assert_refused_silently(
@@ -515,6 +543,23 @@ def assert_refused_silently(
     shown = "".join(traceback.format_exception(error.value))
     leaked = leaked_parts((API_KEY, API_KEY_HASH), shown, caplog, capsys)
     assert (leaked, caplog.records, recwarn.list) == ([], [], [])
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [{API_KEY: ""}, {API_KEY_HASH: ""}, {"key": API_KEY}],
+    ids=["key-as-name", "hash-as-name", "key-as-value"],
+)
+def test_unknown_field_error_shows_neither_name_nor_value(
+    extra: dict[str, str],
+    monkeypatch: pytest.MonkeyPatch,
+    recwarn: pytest.WarningsRecorder,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    set_entries(monkeypatch, {"tenant": "acme", "hash": API_KEY_HASH} | extra)
+
+    assert_refused_silently(recwarn, caplog, capsys)
 
 
 @pytest.mark.parametrize("entry", ["acme", ["tenant", "hash"], None, 1], ids=["string", "list", "null", "number"])
