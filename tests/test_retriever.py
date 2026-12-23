@@ -168,6 +168,7 @@ def test_search_shows_nothing(tmp_path: Path, caplog: pytest.LogCaptureFixture, 
     search = retriever(tmp_path, marked(alpha=0))
     caplog.set_level(1)
     assert ids(search.retrieve(ask())) == ["a#one"]
+    assert ids(search.retrieve(ask(services=frozenset({"db"}), doc_type=DocType.RUNBOOK))) == ["a#one"]
     assert (caplog.records, *capsys.readouterr()) == ([], "", "")
 
 
@@ -176,7 +177,7 @@ def test_new_index_is_seen_by_the_next_question(tmp_path: Path) -> None:
     embeddings = marked(alpha=0, beta=0)
     search = retriever(tmp_path, embeddings)
     assert ids(search.retrieve(ask())) == ["a#one"]
-    write(tmp_path, "acme/a.md", "# Two\nbeta")
+    write(tmp_path, "acme/a.md", "# Two\nbeta", service="api")
     index_corpus(tmp_path / "knowledge", tmp_path / "index", embeddings)
     assert ids(search.retrieve(ask())) == ["a#two"]
 
@@ -211,3 +212,21 @@ def test_connection_is_closed_when_provider_is_down(tmp_path: Path) -> None:
         down.__traceback__ = None  # кадр `retrieve` держит соединение, и деструктор не сработал бы
         del search
         assert unclosed(caught) == []
+
+
+# Фильтр
+
+
+def test_all_services_with_shared(tmp_path: Path) -> None:
+    write(tmp_path, "acme/api.md", "# One\nalpha", service="api")
+    write(tmp_path, "acme/db.md", "# One\nbeta", service="db")
+    write(tmp_path, "acme/common.md", "# One\ngamma", service="shared")
+    found = retriever(tmp_path, marked(alpha=10, beta=20, gamma=30)).retrieve(ask(services=ALL_SERVICES))
+    assert ids(found) == ["api#one", "db#one", "common#one"]
+
+
+def test_top_k_and_order_hold_inside_the_scope(tmp_path: Path) -> None:
+    write(tmp_path, "acme/db.md", "# Zeta\nalpha\n# Alpha\nalpha\n# Beta\nalpha")
+    write(tmp_path, "acme/common.md", "# One\nbeta", service="shared")
+    query = ask(services=frozenset({"db"}), doc_type=DocType.RUNBOOK, top_k=2)
+    assert ids(retriever(tmp_path, marked(alpha=0, beta=30)).retrieve(query)) == ["db#alpha", "db#beta"]
