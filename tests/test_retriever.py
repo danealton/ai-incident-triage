@@ -10,6 +10,8 @@ from typing import Any
 
 import pytest
 from fakes import ACME, GLOBEX, FailingEmbeddings, FakeEmbeddings, ModelDown
+from hypothesis import given
+from hypothesis import strategies as st
 
 from triage.domain.knowledge import (
     ALL_SERVICES,
@@ -170,6 +172,7 @@ def test_search_shows_nothing(tmp_path: Path, caplog: pytest.LogCaptureFixture, 
     caplog.set_level(1)
     assert ids(search.retrieve(ask())) == ["a#one"]
     assert ids(search.retrieve(ask(services=frozenset({"db"}), doc_type=DocType.RUNBOOK))) == ["a#one"]
+    assert ids(search.retrieve(ask("What does alpha mean?"))) == ["a#one"]
     assert (caplog.records, *capsys.readouterr()) == ([], "", "")
 
 
@@ -292,3 +295,36 @@ def test_top_k_and_order_hold_inside_the_scope(tmp_path: Path) -> None:
     write(tmp_path, "acme/common.md", "# One\nbeta", service="shared")
     query = ask(services=frozenset({"db"}), doc_type=DocType.RUNBOOK, top_k=2)
     assert ids(retriever(tmp_path, marked(alpha=0, beta=30)).retrieve(query)) == ["db#alpha", "db#beta"]
+
+
+# Канал слов и слияние
+
+
+@pytest.mark.parametrize("question", ["ERR_POOL_42", "poo", "RR_POOL_429", "429_ERR"])
+def test_part_of_a_word_is_not_a_match(question: str, tmp_path: Path) -> None:
+    write(tmp_path, "acme/a.md", "# One\nnear ERR_POOL_429")
+    found = retriever(tmp_path, marked(near=0)).retrieve(ask(question))
+    assert [(chunk.chunk_id, chunk.score) for chunk in found] == [("a#one", 1 / 61)]
+
+
+@pytest.mark.parametrize("question", ["???", "_", " ", '"', "* - ^ :"])
+def test_question_without_words_uses_vectors_only(question: str, tmp_path: Path) -> None:
+    write(tmp_path, "acme/a.md", "# One\nnear")
+    found = retriever(tmp_path, marked(near=0)).retrieve(ask(question))
+    assert [(chunk.chunk_id, chunk.score) for chunk in found] == [("a#one", 1 / 61)]
+
+
+@pytest.fixture(scope="module")
+def searched(tmp_path_factory: pytest.TempPathFactory) -> SqliteHybridRetriever:
+    root = tmp_path_factory.mktemp("any-question")
+    write(root, "acme/a.md", "# One\nnear pool AND OR NOT NEAR")
+    write(root, "acme/b.md", "# One\nnear pool", service="api")
+    return retriever(root, marked(near=0))
+
+
+SYNTAX = st.sampled_from(['"', "AND", "OR", "NOT", "NEAR(", ")", "*", "^", ":", "-", "pool", "content"])
+
+
+@given(st.text(min_size=1, max_size=1000) | st.lists(SYNTAX, min_size=1, max_size=50).map(" ".join))
+def test_any_question_is_searched_in_the_scope(searched: SqliteHybridRetriever, question: str) -> None:
+    assert ids(searched.retrieve(ask(question, services=frozenset({"db"})))) == ["a#one"]
