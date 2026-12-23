@@ -52,6 +52,8 @@ class Settings(BaseSettings):
     ] = AnyHttpUrl(
         "http://localhost:11434/v1"
     )
+    embedding_base_url: AnyHttpUrl = AnyHttpUrl("http://stub.invalid")
+    knowledge_dir: str | None = "stub"
     llm_model: str = Field(default="qwen3:8b", min_length=1)
     # inf отменил бы защиту от зависшей модели.
     llm_timeout_seconds: float = Field(default=60, gt=0, allow_inf_nan=False)

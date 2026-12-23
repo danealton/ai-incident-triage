@@ -211,6 +211,8 @@
   - `log_level: Literal['debug', 'info', 'warning', 'error'] = 'info'`
   - `triager: TriagerKind = TriagerKind.HEURISTIC`
   - `llm_base_url: Annotated[AnyHttpUrl, AfterValidator(_without_credentials), AfterValidator(_without_query)] = AnyHttpUrl('http://localhost:11434/v1')`
+  - `embedding_base_url: AnyHttpUrl = AnyHttpUrl('http://stub.invalid')`
+  - `knowledge_dir: str | None = 'stub'`
   - `llm_model: str = Field(default='qwen3:8b', min_length=1)`
   - `llm_timeout_seconds: float = Field(default=60, gt=0, allow_inf_nan=False)`
   - `llm_max_tokens: int = Field(default=1000, ge=1, le=8192)`

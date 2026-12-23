@@ -71,6 +71,7 @@ def test_validation_error_does_not_echo_key_from_environment(
     assert ("llm_api_key" in str(error.value), INVALID_KEY in str(error.value)) == (True, False)
 
 
+@pytest.mark.parametrize("field", ["llm_base_url", "embedding_base_url"])
 @pytest.mark.parametrize(
     "url",
     [
@@ -83,14 +84,20 @@ def test_validation_error_does_not_echo_key_from_environment(
     ],
 )
 def test_validation_error_does_not_echo_base_url_secrets(
-    url: str, monkeypatch: pytest.MonkeyPatch
+    url: str,
+    field: str,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setenv("TRIAGE_LLM_BASE_URL", url)
+    caplog.set_level(1)
+    monkeypatch.setenv(f"TRIAGE_{field.upper()}", url)
 
     with pytest.raises(ValidationError) as error:
         load()
 
-    assert ("llm_base_url" in str(error.value), "sk-secret" in str(error.value)) == (True, False)
+    shown = "".join(traceback.format_exception(error.value))
+    assert (rejected_fields(error.value), leaked_parts(("sk-secret",), shown, caplog, capsys)) == ([field], [])
 
 
 def test_base_url_credentials_error_points_to_key_setting(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -103,13 +110,29 @@ def test_base_url_credentials_error_points_to_key_setting(monkeypatch: pytest.Mo
     assert "Value error, credentials in URL are not allowed, use TRIAGE_LLM_API_KEY" in str(error.value)
 
 
-def test_base_url_query_error_explains_why(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setenv("TRIAGE_LLM_BASE_URL", "https://h/v1?api-version=1")
+@pytest.mark.parametrize("credentials", ["user:pass", "user", ":pass"])
+def test_embedding_url_credentials_error_does_not_point_to_chat_key(
+    credentials: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Ключ чата на адрес эмбеддингов не уходит (спека 06, раздел 7): совет задать его был бы неверным.
+    monkeypatch.setenv("TRIAGE_EMBEDDING_BASE_URL", f"https://{credentials}@h/v1")
 
     with pytest.raises(ValidationError) as error:
         load()
 
-    assert QUERY_ERROR in str(error.value)
+    assert [detail["msg"] for detail in error.value.errors()] == [
+        "Value error, credentials in URL are not allowed: embeddings are called without a key"
+    ]
+
+
+@pytest.mark.parametrize("name", ["LLM_BASE_URL", "EMBEDDING_BASE_URL"])
+def test_base_url_query_error_explains_why(name: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(f"TRIAGE_{name}", "https://h/v1?api-version=1")
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    assert [detail["msg"] for detail in error.value.errors()] == [QUERY_ERROR]
 
 
 @pytest.mark.parametrize(
@@ -129,6 +152,18 @@ def test_base_url_query_error_explains_why(monkeypatch: pytest.MonkeyPatch) -> N
         ("LLM_BASE_URL", "https://h/v1?"),
         ("LLM_BASE_URL", "https://h/v1#frag"),
         ("LLM_BASE_URL", "https://h/v1#"),
+        ("EMBEDDING_BASE_URL", "ftp://h"),
+        ("EMBEDDING_BASE_URL", "localhost:11434"),
+        ("EMBEDDING_BASE_URL", ""),
+        ("EMBEDDING_BASE_URL", "https://user:pass@h/v1"),
+        ("EMBEDDING_BASE_URL", "https://user@h/v1"),
+        ("EMBEDDING_BASE_URL", "https://:pass@h/v1"),
+        ("EMBEDDING_BASE_URL", "https://h/v1?api-version=1"),
+        ("EMBEDDING_BASE_URL", "https://h/v1?"),
+        ("EMBEDDING_BASE_URL", "https://h/v1#frag"),
+        ("EMBEDDING_BASE_URL", "https://h/v1#"),
+        # Path("") — текущий каталог: индексы молча легли бы в него.
+        ("KNOWLEDGE_DIR", ""),
         ("LLM_MODEL", ""),
         ("LLM_API_KEY", ""),
         ("LLM_API_KEY", "   "),
@@ -176,6 +211,9 @@ def test_rejects_invalid_value_from_environment(
         ("llm_base_url", AnyHttpUrl("https://user:pass@h/v1")),
         ("llm_base_url", AnyHttpUrl("https://h/v1?api-version=1")),
         ("llm_base_url", AnyHttpUrl("https://h/v1#frag")),
+        ("embedding_base_url", AnyHttpUrl("https://user:pass@h/v1")),
+        ("embedding_base_url", AnyHttpUrl("https://h/v1?api-version=1")),
+        ("embedding_base_url", AnyHttpUrl("https://h/v1#frag")),
         ("llm_api_key", Secret(LONG + " ")),
     ],
 )
@@ -251,6 +289,33 @@ def test_default_base_url_keeps_its_path() -> None:
     assert str(load().llm_base_url) == "http://localhost:11434/v1"
 
 
+@pytest.mark.parametrize("chat_url", ["https://cloud.example/v1", "http://gpu:8000/v1"])
+def test_embedding_url_default_ignores_chat_url(chat_url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIAGE_LLM_BASE_URL", chat_url)
+
+    assert str(load().embedding_base_url) == "http://localhost:11434/v1"
+
+
+@pytest.mark.parametrize("url", ["http://embeddings:8080/v1", "https://embeddings.example/v1/"])
+def test_reads_embedding_url_from_environment(url: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIAGE_EMBEDDING_BASE_URL", url)
+
+    settings = load()
+
+    assert (str(settings.embedding_base_url), str(settings.llm_base_url)) == (url, "http://localhost:11434/v1")
+
+
+def test_knowledge_dir_is_unset_by_default() -> None:
+    assert load().knowledge_dir is None
+
+
+@pytest.mark.parametrize("value", ["i", "/var/lib/Triage index/", " i ", "~/i"])
+def test_reads_knowledge_dir_as_is(value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIAGE_KNOWLEDGE_DIR", value)
+
+    assert load().knowledge_dir == value
+
+
 def test_masks_valid_key_in_text_representations() -> None:
     settings = load(llm_api_key=VALID_KEY)
 
@@ -287,6 +352,17 @@ def test_env_example_loads_with_client_key() -> None:
 
     # reasoning_effort задан только в файле: отсутствующий `_env_file` pydantic-settings молча пропускает.
     assert (settings.llm_api_key, len(settings.api_keys), settings.llm_reasoning_effort) == (None, 1, "none")
+
+
+def test_env_example_sets_embedding_url_and_knowledge_dir() -> None:
+    settings = Settings(_env_file=".env.example")  # type: ignore[call-arg]
+
+    # Адрес совпадает с умолчанием: `model_fields_set` показывает, что он прочитан из файла.
+    assert (
+        "embedding_base_url" in settings.model_fields_set,
+        str(settings.embedding_base_url),
+        settings.knowledge_dir,
+    ) == (True, "http://localhost:11434/v1", "knowledge-index")
 
 
 def set_api_keys(monkeypatch: pytest.MonkeyPatch, *entries: tuple[str, str]) -> None:
