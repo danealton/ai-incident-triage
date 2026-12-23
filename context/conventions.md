@@ -71,7 +71,7 @@
 - Запуск: `make test`; перед коммитом — `make check` (без мутаций), перед пушем
   в PR — `make check-full` (с мутациями, его же гоняет CI).
 - Тесты тулинга лежат рядом с его кодом (`scripts/context_gen/`, `scripts/commit_msg/`,
-  `scripts/audit_ignore/`, `scripts/api_key/`, файлы `test_*.py`);
+  `scripts/audit_ignore/`, `scripts/api_key/`, `scripts/build_index/`, файлы `test_*.py`);
   `scripts/` в `pythonpath`, `testpaths` и путях ruff/mypy.
 - Гейты качества (скилл `refactoring`): цикломатическая сложность функции < 10
   (`ruff`, правило `C901`), покрытие строк и веток 100% (`make cov`), ни одного
@@ -88,7 +88,8 @@
   `nightly` со случайным seed и `make audit` по `main`.
 - Мутации — два инструмента, у каждого своя зона (`make mutants`):
   - `mutmut` — тела функций без декораторов: `src/triage`, генератор, проверка
-    сообщения коммита, разбор исключений `pip-audit`, выпуск ключа (`scripts/api_key`);
+    сообщения коммита, разбор исключений `pip-audit`, выпуск ключа (`scripts/api_key`),
+    индексация (`scripts/build_index`);
   - `cosmic-ray` — то, чего `mutmut` не видит: эндпоинты (функции с
     декораторами) и поля моделей на уровне класса — `src/triage/main.py`,
     `src/triage/domain/models.py`, `src/triage/domain/knowledge.py`, `src/triage/infrastructure/llm/schemas.py`,

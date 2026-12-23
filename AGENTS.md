@@ -83,7 +83,7 @@ Read it before writing the spec for a new week; remove an item in the PR that do
   application never import web frameworks, LLM SDKs, HTTP clients or DB libraries (list in `pyproject.toml`).
 - `make lint` / `make typecheck` / `make test` / `make docs-check` / `make dev` — individual steps.
 - `make cov` — tests under coverage (branches); fails below 100% for `src/triage`, `scripts/context_gen`,
-  `scripts/commit_msg`, `scripts/audit_ignore` and `scripts/api_key`.
+  `scripts/commit_msg`, `scripts/audit_ignore`, `scripts/api_key` and `scripts/build_index`.
 - `make mutants` — mutation testing (`mutmut`, plus `cosmic-ray` for endpoints and model fields); fails on any surviving mutant.
   Stop Ollama first (also before a push: `make check-full` runs it): some mutants call the default
   `localhost:11434`, and a live model turns a fast refusal into a timeout.
@@ -96,6 +96,8 @@ Read it before writing the spec for a new week; remove an item in the PR that do
 - `make docs` — regenerate `context/` after code changes.
 - `make api-key TENANT=…` — print a new client key and its `TRIAGE_API_KEYS` entry (`scripts/api_key`);
   it never edits `.env`.
+- `make index` — build knowledge base indexes from `knowledge/` into `TRIAGE_KNOWLEDGE_DIR` (`scripts/build_index`);
+  needs `.env` and Ollama with `nomic-embed-text`. No gate depends on it.
 - Prefer `rtk`-wrapped commands to save tokens: `rtk pytest`, `rtk mypy`, `rtk git`, `rtk gh`.
 
 ## Behaviour rules
