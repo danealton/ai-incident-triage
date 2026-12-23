@@ -17,6 +17,7 @@ from triage.domain.knowledge import (
     DocType,
     RetrievedChunk,
     SearchQuery,
+    ServiceScope,
 )
 from triage.infrastructure.retrieval.index import index_corpus
 from triage.infrastructure.retrieval.retriever import SqliteHybridRetriever
@@ -217,12 +218,73 @@ def test_connection_is_closed_when_provider_is_down(tmp_path: Path) -> None:
 # Фильтр
 
 
+def places(chunks: list[RetrievedChunk]) -> list[tuple[int, str]]:
+    """Выдача по порядку с местами, восстановленными из счёта единственного канала: место до фильтра было бы больше."""
+    return [(round(1 / chunk.score) - 60, chunk.chunk_id) for chunk in chunks]
+
+
+@pytest.mark.parametrize(
+    ("services", "found"),
+    [
+        pytest.param({"db"}, ["common#one", "db#one"], id="one"),
+        pytest.param({"db", "web"}, ["web#one", "common#one", "db#one"], id="two"),
+        pytest.param({"db", "billing"}, ["common#one", "db#one"], id="one-is-not-in-index"),
+        pytest.param({"billing"}, ["common#one"], id="not-in-index"),
+    ],
+)
+def test_only_services_of_the_scope_and_shared(services: set[str], found: list[str], tmp_path: Path) -> None:
+    """Чужих чанков больше, чем мест в канале, все ближе своих; имена чужих похожи на имя из области."""
+    write(tmp_path, "acme/api.md", "\n".join(f"# {number}\nnear" for number in range(21)), service="api")
+    write(tmp_path, "acme/longer.md", "# One\nnear", service="db-old")
+    write(tmp_path, "acme/shorter.md", "# One\nnear", service="b")
+    write(tmp_path, "acme/web.md", "# One\nmiddle", service="web")
+    write(tmp_path, "acme/common.md", "# One\nfar", service="shared")
+    write(tmp_path, "acme/db.md", "# One\nfarthest", service="db")
+    search = retriever(tmp_path, marked(near=0, middle=30, far=45, farthest=60))
+    assert places(search.retrieve(ask(services=frozenset(services)))) == list(enumerate(found, start=1))
+
+
 def test_all_services_with_shared(tmp_path: Path) -> None:
     write(tmp_path, "acme/api.md", "# One\nalpha", service="api")
     write(tmp_path, "acme/db.md", "# One\nbeta", service="db")
     write(tmp_path, "acme/common.md", "# One\ngamma", service="shared")
     found = retriever(tmp_path, marked(alpha=10, beta=20, gamma=30)).retrieve(ask(services=ALL_SERVICES))
     assert ids(found) == ["api#one", "db#one", "common#one"]
+
+
+def test_no_service_and_no_shared_gives_nothing(tmp_path: Path) -> None:
+    write(tmp_path, "acme/api.md", "# One\nalpha", service="api")
+    assert retriever(tmp_path, marked(alpha=0)).retrieve(ask(services=frozenset({"db"}))) == []
+
+
+@pytest.mark.parametrize(("doc_type", "other"), [("runbook", "incident"), ("incident", "runbook")])
+@pytest.mark.parametrize(
+    ("services", "found"),
+    [(frozenset({"db"}), ["common#one", "db#one"]), (ALL_SERVICES, ["api#one", "common#one", "db#one"])],
+    ids=["scope", "all"],
+)
+def test_only_documents_of_the_type(services: ServiceScope, found: list[str], doc_type: str, other: str, tmp_path: Path) -> None:
+    """Чанков другого типа больше, чем мест в канале, и они ближе — в том числе из `shared`."""
+    write(tmp_path, "acme/other.md", "\n".join(f"# {number}\nnear" for number in range(21)), doc_type=other)
+    write(tmp_path, "acme/common-other.md", "# One\nnear", service="shared", doc_type=other)
+    write(tmp_path, "acme/api.md", "# One\nmiddle", service="api", doc_type=doc_type)
+    write(tmp_path, "acme/common.md", "# One\nfar", service="shared", doc_type=doc_type)
+    write(tmp_path, "acme/db.md", "# One\nfarthest", doc_type=doc_type)
+    search = retriever(tmp_path, marked(near=0, middle=30, far=45, farthest=60))
+    assert places(search.retrieve(ask(services=services, doc_type=doc_type))) == list(enumerate(found, start=1))
+
+
+def test_scope_belongs_to_one_question(tmp_path: Path) -> None:
+    """Ни область, ни тип, ни список сервисов тенанта не остаются в экземпляре."""
+    write(tmp_path, "acme/api.md", "# One\nalpha", service="api")
+    write(tmp_path, "acme/db.md", "# One\nalpha", service="db")
+    write(tmp_path, "globex/web.md", "# One\nalpha", service="web")
+    search = retriever(tmp_path, marked(alpha=0))
+    scopes = [frozenset({"api"}), frozenset({"db"}), ALL_SERVICES]
+    assert [ids(search.retrieve(ask(services=scope))) for scope in scopes] == [["api#one"], ["db#one"], ["api#one", "db#one"]]
+    assert ids(search.retrieve(ask(tenant=GLOBEX, services=ALL_SERVICES))) == ["web#one"]
+    assert ids(search.retrieve(ask(doc_type=DocType.INCIDENT))) == []
+    assert ids(search.retrieve(ask(doc_type=DocType.RUNBOOK))) == ["api#one", "db#one"]
 
 
 def test_top_k_and_order_hold_inside_the_scope(tmp_path: Path) -> None:
