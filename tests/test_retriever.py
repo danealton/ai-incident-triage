@@ -300,11 +300,166 @@ def test_top_k_and_order_hold_inside_the_scope(tmp_path: Path) -> None:
 # Канал слов и слияние
 
 
+def numbered(marks: int, mark: str) -> str:
+    """Разделы `n01`, `n02`, … с одним словом в каждом: при равных местах порядок — по номеру."""
+    return "\n".join(f"# n{number:02}\n{mark}" for number in range(1, marks + 1))
+
+
+def test_question_word_adds_its_place(tmp_path: Path) -> None:
+    write(tmp_path, "acme/a.md", "# One\nnear\n# Two\nfar pool")
+    found = retriever(tmp_path, marked(near=0, far=30)).retrieve(ask("pool"))
+    assert [(chunk.chunk_id, chunk.score) for chunk in found] == [("a#two", 1 / 62 + 1 / 61), ("a#one", 1 / 61)]
+
+
+def test_error_code_finds_its_chunk_and_not_the_next_code(tmp_path: Path) -> None:
+    """Слова вокруг кода в чанке не встречаются: одного совпадения достаточно."""
+    write(tmp_path, "acme/a.md", "# One\nnear ERR_POOL_430\n# Two\nfar ERR_POOL_429")
+    found = retriever(tmp_path, marked(near=0, far=30)).retrieve(ask("what does ERR_POOL_429 mean?"))
+    assert [(chunk.chunk_id, chunk.score) for chunk in found] == [("a#two", 1 / 62 + 1 / 61), ("a#one", 1 / 61)]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        pytest.param("connection", id="stem"),
+        pytest.param("CONNECTIONS", id="case"),
+        pytest.param("handbook", id="title"),
+        pytest.param("naïve", id="diacritics"),
+        pytest.param("пул", id="cyrillic"),
+        pytest.param(" ".join(f"w{number}" for number in range(150)) + " s3", id="last-of-many"),
+        pytest.param("s3" + " zebra" * 150, id="first-of-many"),
+        pytest.param("zebra-s3-quagga", id="hyphens"),
+        pytest.param("503", id="number"),
+        pytest.param("not", id="stop-word"),
+        pytest.param('"connections" AND zebra', id="syntax"),
+    ],
+)
+def test_word_is_found(question: str, tmp_path: Path) -> None:
+    write(tmp_path, "acme/a.md", "# One\nnear")
+    write(tmp_path, "acme/b.md", "# Two\nfar naïve пул s3 503 not connections", title="Handbook")
+    found = retriever(tmp_path, marked(near=0, far=30)).retrieve(ask(question))
+    assert [(chunk.chunk_id, chunk.score) for chunk in found] == [("b#two", 1 / 62 + 1 / 61), ("a#one", 1 / 61)]
+
+
 @pytest.mark.parametrize("question", ["ERR_POOL_42", "poo", "RR_POOL_429", "429_ERR"])
 def test_part_of_a_word_is_not_a_match(question: str, tmp_path: Path) -> None:
     write(tmp_path, "acme/a.md", "# One\nnear ERR_POOL_429")
     found = retriever(tmp_path, marked(near=0)).retrieve(ask(question))
     assert [(chunk.chunk_id, chunk.score) for chunk in found] == [("a#one", 1 / 61)]
+
+
+def test_chunk_with_more_matches_is_first_among_words(tmp_path: Path) -> None:
+    write(tmp_path, "acme/a.md", "# One\nnear pool words words\n# Two\nfar pool pool pool")
+    found = retriever(tmp_path, marked(near=0, far=30)).retrieve(ask("pool"))
+    assert [(chunk.chunk_id, chunk.score) for chunk in found] == [
+        ("a#one", 1 / 61 + 1 / 62),
+        ("a#two", 1 / 62 + 1 / 61),
+    ]
+
+
+def test_words_of_a_question_share_one_ranking(tmp_path: Path) -> None:
+    """Совпали оба слова — это одно место в канале, а не два; порядок — общий `bm25`, а не порядок слов."""
+    write(tmp_path, "acme/a.md", "# One\nnear pool pool\n# Two\nfar pool timeout")
+    found = retriever(tmp_path, marked(near=0, far=30)).retrieve(ask("pool timeout"))
+    assert {chunk.chunk_id: chunk.score for chunk in found} == {"a#one": 1 / 61 + 1 / 62, "a#two": 1 / 62 + 1 / 61}
+
+
+def test_words_belong_to_one_question(tmp_path: Path) -> None:
+    write(tmp_path, "acme/a.md", "# One\nnear pool\n# Two\nnear timeout")
+    search = retriever(tmp_path, marked(near=0))
+    assert [ids(search.retrieve(ask(word))) for word in ("timeout", "pool")] == [["a#two", "a#one"], ["a#one", "a#two"]]
+
+
+def test_chunk_found_only_by_word_is_whole(tmp_path: Path) -> None:
+    """Канал векторов занят ближними; `top_k` действует и на слитую выдачу."""
+    write(tmp_path, "acme/a.md", numbered(20, "near"))
+    write(
+        tmp_path, "acme/b.md", "# Recovery\n## Restart\ntarget", title="Pool guide", service="pg-pool", doc_type="incident"
+    )
+    found = retriever(tmp_path, marked(near=0, target=60)).retrieve(ask("target", top_k=2))
+    assert ids(found) == ["a#n01", "b#restart"]
+    assert found[1] == RetrievedChunk(
+        chunk_id="b#restart",
+        doc_id="b",
+        content="[Doc: Pool guide | Section: Recovery > Restart | Service: pg-pool]\ntarget",
+        score=1 / 61,
+        metadata=ChunkMetadata(
+            title="Pool guide", section="Recovery > Restart", service="pg-pool", doc_type=DocType.INCIDENT
+        ),
+    )
+
+
+def test_equal_word_matches_are_ordered_by_id(tmp_path: Path) -> None:
+    """Места в канале векторов — обратные `chunk_id`: места в канале слов видны по счёту."""
+    write(tmp_path, "acme/a.md", "# Two\nmiddle pool\n# Six\nfar pool")
+    write(tmp_path, "acme/b.md", "# One\nnear pool")
+    found = retriever(tmp_path, marked(near=0, middle=30, far=60)).retrieve(ask("pool"))
+    assert {chunk.chunk_id: chunk.score for chunk in found} == {
+        "a#six": 1 / 63 + 1 / 61,
+        "a#two": 1 / 62 + 1 / 62,
+        "b#one": 1 / 61 + 1 / 63,
+    }
+
+
+def test_twentieth_place_counts_and_the_next_does_not(tmp_path: Path) -> None:
+    """Канал векторов: `target` за 19 или за 20 ближними; в канале слов он единственный."""
+    embeddings = marked(near=0, target=60)
+    scores = []
+    for count in (19, 20):
+        write(tmp_path, "acme/a.md", numbered(count, "near"))
+        write(tmp_path, "acme/b.md", "# One\ntarget")
+        found = {chunk.chunk_id: chunk.score for chunk in retriever(tmp_path, embeddings).retrieve(ask("target"))}
+        scores.append(found.get("b#one"))
+    assert scores == [1 / 80 + 1 / 61, 1 / 61]
+
+
+def test_twentieth_word_match_counts_and_the_next_does_not(tmp_path: Path) -> None:
+    """Канал слов: `b` за 19 или за 20 равными, потому что `chunk_id` больше. Их места в канале векторов заняты другими."""
+    embeddings = marked(near=0, middle=30, far=60)
+    write(tmp_path, "acme/b.md", "# n01\nnear pool")
+    write(tmp_path, "acme/c.md", numbered(20, "middle"))
+    scores = []
+    for count in (19, 20):
+        write(tmp_path, "acme/a.md", numbered(count, "far pool"))
+        found = {chunk.chunk_id: chunk.score for chunk in retriever(tmp_path, embeddings).retrieve(ask("pool"))}
+        scores.append(found["b#n01"])
+    assert scores == [1 / 61 + 1 / 80, 1 / 61]
+
+
+@pytest.mark.parametrize(
+    ("services", "found"),
+    [
+        pytest.param(frozenset({"db"}), {"common#one": 1 / 61 + 1 / 62, "db#one": 1 / 62 + 1 / 61}, id="scope"),
+        pytest.param(
+            ALL_SERVICES, {"api#one": 1 / 61 + 1 / 63, "common#one": 1 / 62 + 1 / 62, "db#one": 1 / 63 + 1 / 61}, id="all"
+        ),
+    ],
+)
+def test_words_are_searched_in_the_scope(services: ServiceScope, found: dict[str, float], tmp_path: Path) -> None:
+    """Места в канале слов обратны местам в канале векторов: `db` короче, и слово в нём чаще."""
+    write(tmp_path, "acme/api.md", "# One\nnear pool filler filler filler filler filler filler", service="api")
+    write(tmp_path, "acme/common.md", "# One\nmiddle pool filler filler", service="shared")
+    write(tmp_path, "acme/db.md", "# One\nfar pool pool pool", service="db")
+    search = retriever(tmp_path, marked(near=0, middle=30, far=60))
+    assert {chunk.chunk_id: chunk.score for chunk in search.retrieve(ask("pool", services=services))} == found
+
+
+@pytest.mark.parametrize(
+    ("foreign", "services"),
+    [
+        pytest.param({"service": "api"}, frozenset({"db"}), id="service"),
+        pytest.param({"doc_type": "incident"}, frozenset({"db"}), id="type"),
+        pytest.param({"doc_type": "incident", "service": "shared"}, frozenset({"db"}), id="type-of-shared"),
+        pytest.param({"doc_type": "incident"}, ALL_SERVICES, id="type-of-all"),
+    ],
+)
+def test_foreign_word_matches_take_no_places(foreign: dict[str, str], services: ServiceScope, tmp_path: Path) -> None:
+    """Чужих совпадений больше, чем мест в канале, и в каждом слово чаще, чем в своём."""
+    write(tmp_path, "acme/a.md", numbered(21, "near pool pool pool"), **foreign)
+    write(tmp_path, "acme/b.md", "# One\nfar pool filler filler filler")
+    query = ask("pool", services=services, doc_type=DocType.RUNBOOK)
+    found = retriever(tmp_path, marked(near=0, far=60)).retrieve(query)
+    assert [(chunk.chunk_id, chunk.score) for chunk in found] == [("b#one", 1 / 61 + 1 / 61)]
 
 
 @pytest.mark.parametrize("question", ["???", "_", " ", '"', "* - ^ :"])
