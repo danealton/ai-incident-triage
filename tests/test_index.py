@@ -680,3 +680,84 @@ def test_text_that_is_not_utf8_is_a_reading_error(statement: str, tmp_path: Path
 
     assert info.value.__notes__ == [str(path)]
     assert (embeddings.requests, path.read_bytes()) == ([], before)
+
+
+def test_previous_text_is_not_read(tmp_path: Path) -> None:
+    """Иначе ошибка чтения показала бы текст документа: SQLite вставляет в неё значение столбца."""
+    write(tmp_path, "acme/pool.md")
+    index(tmp_path, FakeEmbeddings())
+    change(tmp_path / "index" / "acme.sqlite", "UPDATE chunks SET content = CAST(X'FF' AS TEXT)")
+    embeddings = FakeEmbeddings()
+
+    index(tmp_path, embeddings)
+
+    assert embeddings.requests == []
+
+
+# Ушедшие тенанты: что удалять нельзя
+
+
+def remove(root: Path, tenant: str) -> None:
+    shutil.rmtree(root / "knowledge" / tenant)
+
+
+def two_tenants(root: Path) -> None:
+    for name in ["acme/pool.md", "globex/pool.md"]:
+        write(root, name)
+    index(root, FakeEmbeddings())
+
+
+def test_missing_corpus_removes_nothing(tmp_path: Path) -> None:
+    two_tenants(tmp_path)
+    shutil.rmtree(tmp_path / "knowledge")
+
+    with pytest.raises(FileNotFoundError):
+        index(tmp_path, FakeEmbeddings())
+
+    assert files(tmp_path) == ["acme.sqlite", "globex.sqlite"]
+
+
+def test_corpus_error_removes_nothing(tmp_path: Path) -> None:
+    two_tenants(tmp_path)
+    remove(tmp_path, "acme")
+    write(tmp_path, "globex/README.md")
+    (tmp_path / "index" / "acme.1.sqlite.tmp").touch()
+
+    with pytest.raises(CorpusError):
+        index(tmp_path, FakeEmbeddings())
+
+    assert files(tmp_path) == ["acme.1.sqlite.tmp", "acme.sqlite", "globex.sqlite"]
+
+
+WITHOUT_LABEL = {name: how for name, how in NOT_AN_INDEX.items() if name not in ("no-chunks", "no-vector")}
+
+
+@pytest.mark.parametrize("how", WITHOUT_LABEL.values(), ids=WITHOUT_LABEL)
+def test_foreign_file_without_tenant_is_not_removed(how: list[str] | bytes, tmp_path: Path) -> None:
+    two_tenants(tmp_path)
+    remove(tmp_path, "globex")
+    path = tmp_path / "index" / "globex.sqlite"
+    spoil(path, how)
+    before = path.read_bytes()
+
+    index(tmp_path, FakeEmbeddings())
+
+    assert path.read_bytes() == before
+
+
+def test_files_that_only_look_like_ours_are_not_removed(tmp_path: Path) -> None:
+    two_tenants(tmp_path)
+    remove(tmp_path, "globex")
+    ours = tmp_path / "index" / "globex.sqlite"
+    (tmp_path / "index" / "nested").mkdir()
+    kept = [
+        "backup.sqlite", "globex.old.sqlite", "globex.db", "globex.sqlite.bak", "nested/globex.sqlite", "nested/globex.1.sqlite.tmp",
+        "backup.sqlite.tmp", "backup-2026.sqlite.tmp", "Globex.1.sqlite.tmp", "globex.x.sqlite.tmp", "globex.1.sqlite.tmp.bak",
+        f"{'a' * 51}.1.sqlite.tmp",
+    ]  # fmt: skip
+    for name in kept:
+        shutil.copy(ours, tmp_path / "index" / name)
+
+    index(tmp_path, FakeEmbeddings())
+
+    assert [name for name in kept if not (tmp_path / "index" / name).exists()] == []
