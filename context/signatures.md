@@ -404,17 +404,30 @@
 | :--- | :--- | :--- | :--- |
 | `read_corpus` | `read_corpus(corpus: Path) -> dict[Tenant, list[Chunk]]` | — | L12 |
 
-## `triage.infrastructure.retrieval.index` — [src/triage/infrastructure/retrieval/index.py](../src/triage/infrastructure/retrieval/index.py)
+## `triage.infrastructure.retrieval.database` — [src/triage/infrastructure/retrieval/database.py](../src/triage/infrastructure/retrieval/database.py)
 
-### Классы
+### Объекты модуля
 
-- **`class IndexingError(ValueError)`** (L36) — Индекс не построен. В тексте — тенант или файл и причина, без текста документов.
+- `FORMAT = 1`
+- `LABEL = 'SELECT tenant, model, format FROM meta'`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `index_corpus` | `index_corpus(corpus: Path, index_dir: Path, embeddings: EmbeddingPort) -> None` | — | L40 |
+| `open_index` | `open_index(path: Path) -> closing[sqlite3.Connection]` | — | L11 |
+
+## `triage.infrastructure.retrieval.index` — [src/triage/infrastructure/retrieval/index.py](../src/triage/infrastructure/retrieval/index.py)
+
+### Классы
+
+- **`class IndexingError(ValueError)`** (L35) — Индекс не построен. В тексте — тенант или файл и причина, без текста документов.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `index_corpus` | `index_corpus(corpus: Path, index_dir: Path, embeddings: EmbeddingPort) -> None` | — | L39 |
 
 ## `triage.main` — [src/triage/main.py](../src/triage/main.py)
 

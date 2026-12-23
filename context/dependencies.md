@@ -33,6 +33,7 @@ graph LR
     triage_infrastructure_retrieval["triage.infrastructure.retrieval"]
     triage_infrastructure_retrieval_chunking["triage.infrastructure.retrieval.chunking"]
     triage_infrastructure_retrieval_corpus["triage.infrastructure.retrieval.corpus"]
+    triage_infrastructure_retrieval_database["triage.infrastructure.retrieval.database"]
     triage_infrastructure_retrieval_index["triage.infrastructure.retrieval.index"]
     triage_main["triage.main"]
     triage_application_service --> triage_domain
@@ -82,6 +83,7 @@ graph LR
     triage_infrastructure_retrieval_index --> triage_domain_ports
     triage_infrastructure_retrieval_index --> triage_infrastructure_retrieval_chunking
     triage_infrastructure_retrieval_index --> triage_infrastructure_retrieval_corpus
+    triage_infrastructure_retrieval_index --> triage_infrastructure_retrieval_database
     triage_main --> triage_application_service
     triage_main --> triage_domain_errors
     triage_main --> triage_domain_events

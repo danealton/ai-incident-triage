@@ -15,8 +15,8 @@ from triage.domain.models import Tenant
 from triage.domain.ports import EmbeddingPort
 from triage.infrastructure.retrieval.chunking import Chunk
 from triage.infrastructure.retrieval.corpus import read_corpus
+from triage.infrastructure.retrieval.database import FORMAT, LABEL, open_index
 
-_FORMAT = 1  # схема таблиц и вид вектора; сменились — поднять
 _SCHEMA = """
 CREATE TABLE meta (tenant TEXT, model TEXT, dimension INTEGER, format INTEGER);
 CREATE TABLE chunks (
@@ -25,7 +25,6 @@ CREATE TABLE chunks (
 );
 CREATE VIRTUAL TABLE chunks_fts USING fts5(content, tokenize = 'porter unicode61');
 """
-_LABEL = "SELECT tenant, model, format FROM meta"
 _VECTORS = "SELECT content_hash, vector FROM chunks"
 _LEFTOVER = re.compile(r"[a-z0-9-]{1,50}\.[0-9]+\.sqlite\.tmp")
 _ADD_LABEL = "INSERT INTO meta VALUES (?, ?, ?, ?)"
@@ -56,14 +55,14 @@ def _remove_outdated(index_dir: Path, tenants: Container[str]) -> None:
         if _LEFTOVER.fullmatch(path.name):
             path.unlink()
         elif path.suffix == ".sqlite" and path.stem not in tenants:
-            label = _read(path, _LABEL)
+            label = _read(path, LABEL)
             if label and label[0][0] == path.stem:
                 path.unlink()
 
 
 def _vectors(path: Path, tenant: Tenant, chunks: list[Chunk], embeddings: EmbeddingPort) -> list[array[float]]:
     """Векторы чанков: из прежнего файла тенанта, а каких там нет — от провайдера."""
-    vectors = _known_vectors(path, (tenant, embeddings.model, _FORMAT))
+    vectors = _known_vectors(path, (tenant, embeddings.model, FORMAT))
     missing = [chunk.content for chunk in chunks if _hash(chunk.content) not in vectors]
     if missing:
         embedded = [_unit(tenant, vector) for vector in embeddings.embed_documents(missing)]
@@ -79,7 +78,7 @@ def _vectors(path: Path, tenant: Tenant, chunks: list[Chunk], embeddings: Embedd
 def _known_vectors(path: Path, label: tuple[Tenant, str, int]) -> dict[str, array[float]]:
     if not path.exists():
         return {}
-    found = _read(path, _LABEL)
+    found = _read(path, LABEL)
     if not found:
         raise IndexingError(f"{path.name}: not an index")
     if found != [label]:
@@ -93,8 +92,7 @@ def _known_vectors(path: Path, label: tuple[Tenant, str, int]) -> dict[str, arra
 def _read(path: Path, sql: str) -> list[Any] | None:
     """Строки файла индекса; `None` — файл не база или в нём нет нужных таблиц и столбцов."""
     try:
-        uri = f"{path.absolute().as_uri()}?mode=ro"
-        with closing(sqlite3.connect(uri, uri=True)) as db:  # pragma: no mutate — в этой сборке SQLite URI включён и без флага
+        with open_index(path) as db:
             return db.execute(sql).fetchall()
     except sqlite3.DatabaseError as error:
         # Код есть только у ошибок самой SQLite: у «Could not decode to UTF-8» его нет.
@@ -116,7 +114,7 @@ def _database(tenant: Tenant, model: str, chunks: list[Chunk], vectors: list[arr
     """Файл базы собирается в памяти: у недописанной базы на диске остался бы журнал."""
     with closing(sqlite3.connect(":memory:")) as db:
         db.executescript(_SCHEMA)
-        db.execute(_ADD_LABEL, (tenant, model, len(vectors[0]), _FORMAT))
+        db.execute(_ADD_LABEL, (tenant, model, len(vectors[0]), FORMAT))
         for number, (chunk, vector) in enumerate(zip(chunks, vectors), start=1):
             db.execute(_ADD_CHUNK, (number, *chunk, _hash(chunk.content), vector.tobytes()))
             db.execute(_ADD_TEXT, (number, chunk.content))
