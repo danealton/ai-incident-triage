@@ -2,8 +2,12 @@
 
 import gc
 import math
+import sqlite3
+import traceback
 import warnings
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from threading import Barrier
 from typing import Any
@@ -13,6 +17,7 @@ from fakes import ACME, GLOBEX, FailingEmbeddings, FakeEmbeddings, ModelDown
 from hypothesis import given
 from hypothesis import strategies as st
 
+from triage.domain.errors import ModelError
 from triage.domain.knowledge import (
     ALL_SERVICES,
     ChunkMetadata,
@@ -483,3 +488,140 @@ SYNTAX = st.sampled_from(['"', "AND", "OR", "NOT", "NEAR(", ")", "*", "^", ":", 
 @given(st.text(min_size=1, max_size=1000) | st.lists(SYNTAX, min_size=1, max_size=50).map(" ".join))
 def test_any_question_is_searched_in_the_scope(searched: SqliteHybridRetriever, question: str) -> None:
     assert ids(searched.retrieve(ask(question, services=frozenset({"db"})))) == ["a#one"]
+
+
+# Отказы
+
+ASKED = "zebrasecret"  # слово вопроса: в ошибке, логе и выводе его быть не должно
+
+
+def change(root: Path, statement: str) -> None:
+    with closing(sqlite3.connect(root / "index" / "acme.sqlite")) as db:
+        db.executescript(statement)
+
+
+def indexed(root: Path) -> tuple[SqliteHybridRetriever, FakeEmbeddings]:
+    write(root, "acme/a.md", "# One\nalpha")
+    embeddings = marked(alpha=0)
+    return retriever(root, embeddings), embeddings
+
+
+def remove(root: Path) -> None:
+    (root / "index" / "acme.sqlite").unlink()
+
+
+def empty(root: Path) -> None:
+    (root / "index" / "acme.sqlite").write_bytes(b"")
+
+
+def garbage(root: Path) -> None:
+    (root / "index" / "acme.sqlite").write_bytes(b"not a database, but long enough to have a header" * 10)
+
+
+def directory(root: Path) -> None:
+    remove(root)
+    (root / "index" / "acme.sqlite").mkdir()
+
+
+def changed(statement: str) -> Callable[[Path], None]:
+    return lambda root: change(root, statement)
+
+
+def corrupt(root: Path) -> None:
+    """Затёрта страница таблицы `chunks`: заголовок файла и метка целы."""
+    path = root / "index" / "acme.sqlite"
+    with closing(sqlite3.connect(path)) as db:
+        ((size,),) = db.execute("PRAGMA page_size")
+        ((page,),) = db.execute("SELECT rootpage FROM sqlite_master WHERE name = 'chunks'")
+    data = bytearray(path.read_bytes())
+    data[(page - 1) * size : page * size] = b"\xff" * size
+    path.write_bytes(data)
+
+
+WITHOUT_LABEL = {"empty": empty, "garbage": garbage, "directory": directory}
+BROKEN = WITHOUT_LABEL | {
+    "corrupt": corrupt,
+    "no-chunks": changed("DROP TABLE chunks"),
+    "no-words": changed("DROP TABLE chunks_fts"),
+    "not-utf8": changed("UPDATE chunks SET title = CAST(x'ff' AS TEXT)"),
+}
+
+
+def test_provider_error_passes_unchanged(tmp_path: Path) -> None:
+    indexed(tmp_path)
+    down = ModelDown("down")
+    embeddings = FailingEmbeddings(down)
+    with pytest.raises(ModelDown) as caught:
+        SqliteHybridRetriever(tmp_path / "index", embeddings).retrieve(ask())
+    assert caught.value is down
+    assert vars(down) == {}  # ни заметок, ни атрибутов
+    assert embeddings.questions == [QUESTION]
+
+
+def test_index_replaced_during_the_question_does_not_mix(tmp_path: Path) -> None:
+    """Оба канала читают файл, открытый до обращения к провайдеру."""
+    write(tmp_path, "acme/a.md", "# One\nalpha")
+
+    class Replacing(FakeEmbeddings):
+        def embed_query(self, text: str) -> list[float]:
+            write(tmp_path, "acme/a.md", "# Two\nalpha")
+            index_corpus(tmp_path / "knowledge", tmp_path / "index", self)
+            return super().embed_query(text)
+
+    embeddings = Replacing()
+    embeddings.query_vector, embeddings.marks = CLOSE, {"alpha": at(0)}
+    search = retriever(tmp_path, embeddings)
+    found = search.retrieve(ask("alpha"))
+    assert [(chunk.chunk_id, chunk.score) for chunk in found] == [("a#one", 1 / 61 + 1 / 61)]
+
+
+def untouched(root: Path) -> None:
+    """Файл цел: отказ — у провайдера или в его ответе."""
+
+
+FAILURES = BROKEN | {
+    "missing": remove,
+    "vector": untouched,
+    "provider": untouched,
+}
+
+
+def failing(root: Path, name: str) -> SqliteHybridRetriever:
+    """Ретривер, у которого следующий вопрос кончится отказом `name`."""
+    search, embeddings = indexed(root)
+    FAILURES[name](root)
+    if name == "vector":
+        embeddings.query_vector = []
+    return SqliteHybridRetriever(root / "index", FailingEmbeddings(ModelDown("down"))) if name == "provider" else search
+
+
+@pytest.mark.parametrize("name", FAILURES)
+def test_failure_does_not_show_the_question(
+    name: str, tmp_path: Path, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    search = failing(tmp_path, name)
+    caplog.set_level(1)
+    with pytest.raises((sqlite3.Error, ModelError)) as caught:
+        search.retrieve(ask(ASKED))
+    shown = [*traceback.format_exception(caught.value), repr(vars(caught.value)), *map(repr, map(vars, caplog.records))]
+    assert ASKED not in "".join([*shown, *capsys.readouterr()])
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("no-chunks", sqlite3.Error), ("garbage", sqlite3.Error)],
+    ids=["no-chunks", "garbage"],
+)
+def test_connection_is_closed_after_a_failure(name: str, expected: type[Exception], tmp_path: Path) -> None:
+    search = failing(tmp_path, name)
+    gc.collect()
+    failure: Exception | None = None
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        try:
+            search.retrieve(ask())
+        except (sqlite3.Error, ModelError) as error:
+            failure = error.with_traceback(None)  # кадр `retrieve` держит соединение
+        del search
+        assert unclosed(caught) == []
+    assert isinstance(failure, expected)
