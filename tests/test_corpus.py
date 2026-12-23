@@ -64,6 +64,59 @@ def test_long_document_with_long_name_is_read_whole(tmp_path: Path) -> None:
     assert read_corpus(tmp_path) == {ACME: chunk_document(doc_id, text)}
 
 
+# Предел модели эмбеддингов — 2048 токенов, лишнее она отрезает молча; предел чанка — 2000 символов вместе с шапкой.
+# Текст части — не длиннее 1500: длинным чанк делают название документа и заголовки. 1535 — всё, кроме них.
+FULL_PART = "б" * 1500
+LONG_NAME = "é" * 600
+
+
+def with_long_title(length: int) -> str:
+    return f"---\ntitle: {'é' * (length - 1535)}\nservice: db\ntype: runbook\n---\n# A\n{FULL_PART}\n"
+
+
+def with_long_heading(length: int) -> str:
+    return f"---\ntitle: T\nservice: db\ntype: runbook\n---\n# {'é' * (length - 1535)}\n{FULL_PART}\n"
+
+
+@pytest.mark.parametrize("text", [with_long_title(2000), with_long_heading(2000)], ids=["title", "heading"])
+def test_chunk_of_2000_characters_with_header_is_read(text: str, tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md", text)
+
+    chunks = read_corpus(tmp_path)[ACME]
+
+    # Символы, а не байты: буквы здесь двухбайтные.
+    assert ([len(chunk.content) for chunk in chunks], chunks) == ([2000], chunk_document("pool", text))
+
+
+def test_long_heading_with_short_text_is_read(tmp_path: Path) -> None:
+    text = f"{HEADER}# {'é' * 1900}\nShort.\n"
+    write(tmp_path, "acme/pool.md", text)
+
+    assert read_corpus(tmp_path) == {ACME: chunk_document("pool", text)}
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        with_long_title(2001),
+        with_long_heading(2001),
+        f"---\ntitle: {LONG_NAME}\nservice: db\ntype: runbook\n---\n{FULL_PART}\n",
+        f"{HEADER}# A\nShort.\n# {LONG_NAME}\n{FULL_PART}\n# B\nShort.\n",
+        f"{HEADER}# A\nShort.\n# B\nShort.\n# {LONG_NAME}\n{FULL_PART}\n",
+        f"{HEADER}# {LONG_NAME}\nShort.\n\n{FULL_PART}\n# B\nShort.\n",
+    ],
+    ids=["title", "heading", "intro", "middle", "last", "second-part"],
+)
+def test_rejects_chunk_longer_than_2000_characters(text: str, tmp_path: Path) -> None:
+    write(tmp_path, "acme/a.md", document("Text."))
+    write(tmp_path, "globex/a.md", document("Text."))
+    write(tmp_path, "globex/pool.md", text)
+    # Ошибка — первая по имени: до следующего документа чтение не доходит.
+    write(tmp_path, "globex/z.md", "no header")
+
+    assert str(corpus_error(tmp_path)) == "globex/pool.md: chunk longer than 2000 characters"
+
+
 def test_dot_names_are_skipped(tmp_path: Path) -> None:
     write(tmp_path, "acme/pool.md", document("Text."))
     for name in [".DS_Store", ".git/config", "acme/.DS_Store", "acme/.md", "acme/.draft.md", "acme/.obsidian/x.md"]:
@@ -249,8 +302,9 @@ def test_unreadable_path_is_an_error(name: str, tmp_path: Path) -> None:
         f"{HEADER}# A\n{MARK}".encode() + b"\xff",
         f"---\ntitle: {MARK}\nservice: *\ntype: runbook\n---\n# A\n{MARK}".encode(),
         f"---\ntitle: {MARK}\nservice: db\ntype: runbook\n---\n# {MARK}".encode(),
+        f"---\ntitle: {MARK}\nservice: db\ntype: runbook\n---\n# {MARK * 200}\n{MARK}".encode(),
     ],
-    ids=["not-utf-8", "chunker", "no-text"],
+    ids=["not-utf-8", "chunker", "no-text", "long-chunk"],
 )
 def test_error_does_not_carry_document_text(
     content: bytes, tmp_path: Path, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
