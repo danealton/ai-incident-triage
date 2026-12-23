@@ -2,6 +2,7 @@
 
 import hashlib
 from collections.abc import Generator, Sequence
+from threading import Barrier
 
 from triage.domain.errors import ModelError
 from triage.domain.events import TriageEvent
@@ -74,13 +75,21 @@ def events_of(triager: Triager, incident: Incident) -> tuple[list[TriageEvent], 
 
 
 class FakeEmbeddings:
-    """Вектор зависит от модели и текста; `requests` — тексты каждого вызова, `vectors` — ответ вместо вычисленного."""
+    """Вектор зависит от модели и текста; `requests` — тексты каждого вызова, `vectors` — ответ вместо вычисленного.
+
+    `marks` задаёт вектор документа по слову в его тексте, `query_vector` — вектор вопроса; `questions` — вопросы по порядку,
+    `meeting` — встреча одновременных вопросов.
+    """
 
     def __init__(self, model: str = "fake-embed/doc", dimension: int = 3) -> None:
         self.model = model
         self.dimension = dimension
         self.requests: list[list[str]] = []
         self.vectors: list[list[float]] | None = None
+        self.marks: dict[str, list[float]] = {}
+        self.query_vector: list[float] = [1.0, 0.0]
+        self.questions: list[str] = []
+        self.meeting: Barrier | None = None
 
     def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
         self.requests.append(list(texts))
@@ -88,12 +97,21 @@ class FakeEmbeddings:
 
     def vector(self, text: str) -> list[float]:
         """Не нормирован: норму обязана привести индексация."""
+        for mark, vector in self.marks.items():
+            if mark in text.split():
+                return vector
         digest = hashlib.sha256(f"{self.model}\n{text}".encode()).digest()
         return [float(byte + 1) for byte in digest[: self.dimension]]
 
+    def embed_query(self, text: str) -> list[float]:
+        self.questions.append(text)
+        if self.meeting:
+            self.meeting.wait(5)
+        return self.query_vector
+
 
 class FailingEmbeddings(FakeEmbeddings):
-    """Отвечает на первые `answers` запросов, затем бросает заданное исключение."""
+    """Отвечает на первые `answers` запросов документов, затем бросает заданное исключение; на вопрос — сразу."""
 
     def __init__(self, error: Exception, answers: int = 0) -> None:
         super().__init__()
@@ -104,3 +122,7 @@ class FailingEmbeddings(FakeEmbeddings):
         if len(self.requests) == self._answers:
             raise self._error
         return super().embed_documents(texts)
+
+    def embed_query(self, text: str) -> list[float]:
+        self.questions.append(text)
+        raise self._error

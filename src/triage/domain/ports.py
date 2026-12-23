@@ -1,9 +1,10 @@
-"""Порты домена: триажёр (AI-порт), репозиторий инцидентов и эмбеддинги."""
+"""Порты домена: триажёр (AI-порт), репозиторий инцидентов, эмбеддинги и поиск по базе знаний."""
 
 from collections.abc import Generator, Sequence
 from typing import Protocol
 
 from triage.domain.events import TriageEvent
+from triage.domain.knowledge import RetrievedChunk, SearchQuery
 from triage.domain.models import Incident, Tenant, TriageResult
 
 
@@ -36,3 +37,13 @@ class EmbeddingPort(Protocol):
 
     def embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
         """Векторы документов в порядке `texts`."""
+
+    def embed_query(self, text: str) -> Sequence[float]:
+        """Вектор вопроса в пространстве документов: модель может кодировать вопрос и документ по-разному."""
+
+
+class RetrieverPort(Protocol):
+    """Поиск по базе знаний тенанта."""
+
+    def retrieve(self, query: SearchQuery) -> list[RetrievedChunk]:
+        """До `top_k` фрагментов из области запроса, лучшие — первыми."""

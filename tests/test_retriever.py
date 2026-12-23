@@ -1,0 +1,213 @@
+"""Поиск по индексу тенанта. Индекс строит `index_corpus`, векторы задаёт фейк: место в канале известно заранее."""
+
+import gc
+import math
+import warnings
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from threading import Barrier
+from typing import Any
+
+import pytest
+from fakes import ACME, GLOBEX, FailingEmbeddings, FakeEmbeddings, ModelDown
+
+from triage.domain.knowledge import (
+    ALL_SERVICES,
+    ChunkMetadata,
+    DocType,
+    RetrievedChunk,
+    SearchQuery,
+)
+from triage.infrastructure.retrieval.index import index_corpus
+from triage.infrastructure.retrieval.retriever import SqliteHybridRetriever
+
+# Ни одного общего слова с корпусом и шапкой чанка: находит только канал векторов.
+QUESTION = "  Zebra quagga?\n"
+# Вектор вопроса — не вдоль оси: иначе хватило бы одной координаты документа, без самого вопроса.
+CLOSE = [2 / 3, 1 / 3, 2 / 3]
+
+
+def write(root: Path, name: str, body: str, title: str = "Postgres", service: str = "db", doc_type: str = "runbook") -> None:
+    path = root / "knowledge" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"---\ntitle: {title}\nservice: {service}\ntype: {doc_type}\n---\n{body}\n")
+
+
+def at(degrees: float) -> list[float]:
+    """Вектор под углом к `CLOSE`: чем меньше угол, тем выше место."""
+    along, across = math.cos(math.radians(degrees)), math.sin(math.radians(degrees)) / math.sqrt(2)
+    return [along * CLOSE[0] + across, along * CLOSE[1], along * CLOSE[2] - across]
+
+
+def retriever(root: Path, embeddings: FakeEmbeddings) -> SqliteHybridRetriever:
+    index_corpus(root / "knowledge", root / "index", embeddings)
+    return SqliteHybridRetriever(root / "index", embeddings)
+
+
+def marked(**degrees: float) -> FakeEmbeddings:
+    """Фейк, у которого чанк со словом `mark` стоит под своим углом к вопросу."""
+    embeddings = FakeEmbeddings()
+    embeddings.query_vector = CLOSE
+    embeddings.marks = {mark: at(angle) for mark, angle in degrees.items()}
+    return embeddings
+
+
+def ask(text: str = QUESTION, **fields: Any) -> SearchQuery:
+    values: dict[str, Any] = {"tenant": ACME, "services": ALL_SERVICES, "text": text} | fields
+    return SearchQuery(**values)
+
+
+def ids(chunks: list[RetrievedChunk]) -> list[str]:
+    return [chunk.chunk_id for chunk in chunks]
+
+
+# Канал векторов
+
+
+def test_chunk_is_returned_with_metadata_and_score(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md", "# Recovery\n## Restart\nalpha", title="Pool guide", service="pg-pool", doc_type="incident")
+    assert retriever(tmp_path, marked(alpha=0)).retrieve(ask()) == [
+        RetrievedChunk(
+            chunk_id="pool#restart",
+            doc_id="pool",
+            content="[Doc: Pool guide | Section: Recovery > Restart | Service: pg-pool]\nalpha",
+            score=1 / 61,
+            metadata=ChunkMetadata(
+                title="Pool guide", section="Recovery > Restart", service="pg-pool", doc_type=DocType.INCIDENT
+            ),
+        )
+    ]
+
+
+def test_closest_vector_is_first(tmp_path: Path) -> None:
+    """Порядок не совпадает ни с порядком вставки, ни с именами; у близких углов первым — больший id. Поля — свои у каждого."""
+    write(tmp_path, "acme/a.md", "# One\nalpha\n# Two\nbeta", title="First")
+    write(tmp_path, "acme/b.md", "# Three\ngamma\n# Four\ndelta", title="Second", service="api", doc_type="incident")
+    found = retriever(tmp_path, marked(alpha=80, beta=11, gamma=170, delta=10)).retrieve(ask())
+    assert [(chunk.chunk_id, chunk.score) for chunk in found] == [
+        ("b#four", 1 / 61),
+        ("a#two", 1 / 62),
+        ("a#one", 1 / 63),
+        ("b#three", 1 / 64),
+    ]
+    assert [(chunk.doc_id, chunk.content, *chunk.metadata.model_dump().values()) for chunk in found[:3]] == [
+        ("b", "[Doc: Second | Section: Four | Service: api]\ndelta", "Second", "Four", "api", DocType.INCIDENT),
+        ("a", "[Doc: First | Section: Two | Service: db]\nbeta", "First", "Two", "db", DocType.RUNBOOK),
+        ("a", "[Doc: First | Section: One | Service: db]\nalpha", "First", "One", "db", DocType.RUNBOOK),
+    ]
+
+
+def test_equal_vectors_are_ordered_by_id(tmp_path: Path) -> None:
+    """Ни порядок вставки, ни обратный, ни порядок разделов."""
+    write(tmp_path, "acme/a.md", "# Zeta\nalpha\n# Alpha\nalpha")
+    write(tmp_path, "acme/b.md", "# Beta\nalpha")
+    assert ids(retriever(tmp_path, marked(alpha=20)).retrieve(ask())) == ["a#alpha", "a#zeta", "b#beta"]
+
+
+@pytest.mark.parametrize(("fields", "count"), [({"top_k": 1}, 1), ({}, 5), ({"top_k": 10}, 10)], ids=["1", "default", "10"])
+def test_no_more_than_top_k_chunks(fields: dict[str, Any], count: int, tmp_path: Path) -> None:
+    marks = [f"m{number}" for number in range(11)]
+    write(tmp_path, "acme/a.md", "\n".join(f"# {mark}\n{mark}" for mark in marks))
+    angles = {mark: 100.0 - 5 * number for number, mark in enumerate(marks)}
+    found = retriever(tmp_path, marked(**angles)).retrieve(ask(**fields))
+    assert ids(found) == [f"a#{mark}" for mark in reversed(marks)][:count]
+
+
+@pytest.mark.parametrize("question", [QUESTION, "z" * 999 + "q"], ids=["spaces", "longest"])
+def test_question_is_embedded_once_and_unchanged(question: str, tmp_path: Path) -> None:
+    write(tmp_path, "acme/a.md", "# One\nalpha")
+    embeddings = marked(alpha=0)
+    search = retriever(tmp_path, embeddings)
+    embeddings.requests.clear()
+    assert ids(search.retrieve(ask(question))) == ["a#one"]
+    assert (embeddings.questions, embeddings.requests) == ([question], [])
+
+
+def test_each_tenant_finds_its_own_chunks(tmp_path: Path) -> None:
+    write(tmp_path, "acme/ours.md", "# One\nalpha")
+    write(tmp_path, "globex/theirs.md", "# One\nalpha")
+    search = retriever(tmp_path, marked(alpha=0))
+    assert [ids(search.retrieve(ask(tenant=tenant))) for tenant in (GLOBEX, ACME, GLOBEX)] == [
+        ["theirs#one"],
+        ["ours#one"],
+        ["theirs#one"],
+    ]
+
+
+def test_retriever_works_in_any_thread(tmp_path: Path) -> None:
+    write(tmp_path, "acme/a.md", "# One\nalpha")
+    search = retriever(tmp_path, marked(alpha=0))
+    assert ids(search.retrieve(ask())) == ["a#one"]
+    with ThreadPoolExecutor(1) as pool:
+        assert ids(pool.submit(search.retrieve, ask()).result()) == ["a#one"]
+
+
+def test_simultaneous_questions_do_not_mix(tmp_path: Path) -> None:
+    """Оба вызова встречаются внутри провайдера: запрос, сохранённый в экземпляре, достался бы второму."""
+    write(tmp_path, "acme/ours.md", "# One\nalpha\n# Two\nalpha")
+    write(tmp_path, "globex/theirs.md", "# One\nalpha\n# Two\nalpha")
+    embeddings = marked(alpha=0)
+    search = retriever(tmp_path, embeddings)
+    embeddings.meeting = Barrier(2)
+    with ThreadPoolExecutor(2) as pool:
+        calls = [pool.submit(search.retrieve, ask(tenant=tenant, top_k=top_k)) for tenant, top_k in ((ACME, 1), (GLOBEX, 2))]
+        assert [ids(call.result()) for call in calls] == [["ours#one"], ["theirs#one", "theirs#two"]]
+
+
+def test_tenant_indexed_later_is_found(tmp_path: Path) -> None:
+    write(tmp_path, "acme/a.md", "# One\nalpha")
+    embeddings = marked(alpha=0)
+    search = retriever(tmp_path, embeddings)
+    write(tmp_path, "globex/b.md", "# One\nalpha")
+    index_corpus(tmp_path / "knowledge", tmp_path / "index", embeddings)
+    assert ids(search.retrieve(ask(tenant=GLOBEX))) == ["b#one"]
+
+
+def test_search_shows_nothing(tmp_path: Path, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]) -> None:
+    write(tmp_path, "acme/a.md", "# One\nalpha")
+    search = retriever(tmp_path, marked(alpha=0))
+    caplog.set_level(1)
+    assert ids(search.retrieve(ask())) == ["a#one"]
+    assert (caplog.records, *capsys.readouterr()) == ([], "", "")
+
+
+def test_new_index_is_seen_by_the_next_question(tmp_path: Path) -> None:
+    write(tmp_path, "acme/a.md", "# One\nalpha")
+    embeddings = marked(alpha=0, beta=0)
+    search = retriever(tmp_path, embeddings)
+    assert ids(search.retrieve(ask())) == ["a#one"]
+    write(tmp_path, "acme/a.md", "# Two\nbeta")
+    index_corpus(tmp_path / "knowledge", tmp_path / "index", embeddings)
+    assert ids(search.retrieve(ask())) == ["a#two"]
+
+
+def unclosed(caught: list[warnings.WarningMessage]) -> list[str]:
+    """Предупреждает деструктор соединения, поэтому сначала сборка мусора; исключение оттуда до теста не дошло бы."""
+    gc.collect()
+    return [str(warning.message) for warning in caught]
+
+
+def test_connection_is_closed(tmp_path: Path) -> None:
+    write(tmp_path, "acme/a.md", "# One\nalpha")
+    search = retriever(tmp_path, marked(alpha=0))
+    gc.collect()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        assert ids(search.retrieve(ask())) == ["a#one"]
+        del search  # соединение могло остаться в экземпляре
+        assert unclosed(caught) == []
+
+
+def test_connection_is_closed_when_provider_is_down(tmp_path: Path) -> None:
+    write(tmp_path, "acme/a.md", "# One\nalpha")
+    retriever(tmp_path, marked(alpha=0))
+    down = ModelDown("down")
+    search = SqliteHybridRetriever(tmp_path / "index", FailingEmbeddings(down))
+    gc.collect()
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        with pytest.raises(ModelDown):
+            search.retrieve(ask())
+        down.__traceback__ = None  # кадр `retrieve` держит соединение, и деструктор не сработал бы
+        del search
+        assert unclosed(caught) == []

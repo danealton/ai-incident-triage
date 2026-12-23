@@ -1,4 +1,4 @@
-"""База знаний: тип документа, имя сервиса, область поиска и запрос."""
+"""База знаний: тип документа, имя сервиса, область поиска, запрос и найденный фрагмент."""
 
 import re
 from enum import Enum, StrEnum
@@ -47,3 +47,18 @@ class SearchQuery(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     doc_type: DocType | None = None
     top_k: int = Field(default=5, ge=1, le=10)
+
+
+class ChunkMetadata(BaseModel):
+    title: str
+    section: str
+    service: str
+    doc_type: DocType
+
+
+class RetrievedChunk(BaseModel):
+    chunk_id: str
+    doc_id: str
+    content: str
+    score: float
+    metadata: ChunkMetadata

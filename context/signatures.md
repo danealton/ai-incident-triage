@@ -81,6 +81,17 @@
   - `text: str = Field(min_length=1, max_length=1000)`
   - `doc_type: DocType | None = None`
   - `top_k: int = Field(default=5, ge=1, le=10)`
+- **`class ChunkMetadata(BaseModel)`** (L52)
+  - `title: str`
+  - `section: str`
+  - `service: str`
+  - `doc_type: DocType`
+- **`class RetrievedChunk(BaseModel)`** (L59)
+  - `chunk_id: str`
+  - `doc_id: str`
+  - `content: str`
+  - `score: float`
+  - `metadata: ChunkMetadata`
 
 ## `triage.domain.lifecycle` — [src/triage/domain/lifecycle.py](../src/triage/domain/lifecycle.py)
 
@@ -151,20 +162,23 @@
 
 ### Классы
 
-- **`class Triager(Protocol)`** (L10) — Оценивает категорию, серьёзность и действия; адаптеры — эвристики и LLM.
-- **`class IncidentRepository(Protocol)`** (L17) — Хранение инцидентов без правил жизненного цикла; чужих инцидентов для тенанта нет.
-- **`class EmbeddingPort(Protocol)`** (L30) — Векторы текстов базы знаний.
+- **`class Triager(Protocol)`** (L11) — Оценивает категорию, серьёзность и действия; адаптеры — эвристики и LLM.
+- **`class IncidentRepository(Protocol)`** (L18) — Хранение инцидентов без правил жизненного цикла; чужих инцидентов для тенанта нет.
+- **`class EmbeddingPort(Protocol)`** (L31) — Векторы текстов базы знаний.
+- **`class RetrieverPort(Protocol)`** (L45) — Поиск по базе знаний тенанта.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `Triager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L13 |
-| `IncidentRepository.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L20 |
-| `IncidentRepository.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L23 |
-| `IncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L26 |
-| `EmbeddingPort.model` | `model(self) -> str` | `@property` | L34 |
-| `EmbeddingPort.embed_documents` | `embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]` | — | L37 |
+| `Triager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L14 |
+| `IncidentRepository.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L21 |
+| `IncidentRepository.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L24 |
+| `IncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L27 |
+| `EmbeddingPort.model` | `model(self) -> str` | `@property` | L35 |
+| `EmbeddingPort.embed_documents` | `embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]` | — | L38 |
+| `EmbeddingPort.embed_query` | `embed_query(self, text: str) -> Sequence[float]` | — | L41 |
+| `RetrieverPort.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L48 |
 
 ## `triage.infrastructure` — [src/triage/infrastructure/__init__.py](../src/triage/infrastructure/__init__.py)
 
@@ -446,6 +460,19 @@
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `index_corpus` | `index_corpus(corpus: Path, index_dir: Path, embeddings: EmbeddingPort) -> None` | — | L39 |
+
+## `triage.infrastructure.retrieval.retriever` — [src/triage/infrastructure/retrieval/retriever.py](../src/triage/infrastructure/retrieval/retriever.py)
+
+### Классы
+
+- **`class SqliteHybridRetriever`** (L9)
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `SqliteHybridRetriever.__init__` | `__init__(self, index_dir: Path, embeddings: EmbeddingPort) -> None` | — | L10 |
+| `SqliteHybridRetriever.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L13 |
 
 ## `triage.main` — [src/triage/main.py](../src/triage/main.py)
 
