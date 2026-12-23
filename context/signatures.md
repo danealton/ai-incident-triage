@@ -65,12 +65,21 @@
 ### Объекты модуля
 
 - `SERVICE_NAME = re.compile('[a-z0-9-]{1,50}')`
+- `ALL_SERVICES = AllServices.ALL`
 
 ### Классы
 
-- **`class DocType(StrEnum)`** (L7)
+- **`class DocType(StrEnum)`** (L11)
   - `RUNBOOK = 'runbook'`
   - `INCIDENT = 'incident'`
+- **`class AllServices(Enum)`** (L20)
+  - `ALL = '*'`
+- **`class SearchQuery(BaseModel)`** (L29)
+  - `tenant: Tenant | None = None`
+  - `services: ServiceScope | None = None`
+  - `text: str`
+  - `doc_type: DocType | None = None`
+  - `top_k: int = 0`
 
 ## `triage.domain.lifecycle` — [src/triage/domain/lifecycle.py](../src/triage/domain/lifecycle.py)
 
