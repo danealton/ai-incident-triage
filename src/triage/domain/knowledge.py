@@ -2,8 +2,9 @@
 
 import re
 from enum import Enum, StrEnum
+from typing import Annotated
 
-from pydantic import BaseModel
+from pydantic import AfterValidator, BaseModel, Field
 
 from triage.domain.models import Tenant
 
@@ -15,20 +16,34 @@ class DocType(StrEnum):
 
 # Только `fullmatch`: `$` в `match` пропускает перевод строки в конце.
 SERVICE_NAME = re.compile(r"[a-z0-9-]{1,50}")
+SHARED = "shared"  # документы, которые видны при любой области
 
 
+# Не `StrEnum`: строку можно перебрать как множество имён, и `mypy` этого не заметит.
 class AllServices(Enum):
     ALL = "*"
 
 
 ALL_SERVICES = AllServices.ALL
 
-type ServiceScope = frozenset[str] | AllServices
+
+def _is_service(name: str) -> str:
+    if name == SHARED or not SERVICE_NAME.fullmatch(name):
+        raise ValueError("invalid service")
+    return name
+
+
+type ServiceScope = (
+    Annotated[frozenset[Annotated[str, AfterValidator(_is_service)]], Field(min_length=1)]
+    | Annotated[AllServices, Field(strict=True)]  # строка "*" — не «все»
+)
 
 
 class SearchQuery(BaseModel):
-    tenant: Tenant | None = None
-    services: ServiceScope | None = None
-    text: str
+    """Умолчания у `services` нет: забытое значение не превращается в «все»."""
+
+    tenant: Tenant
+    services: ServiceScope
+    text: str = Field(min_length=1, max_length=1000)
     doc_type: DocType | None = None
-    top_k: int = 0
+    top_k: int = Field(default=5, ge=1, le=10)

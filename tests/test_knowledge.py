@@ -83,3 +83,9 @@ def test_scope_is_a_set_of_names_or_all_services(services: object) -> None:
 )
 def test_scope_with_another_value_is_rejected(services: object) -> None:
     assert rejected(**VALID | {"services": services}) == {"services"}
+
+
+def test_scope_error_gives_the_reason() -> None:
+    with pytest.raises(ValidationError) as caught:
+        SearchQuery(**VALID | {"services": frozenset({"Db"})})
+    assert "Value error, invalid service" in [error["msg"] for error in caught.value.errors()]

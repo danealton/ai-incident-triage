@@ -65,21 +65,22 @@
 ### Объекты модуля
 
 - `SERVICE_NAME = re.compile('[a-z0-9-]{1,50}')`
+- `SHARED = 'shared'`
 - `ALL_SERVICES = AllServices.ALL`
 
 ### Классы
 
-- **`class DocType(StrEnum)`** (L11)
+- **`class DocType(StrEnum)`** (L12)
   - `RUNBOOK = 'runbook'`
   - `INCIDENT = 'incident'`
-- **`class AllServices(Enum)`** (L20)
+- **`class AllServices(Enum)`** (L23)
   - `ALL = '*'`
-- **`class SearchQuery(BaseModel)`** (L29)
-  - `tenant: Tenant | None = None`
-  - `services: ServiceScope | None = None`
-  - `text: str`
+- **`class SearchQuery(BaseModel)`** (L42) — Умолчания у `services` нет: забытое значение не превращается в «все».
+  - `tenant: Tenant`
+  - `services: ServiceScope`
+  - `text: str = Field(min_length=1, max_length=1000)`
   - `doc_type: DocType | None = None`
-  - `top_k: int = 0`
+  - `top_k: int = Field(default=5, ge=1, le=10)`
 
 ## `triage.domain.lifecycle` — [src/triage/domain/lifecycle.py](../src/triage/domain/lifecycle.py)
 
