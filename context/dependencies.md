@@ -34,6 +34,7 @@ graph LR
     triage_infrastructure_retrieval_chunking["triage.infrastructure.retrieval.chunking"]
     triage_infrastructure_retrieval_corpus["triage.infrastructure.retrieval.corpus"]
     triage_infrastructure_retrieval_database["triage.infrastructure.retrieval.database"]
+    triage_infrastructure_retrieval_fusion["triage.infrastructure.retrieval.fusion"]
     triage_infrastructure_retrieval_index["triage.infrastructure.retrieval.index"]
     triage_main["triage.main"]
     triage_application_service --> triage_domain
@@ -96,7 +97,7 @@ graph LR
     triage_main --> triage_infrastructure_memory
 ```
 
-- **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.infrastructure.retrieval`, `triage.infrastructure.retrieval.index`, `triage.main`
+- **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.infrastructure.retrieval`, `triage.infrastructure.retrieval.fusion`, `triage.infrastructure.retrieval.index`, `triage.main`
 - **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (17), `triage.domain.events` (6), `triage.domain.errors` (4), `triage.domain.ports` (4), `triage.domain.owners` (3), `triage.infrastructure.config` (3), `triage.infrastructure.auth` (2), `triage.infrastructure.llm.errors` (2), `triage.infrastructure.llm.schemas` (2), `triage.infrastructure.retrieval.chunking` (2)
 
 ## Сторонние пакеты

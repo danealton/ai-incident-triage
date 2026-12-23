@@ -427,6 +427,14 @@
 | :--- | :--- | :--- | :--- |
 | `open_index` | `open_index(path: Path) -> closing[sqlite3.Connection]` | — | L11 |
 
+## `triage.infrastructure.retrieval.fusion` — [src/triage/infrastructure/retrieval/fusion.py](../src/triage/infrastructure/retrieval/fusion.py)
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `rrf` | `rrf(rankings: Sequence[Sequence[str]]) -> list[tuple[str, float]]` | — | L6 |
+
 ## `triage.infrastructure.retrieval.index` — [src/triage/infrastructure/retrieval/index.py](../src/triage/infrastructure/retrieval/index.py)
 
 ### Классы
