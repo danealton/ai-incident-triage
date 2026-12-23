@@ -39,7 +39,7 @@ def items(*pairs: tuple[Any, Any]) -> Reply:
 
 
 def valid(request: httpx2.Request) -> httpx2.Response:
-    """Верный ответ: вектор — номер текста."""
+    """Верный ответ: вектор — номер текста плюс 0,5."""
     return items(*[(index, [index + 0.5]) for index in range(len(json.loads(request.content)["input"]))])(request)
 
 
@@ -137,7 +137,7 @@ def test_question_limits_do_not_leak_into_documents() -> None:
 
 DIGITS = b'{"data": [{"index": 0, "embedding": [1%s]}]}'
 MARKED = "body-marker"
-# Ответ `200`, который не разобрать или не той формы; номера, где они есть, верны для одного текста.
+# Ответ `200`, который не разобрать или не той формы; номера, кроме случаев `index-*`, верны для одного текста.
 FOREIGN = [
     pytest.param(body(b""), id="empty-body"),
     pytest.param(body(b'{"data": [{"index": 0, "embedding": ["body-marker'), id="truncated"),

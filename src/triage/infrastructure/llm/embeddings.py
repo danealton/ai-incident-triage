@@ -4,10 +4,15 @@ from collections.abc import Sequence
 
 import httpx2
 import openai
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from triage.infrastructure.config import Settings
-from triage.infrastructure.llm.sdk import CONNECT_TIMEOUT_SECONDS, sdk_client
+from triage.infrastructure.llm.errors import LLMContractError, LLMUnavailableError
+from triage.infrastructure.llm.sdk import (
+    CONNECT_TIMEOUT_SECONDS,
+    sdk_client,
+    unavailable,
+)
 
 MODEL = "nomic-embed-text"
 # Модель обучена с этими префиксами: без них вопрос и документ ложатся в пространство иначе.
@@ -38,7 +43,7 @@ class NomicEmbeddings:
             settings.embedding_base_url, None, settings.llm_timeout_seconds, http_client
         )
         self._question_client = self._documents_client.with_options(
-            timeout=httpx2.Timeout(QUESTION_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS)
+            timeout=httpx2.Timeout(QUESTION_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS), max_retries=0
         )
 
     @property
@@ -55,7 +60,19 @@ class NomicEmbeddings:
 
 def _embed(client: openai.OpenAI, texts: list[str]) -> list[list[float]]:
     """Векторы в порядке `texts`: порядок в ответе — дело провайдера, верен только `index`."""
-    # Сырое тело: на неразборчивом ответе SDK бросает разные исключения, наша модель на нём и на чужой форме — одно.
-    response = client.embeddings.with_raw_response.create(model=MODEL, input=texts, encoding_format="float")
-    items = _Response.model_validate_json(response.content).data
-    return [item.embedding for item in sorted(items, key=lambda item: item.index)]
+    # `raise` — после `try`: исключения SDK и pydantic хранят запрос и тело ответа и остались бы в `__context__`.
+    refusal: LLMUnavailableError | None = None
+    items: list[_Item] = []
+    try:
+        # Сырое тело: на неразборчивом ответе SDK бросает разные исключения, наша модель на нём и на чужой форме — одно.
+        response = client.embeddings.with_raw_response.create(model=MODEL, input=texts, encoding_format="float")
+        items = sorted(_Response.model_validate_json(response.content).data, key=lambda item: item.index)
+    except openai.APIError as error:
+        refusal = unavailable(error)
+    except ValidationError:
+        pass  # векторов нет — не сойдутся номера
+    if refusal is not None:
+        raise refusal
+    if [item.index for item in items] != list(range(len(texts))):
+        raise LLMContractError("foreign embeddings response")
+    return [item.embedding for item in items]

@@ -321,16 +321,16 @@
 
 ### Классы
 
-- **`class NomicEmbeddings`** (L29) — Адаптер `EmbeddingPort`; вызовы — без ключа, `http_client` — шов для тестов.
+- **`class NomicEmbeddings`** (L34) — Адаптер `EmbeddingPort`; вызовы — без ключа, `http_client` — шов для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `NomicEmbeddings.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None) -> None` | — | L32 |
-| `NomicEmbeddings.model` | `model(self) -> str` | `@property` | L45 |
-| `NomicEmbeddings.embed_documents` | `embed_documents(self, texts: Sequence[str]) -> list[list[float]]` | — | L48 |
-| `NomicEmbeddings.embed_query` | `embed_query(self, text: str) -> list[float]` | — | L51 |
+| `NomicEmbeddings.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None) -> None` | — | L37 |
+| `NomicEmbeddings.model` | `model(self) -> str` | `@property` | L50 |
+| `NomicEmbeddings.embed_documents` | `embed_documents(self, texts: Sequence[str]) -> list[list[float]]` | — | L53 |
+| `NomicEmbeddings.embed_query` | `embed_query(self, text: str) -> list[float]` | — | L56 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 
@@ -338,7 +338,7 @@
 
 - **`class LLMConfigError(Exception)`** (L7) — Окружение меняет запрос SDK в обход `Settings`: адаптер не собирается.
 - **`class LLMUnavailableError(ModelError)`** (L11) — Провайдер не ответил (`openai.APIError`): сеть, таймаут, HTTP-статус (после ретраев SDK, где они положены), обрыв или событие ошибки в стриме; без тела ответа.
-- **`class LLMContractError(ModelError)`** (L15) — Ответ провайдера нарушает контракт: отказ модели, `finish_reason` `length` / `content_filter`, кадр стрима не декодируется или чужой формы, ответ не по схеме и после validation retry; без текста ответа.
+- **`class LLMContractError(ModelError)`** (L15) — Ответ провайдера нарушает контракт: отказ модели, `finish_reason` `length` / `content_filter`, кадр стрима не декодируется или чужой формы, ответ не по схеме и после validation retry, векторы чужой формы или с чужими номерами; без текста ответа.
 
 ## `triage.infrastructure.llm.prompt` — [src/triage/infrastructure/llm/prompt.py](../src/triage/infrastructure/llm/prompt.py)
 
