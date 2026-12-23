@@ -3,9 +3,10 @@
 import hashlib
 import math
 import os
+import re
 import sqlite3
 from array import array
-from collections.abc import Sequence
+from collections.abc import Container, Sequence
 from contextlib import closing
 from pathlib import Path
 from typing import Any
@@ -26,6 +27,7 @@ CREATE VIRTUAL TABLE chunks_fts USING fts5(content, tokenize = 'porter unicode61
 """
 _LABEL = "SELECT tenant, model, format FROM meta"
 _VECTORS = "SELECT content_hash, vector FROM chunks"
+_LEFTOVER = re.compile(r"[a-z0-9-]{1,50}\.[0-9]+\.sqlite\.tmp")
 _ADD_LABEL = "INSERT INTO meta VALUES (?, ?, ?, ?)"
 _ADD_CHUNK = "INSERT INTO chunks VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 _ADD_TEXT = "INSERT INTO chunks_fts (rowid, content) VALUES (?, ?)"
@@ -39,12 +41,24 @@ def index_corpus(corpus: Path, index_dir: Path, embeddings: EmbeddingPort) -> No
     """Индекс каждого тенанта корпуса — `<index_dir>/<тенант>.sqlite`."""
     tenants = read_corpus(corpus)
     index_dir.mkdir(parents=True, exist_ok=True)
+    _remove_outdated(index_dir, tenants)
     for tenant, chunks in tenants.items():
         path = index_dir / f"{tenant}.sqlite"
         vectors = _vectors(path, tenant, chunks, embeddings)
         temporary = index_dir / f"{tenant}.{os.getpid()}.sqlite.tmp"
         temporary.write_bytes(_database(tenant, embeddings.model, chunks, vectors))
         temporary.replace(path)
+
+
+def _remove_outdated(index_dir: Path, tenants: Container[str]) -> None:
+    """Индексы ушедших тенантов и остатки убитых запусков; чужие файлы не трогаются."""
+    for path in index_dir.iterdir():
+        if _LEFTOVER.fullmatch(path.name):
+            path.unlink()
+        elif path.suffix == ".sqlite" and path.stem not in tenants:
+            label = _read(path, _LABEL)
+            if label and label[0][0] == path.stem:
+                path.unlink()
 
 
 def _vectors(path: Path, tenant: Tenant, chunks: list[Chunk], embeddings: EmbeddingPort) -> list[array[float]]:

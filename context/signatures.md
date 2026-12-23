@@ -408,13 +408,13 @@
 
 ### Классы
 
-- **`class IndexingError(ValueError)`** (L34) — Индекс не построен. В тексте — тенант или файл и причина, без текста документов.
+- **`class IndexingError(ValueError)`** (L36) — Индекс не построен. В тексте — тенант или файл и причина, без текста документов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `index_corpus` | `index_corpus(corpus: Path, index_dir: Path, embeddings: EmbeddingPort) -> None` | — | L38 |
+| `index_corpus` | `index_corpus(corpus: Path, index_dir: Path, embeddings: EmbeddingPort) -> None` | — | L40 |
 
 ## `triage.main` — [src/triage/main.py](../src/triage/main.py)
 
