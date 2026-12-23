@@ -91,6 +91,7 @@
   - `cosmic-ray` — то, чего `mutmut` не видит: эндпоинты (функции с
     декораторами) и поля моделей на уровне класса — `src/triage/main.py`,
     `src/triage/domain/models.py`, `src/triage/domain/knowledge.py`, `src/triage/infrastructure/llm/schemas.py`,
+    `src/triage/infrastructure/llm/embeddings.py`,
     `src/triage/infrastructure/config.py`, `src/triage/infrastructure/auth.py` (конфиг —
     `cosmic-ray.toml`). Он пишет мутантов прямо в `src/` и восстанавливает их; `make mutants`
     сверяет контрольные суммы.
@@ -105,6 +106,7 @@
   `src/triage/infrastructure/llm/prompt.py`: текст `SYSTEM_PROMPT` тесты проверяют на роль, тег, категории и
   шкалу, формулировки — живой прогон; описания инструментов в `src/triage/infrastructure/llm/tools.py` — только на
   непустоту. После правки описания нужен живой прогон: от одного слова модель перестаёт звать инструмент.
+  Имя модели и префиксы в `src/triage/infrastructure/llm/embeddings.py` — точные тесты тела запроса и `model`.
   Схема, запросы, версия формата и шаблон имени остатков в `src/triage/infrastructure/retrieval/` (`index.py`, `database.py`) —
   точные тесты строк таблиц и имён файлов; запросы поиска (`retriever.py`) — тесты выдачи, мест и размерности.
 - Мутант, который не отличим от исходника по поведению или недостижим через

@@ -36,7 +36,7 @@ class EmbeddingPort(Protocol):
         """Имя пространства векторов документов: модель и префикс документа. Другой вектор — другое имя."""
 
     def embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]:
-        """Векторы документов в порядке `texts`."""
+        """Векторы документов в порядке `texts`; список непустой."""
 
     def embed_query(self, text: str) -> Sequence[float]:
         """Вектор вопроса в пространстве документов: модель может кодировать вопрос и документ по-разному."""
