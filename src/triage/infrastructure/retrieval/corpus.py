@@ -7,6 +7,8 @@ from triage.domain.models import TENANT_PATTERN, Tenant
 from triage.infrastructure.retrieval.chunking import Chunk, CorpusError, chunk_document
 
 _DOCUMENT_NAME = re.compile(r"([a-z0-9-]+)\.md")
+# Символов вместе с contextual header: вход эмбеддинга длиннее 2048 токенов Ollama обрезает молча.
+_CHUNK_LIMIT = 2000
 
 
 def read_corpus(corpus: Path) -> dict[Tenant, list[Chunk]]:
@@ -38,4 +40,6 @@ def _document_chunks(path: Path) -> list[Chunk]:
         chunks, reason = [], str(error)
     if not chunks:
         raise CorpusError(f"{source}: {reason}")
+    if any(len(chunk.content) > _CHUNK_LIMIT for chunk in chunks):
+        raise CorpusError(f"{source}: chunk longer than {_CHUNK_LIMIT} characters")
     return chunks

@@ -463,7 +463,7 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `read_corpus` | `read_corpus(corpus: Path) -> dict[Tenant, list[Chunk]]` | — | L12 |
+| `read_corpus` | `read_corpus(corpus: Path) -> dict[Tenant, list[Chunk]]` | — | L14 |
 
 ## `triage.infrastructure.retrieval.database` — [src/triage/infrastructure/retrieval/database.py](../src/triage/infrastructure/retrieval/database.py)
 
