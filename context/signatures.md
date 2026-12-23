@@ -262,10 +262,6 @@
 
 ### Объекты модуля
 
-- `NO_KEY = 'not-set'`
-- `CONNECT_TIMEOUT_SECONDS = 5`
-- `MAX_RETRIES = 2`
-- `FOREIGN_SDK_ENV = ('OPENAI_CUSTOM_HEADERS', 'OPENAI_ORG_ID', 'OPENAI_PROJECT_ID')`
 - `CIRCUIT_OPEN = 'circuit open'`
 - `BROKEN_FRAME = 'broken stream frame'`
 - `FOREIGN_FRAME = 'foreign stream frame'`
@@ -275,22 +271,22 @@
 
 ### Классы
 
-- **`class Reply(NamedTuple)`** (L103) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
+- **`class Reply(NamedTuple)`** (L93) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
   - `content: str`
   - `refusal: str`
   - `finish_reason: str | None`
   - `usage: _Usage | None`
   - `tool_calls: list[ChatCompletionMessageFunctionToolCallParam]`
-- **`class ChatModel`** (L113) — Вызовы модели, breaker — один на экземпляр; `http_client` и `clock` — швы для тестов.
+- **`class ChatModel`** (L103) — Вызовы модели, breaker — один на экземпляр; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `ChatModel.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L119 |
-| `ChatModel.admit` | `admit(self, subject: str) -> None` | — | L146 |
-| `ChatModel.succeeded` | `succeeded(self) -> None` | — | L152 |
-| `ChatModel.request` | `request(self, subject: str, messages: list[ChatCompletionMessageParam], step: str, *, tools: list[ChatCompletionFunctionToolParam] \| openai.Omit=openai.omit, response_format: ResponseFormatJSONSchema \| openai.Omit=openai.omit) -> Generator[Delta, None, Reply]` | — | L156 |
+| `ChatModel.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L109 |
+| `ChatModel.admit` | `admit(self, subject: str) -> None` | — | L124 |
+| `ChatModel.succeeded` | `succeeded(self) -> None` | — | L130 |
+| `ChatModel.request` | `request(self, subject: str, messages: list[ChatCompletionMessageParam], step: str, *, tools: list[ChatCompletionFunctionToolParam] \| openai.Omit=openai.omit, response_format: ResponseFormatJSONSchema \| openai.Omit=openai.omit) -> Generator[Delta, None, Reply]` | — | L134 |
 
 ## `triage.infrastructure.llm.client` — [src/triage/infrastructure/llm/client.py](../src/triage/infrastructure/llm/client.py)
 
@@ -361,6 +357,22 @@
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `LLMTriage.not_below_declared` | `not_below_declared(cls, severity: Severity, info: ValidationInfo) -> Severity` | `@field_validator('severity')`, `@classmethod` | L29 |
+
+## `triage.infrastructure.llm.sdk` — [src/triage/infrastructure/llm/sdk.py](../src/triage/infrastructure/llm/sdk.py)
+
+### Объекты модуля
+
+- `NO_KEY = 'not-set'`
+- `CONNECT_TIMEOUT_SECONDS = 5`
+- `MAX_RETRIES = 2`
+- `FOREIGN_SDK_ENV = ('OPENAI_CUSTOM_HEADERS', 'OPENAI_ORG_ID', 'OPENAI_PROJECT_ID')`
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `sdk_client` | `sdk_client(base_url: AnyHttpUrl, key: Secret[str] \| None, timeout_seconds: float, http_client: httpx2.Client \| None) -> openai.OpenAI` | — | L22 |
+| `unavailable` | `unavailable(error: openai.APIError) -> LLMUnavailableError` | — | L40 |
 
 ## `triage.infrastructure.llm.tools` — [src/triage/infrastructure/llm/tools.py](../src/triage/infrastructure/llm/tools.py)
 

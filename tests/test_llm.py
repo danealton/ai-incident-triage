@@ -45,13 +45,13 @@ from triage.domain.models import (
     TriageResult,
     TriagerKind,
 )
-from triage.infrastructure.llm.chat import FOREIGN_SDK_ENV
 from triage.infrastructure.llm.client import LLMTriager
 from triage.infrastructure.llm.errors import (
     LLMConfigError,
     LLMContractError,
     LLMUnavailableError,
 )
+from triage.infrastructure.llm.sdk import FOREIGN_SDK_ENV
 
 INCIDENT = Incident(
     id="inc-7f3a9c",

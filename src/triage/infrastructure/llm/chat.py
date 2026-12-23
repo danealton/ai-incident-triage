@@ -2,7 +2,6 @@
 
 import json
 import logging
-import os
 import time
 from collections.abc import Callable, Generator
 from typing import Any, NamedTuple
@@ -24,20 +23,11 @@ from triage.domain.events import Delta
 from triage.infrastructure.config import Settings
 from triage.infrastructure.llm.breaker import CircuitBreaker
 from triage.infrastructure.llm.errors import (
-    LLMConfigError,
     LLMContractError,
     LLMUnavailableError,
 )
+from triage.infrastructure.llm.sdk import sdk_client, unavailable
 
-# Без явного ключа SDK взял бы OPENAI_API_KEY: чужой ключ ушёл бы на наш base_url.
-NO_KEY = "not-set"
-CONNECT_TIMEOUT_SECONDS = 5
-# Решение спеки, а не умолчание SDK: три попытки на повторяемый отказ.
-MAX_RETRIES = 2
-# Переменные, которыми SDK сам меняет запрос на наш base_url (журнал спеки 2026-12-16):
-# заголовки и Authorization в обход Settings. Остальные OPENAI_* запрос не меняют —
-# инвентаризация в tests/test_llm.py.
-FOREIGN_SDK_ENV = ("OPENAI_CUSTOM_HEADERS", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID")
 # Сообщение отказа без вызова модели: breaker открыт (спека 04, раздел 2.4).
 CIRCUIT_OPEN = "circuit open"
 # Кадр стрима, который не декодируется (спека 04, раздел 3.3): нарушение протокола, повтор не исправит.
@@ -122,20 +112,8 @@ class ChatModel:
         http_client: httpx2.Client | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
-        # Чтение окружения — не настройка, а защита от чужой: SDK прочтёт эти переменные сам.
-        # Пустое значение тоже: SDK проверяет `is not None`. Значения в ошибку не идут.
-        present = [name for name in FOREIGN_SDK_ENV if name in os.environ]
-        if present:
-            raise LLMConfigError(
-                f"unset {', '.join(present)}: the LLM adapter takes settings only from TRIAGE_* variables"
-            )
-        key = settings.llm_api_key
-        self._client = openai.OpenAI(
-            base_url=str(settings.llm_base_url),
-            api_key=NO_KEY if key is None else key.get_secret_value(),
-            timeout=httpx2.Timeout(settings.llm_timeout_seconds, connect=CONNECT_TIMEOUT_SECONDS),
-            max_retries=MAX_RETRIES,
-            http_client=http_client,
+        self._client = sdk_client(
+            settings.llm_base_url, settings.llm_api_key, settings.llm_timeout_seconds, http_client
         )
         self._model = settings.llm_model
         self._max_tokens = settings.llm_max_tokens
@@ -193,9 +171,7 @@ class ChatModel:
                 reply = yield from _read_stream(stream, shows_summary=tools is openai.omit)
         except openai.APIError as error:
             # Базовый APIError, а не три класса спеки: событие ошибки посреди стрима — голый APIError.
-            # В сообщении — класс и код, без тела ответа.
-            status = f" (HTTP {error.status_code})" if isinstance(error, openai.APIStatusError) else ""
-            adapter_error = LLMUnavailableError(f"{type(error).__name__}{status}")
+            adapter_error = unavailable(error)
             self._breaker.failed()
         except (json.JSONDecodeError, UnicodeDecodeError):
             # Стрим не дочитан — не ответ; не openai.APIError — не отказ: breaker не меняется (спека 04, раздел 2.4).
