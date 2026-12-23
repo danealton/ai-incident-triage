@@ -55,8 +55,8 @@ def test_value_outside_the_limit_is_rejected(field: str, value: object) -> None:
 
 @pytest.mark.parametrize(
     "services",
-    [frozenset({"db"}), frozenset({"db", "api-2", "shared-db"}), frozenset({"x" * 50}), ALL_SERVICES],
-    ids=["one", "three", "50-characters", "all"],
+    [frozenset({"db"}), frozenset({"db", "api-2", "shared-db", "shared2", "share"}), frozenset({"x" * 50}), ALL_SERVICES],
+    ids=["one", "several", "50-characters", "all"],
 )
 def test_scope_is_a_set_of_names_or_all_services(services: object) -> None:
     assert SearchQuery(**VALID | {"services": services}).services == services
@@ -68,6 +68,7 @@ def test_scope_is_a_set_of_names_or_all_services(services: object) -> None:
         pytest.param(frozenset(), id="empty"),
         pytest.param(frozenset({"shared"}), id="shared"),
         pytest.param(frozenset({"db", "shared"}), id="db-and-shared"),
+        pytest.param(frozenset({b"shared".decode()}), id="shared-another-object"),  # `is` вместо `==` её пропустит
         pytest.param(frozenset({"*"}), id="star-in-set"),
         pytest.param(frozenset({"db", "*"}), id="db-and-star"),
         pytest.param(frozenset({"Db"}), id="capital"),

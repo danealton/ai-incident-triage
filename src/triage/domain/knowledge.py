@@ -35,7 +35,7 @@ def _is_service(name: str) -> str:
 
 type ServiceScope = (
     Annotated[frozenset[Annotated[str, AfterValidator(_is_service)]], Field(min_length=1)]
-    | Annotated[AllServices, Field(strict=True)]  # строка "*" — не «все»
+    | Annotated[AllServices, Field(strict=True)]  # строка "*" в коде — не «все»; из JSON — «все»
 )
 
 
