@@ -433,7 +433,7 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `rrf` | `rrf(rankings: Sequence[Sequence[str]]) -> list[tuple[str, float]]` | — | L6 |
+| `rrf` | `rrf(rankings: Sequence[Sequence[str]]) -> list[tuple[str, float]]` | — | L8 |
 
 ## `triage.infrastructure.retrieval.index` — [src/triage/infrastructure/retrieval/index.py](../src/triage/infrastructure/retrieval/index.py)
 
