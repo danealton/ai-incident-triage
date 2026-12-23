@@ -761,3 +761,119 @@ def test_files_that_only_look_like_ours_are_not_removed(tmp_path: Path) -> None:
     index(tmp_path, FakeEmbeddings())
 
     assert [name for name in kept if not (tmp_path / "index" / name).exists()] == []
+
+
+# Ушедшие тенанты: что удаляется
+
+
+@pytest.mark.parametrize("statement", ["", "UPDATE meta SET model = 'old/x'", "UPDATE meta SET format = 0", "DROP TABLE chunks"])
+def test_index_of_removed_tenant_is_deleted(statement: str, tmp_path: Path) -> None:
+    two_tenants(tmp_path)
+    remove(tmp_path, "acme")
+    change(tmp_path / "index" / "acme.sqlite", statement)
+    before = (tmp_path / "index" / "globex.sqlite").read_bytes()
+    embeddings = FakeEmbeddings()
+
+    index(tmp_path, embeddings)
+
+    assert files(tmp_path) == ["globex.sqlite"]
+    assert (embeddings.requests, (tmp_path / "index" / "globex.sqlite").read_bytes()) == ([], before)
+
+
+@pytest.mark.parametrize("left", [[], [".DS_Store"]], ids=["empty", "ds-store"])
+def test_tenant_directory_without_documents_is_a_removed_tenant(left: list[str], tmp_path: Path) -> None:
+    two_tenants(tmp_path)
+    (tmp_path / "knowledge" / "globex" / "pool.md").unlink()
+    for name in left:
+        (tmp_path / "knowledge" / "globex" / name).touch()
+
+    index(tmp_path, FakeEmbeddings())
+
+    assert files(tmp_path) == ["acme.sqlite"]
+
+
+def test_empty_corpus_removes_every_index(tmp_path: Path) -> None:
+    two_tenants(tmp_path)
+    remove(tmp_path, "acme")
+    remove(tmp_path, "globex")
+    (tmp_path / "index" / "globex.1.sqlite.tmp").touch()
+
+    index(tmp_path, FakeEmbeddings())
+
+    assert files(tmp_path) == []
+
+
+def test_removed_tenant_is_deleted_even_if_provider_fails(tmp_path: Path) -> None:
+    two_tenants(tmp_path)
+    remove(tmp_path, "globex")
+    write(tmp_path, "acme/pool.md", CAUSES)
+    (tmp_path / "index" / "globex.1.sqlite.tmp").touch()
+
+    with pytest.raises(ModelDown):
+        index(tmp_path, FailingEmbeddings(ModelDown("no answer")))
+
+    assert files(tmp_path) == ["acme.sqlite"]
+
+
+def test_unreadable_index_of_removed_tenant_stops_the_run(tmp_path: Path) -> None:
+    write(tmp_path, "acme/pool.md")
+    path = tmp_path / "index" / "globex.sqlite"
+    path.mkdir(parents=True)
+    embeddings = FakeEmbeddings()
+
+    with pytest.raises(sqlite3.OperationalError) as info:
+        index(tmp_path, embeddings)
+
+    assert info.value.__notes__ == [str(path)]
+    assert (embeddings.requests, path.is_dir()) == ([], True)
+
+
+@pytest.mark.parametrize(("how", "message"), [("damaged", "malformed"), ("not-utf8", "UTF-8")])
+def test_damaged_index_of_removed_tenant_stops_the_run(how: str, message: str, tmp_path: Path) -> None:
+    two_tenants(tmp_path)
+    remove(tmp_path, "globex")
+    path = tmp_path / "index" / "globex.sqlite"
+    if how == "damaged":
+        damage(path)
+    else:
+        change(path, "UPDATE meta SET tenant = CAST(X'FF' AS TEXT)")
+    before = path.read_bytes()
+
+    with pytest.raises(sqlite3.DatabaseError, match=message) as info:
+        index(tmp_path, FakeEmbeddings())
+
+    assert info.value.__notes__ == [str(path)]
+    assert path.read_bytes() == before
+
+
+def test_removed_tenant_is_deleted_before_other_files_are_read(tmp_path: Path) -> None:
+    two_tenants(tmp_path)
+    remove(tmp_path, "globex")
+    spoil(tmp_path / "index" / "acme.sqlite", NOT_AN_INDEX["garbage"])
+
+    with pytest.raises(IndexingError):
+        index(tmp_path, FakeEmbeddings())
+
+    assert files(tmp_path) == ["acme.sqlite"]
+
+
+def test_removal_shows_nothing(tmp_path: Path, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]) -> None:
+    caplog.set_level(1)
+    two_tenants(tmp_path)
+    remove(tmp_path, "globex")
+
+    index(tmp_path, FakeEmbeddings())
+
+    assert files(tmp_path) == ["acme.sqlite"]
+    assert (caplog.records, "".join(capsys.readouterr())) == ([], "")
+
+
+def test_leftovers_of_killed_runs_are_removed(tmp_path: Path) -> None:
+    two_tenants(tmp_path)
+    remove(tmp_path, "globex")
+    for name in ["acme.1.sqlite.tmp", "globex.4194304.sqlite.tmp", "team-7.2.sqlite.tmp", f"{'a' * 50}.7.sqlite.tmp"]:
+        (tmp_path / "index" / name).write_bytes(b"zebrasecret")
+
+    index(tmp_path, FakeEmbeddings())
+
+    assert files(tmp_path) == ["acme.sqlite"]
