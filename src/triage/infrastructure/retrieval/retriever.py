@@ -1,16 +1,28 @@
 """Поиск по индексу тенанта: `RetrieverPort` поверх SQLite."""
 
+import json
 import math
+import sqlite3
 from array import array
 from pathlib import Path
 
-from triage.domain.knowledge import ChunkMetadata, DocType, RetrievedChunk, SearchQuery
+from triage.domain.knowledge import (
+    ALL_SERVICES,
+    SHARED,
+    ChunkMetadata,
+    DocType,
+    RetrievedChunk,
+    SearchQuery,
+    ServiceScope,
+)
 from triage.domain.ports import EmbeddingPort
 from triage.infrastructure.retrieval.database import open_index
 from triage.infrastructure.retrieval.fusion import rrf
 
+_SERVICES = "SELECT DISTINCT service FROM chunks"
 _BY_VECTOR = """
 SELECT chunk_id, doc_id, content, title, section, service, doc_type FROM chunks
+WHERE service IN (SELECT value FROM json_each(:services)) AND doc_type = coalesce(:doc_type, doc_type)
 ORDER BY cosine(vector) DESC, chunk_id
 """
 
@@ -28,8 +40,16 @@ class SqliteHybridRetriever:
                 1,
                 lambda stored: math.sumprod(vector, array("f", stored)),
             )
-            found = {row[0]: row for row in db.execute(_BY_VECTOR)}
+            allowed = {"services": json.dumps(_services(db, query.services)), "doc_type": query.doc_type}
+            found = {row[0]: row for row in db.execute(_BY_VECTOR, allowed)}
         return [_chunk(*found[chunk_id], score=score) for chunk_id, score in rrf([list(found)])[: query.top_k]]
+
+
+def _services(db: sqlite3.Connection, scope: ServiceScope) -> list[str]:
+    """Имена для фильтра: он есть в запросе всегда, и при `ALL_SERVICES` тоже."""
+    if scope is ALL_SERVICES:
+        return [service for (service,) in db.execute(_SERVICES)]
+    return [*scope, SHARED]
 
 
 def _chunk(
