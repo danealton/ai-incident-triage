@@ -212,7 +212,7 @@
 
 ### Классы
 
-- **`class Settings(BaseSettings)`** (L44)
+- **`class Settings(BaseSettings)`** (L62)
   - `model_config = …`
   - `app_name: str = 'ai-incident-triage'`
   - `env: str = 'dev'`
@@ -226,7 +226,7 @@
   - `llm_max_tokens: int = Field(default=1000, ge=1, le=8192)`
   - `llm_reasoning_effort: Literal['none', 'low', 'medium', 'high'] | None = None`
   - `llm_api_key: Secret[Annotated[str, StringConstraints(pattern='^[!-~]+$')]] | None = None`
-  - `api_keys: tuple[ApiKey, ...] = ()`
+  - `api_keys: Annotated[tuple[ApiKey, ...], NoDecode, BeforeValidator(_entries)] = ()`
 
 ## `triage.infrastructure.heuristic` — [src/triage/infrastructure/heuristic.py](../src/triage/infrastructure/heuristic.py)
 

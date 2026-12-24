@@ -1,16 +1,18 @@
 """Настройки сервиса из окружения и `.env` (префикс `TRIAGE_`)."""
 
-from typing import Annotated, Literal
+import json
+from typing import Annotated, Any, Literal
 
 from pydantic import (
     AfterValidator,
     AnyHttpUrl,
+    BeforeValidator,
     Field,
     Secret,
     StringConstraints,
     field_validator,
 )
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from triage.domain.models import TriagerKind
 from triage.infrastructure.auth import ApiKey
@@ -41,10 +43,26 @@ def _without_query(url: AnyHttpUrl) -> AnyHttpUrl:
     return url
 
 
+def _entry(fields: list[tuple[str, Any]]) -> dict[str, Any]:
+    """Повтор поля — ошибка: словарь взял бы последнее значение молча. Имени в тексте нет — им мог стать сам ключ."""
+    # Мутанты `<` и `is not` — то же самое: имён не больше, чем полей, а малые целые — одни объекты.
+    if len(dict(fields)) != len(fields):  # pragma: no mutate — см. выше
+        raise ValueError("repeated field in API key entry")
+    return dict(fields)
+
+
+def _entries(value: Any) -> Any:
+    """Разбор `TRIAGE_API_KEYS`; из кода приходят готовые записи."""
+    if not isinstance(value, str):
+        return value
+    entries = json.loads(value, object_pairs_hook=_entry)
+    return () if entries is None else entries
+
+
 class Settings(BaseSettings):
     # hide_input_in_errors: ошибка валидации не повторяет входное значение — ключ
     # не попадёт в текст исключения и в лог при старте (LLM02). Только str / repr:
-    # errors() и json() ошибки вход несут, как и причина SettingsError при битом JSON — их не логировать.
+    # errors() и json() ошибки вход несут, ошибка разбора TRIAGE_API_KEYS — всю переменную: их не логировать.
     model_config = SettingsConfigDict(
         env_prefix="TRIAGE_", env_file=".env", hide_input_in_errors=True
     )
@@ -77,7 +95,8 @@ class Settings(BaseSettings):
     llm_api_key: Secret[Annotated[str, StringConstraints(pattern=r"^[!-~]+$")]] | None = None
     # Ключи клиентов: тенант и SHA-256 ключа, сам ключ сервис не знает.
     # Умолчание — отказ: BaseSettings проверяет и умолчания, забытая переменная сервис не открывает.
-    api_keys: tuple[ApiKey, ...] = ()
+    # NoDecode: JSON разбирает `_entries`, а не pydantic-settings — тот повтора поля не видит.
+    api_keys: Annotated[tuple[ApiKey, ...], NoDecode, BeforeValidator(_entries)] = ()
 
     @field_validator("api_keys")
     @classmethod  # pragma: no mutate — без него pydantic сам обернёт функцию с `cls` в classmethod
