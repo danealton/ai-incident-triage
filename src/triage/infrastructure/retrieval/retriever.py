@@ -5,6 +5,7 @@ import math
 import re
 import sqlite3
 from array import array
+from collections.abc import Callable
 from pathlib import Path
 
 from triage.domain.errors import KnowledgeUnavailableError, ModelError
@@ -17,6 +18,7 @@ from triage.domain.knowledge import (
     SearchQuery,
     ServiceScope,
 )
+from triage.domain.models import Tenant
 from triage.domain.ports import EmbeddingPort
 from triage.infrastructure.retrieval.database import FORMAT, LABEL, open_index
 from triage.infrastructure.retrieval.fusion import rrf
@@ -42,10 +44,17 @@ class SqliteHybridRetriever:
         self._embeddings = embeddings
 
     def retrieve(self, query: SearchQuery) -> list[RetrievedChunk]:
-        path = self._index_dir / f"{query.tenant}.sqlite"
+        return self._read(query.tenant, lambda db: self._search(db, query))
+
+    def _read[T](self, tenant: Tenant, use: Callable[[sqlite3.Connection], T]) -> T:
+        """Метку сверяет и отвечает одно соединение: файл могли заменить."""
+        path = self._index_dir / f"{tenant}.sqlite"
         try:
             with open_index(path) as db:
-                return self._search(db, path.name, query)
+                # Метка — на каждом запросе и до провайдера: индекс могли собрать заново другой моделью.
+                if db.execute(LABEL).fetchall() != [(tenant, self._embeddings.model, FORMAT)]:
+                    raise KnowledgeUnavailableError(f"{path.name}: index does not match")
+                return use(db)
         except sqlite3.Error as error:
             # Код есть только у ошибок самой SQLite: у «Could not decode to UTF-8» его нет.
             if getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_CANTOPEN:
@@ -54,10 +63,7 @@ class SqliteHybridRetriever:
             error.add_note(str(path))
             raise
 
-    def _search(self, db: sqlite3.Connection, name: str, query: SearchQuery) -> list[RetrievedChunk]:
-        # Метка — на каждом запросе и до провайдера: индекс могли собрать заново другой моделью.
-        if db.execute(LABEL).fetchall() != [(query.tenant, self._embeddings.model, FORMAT)]:
-            raise KnowledgeUnavailableError(f"{name}: index does not match")
+    def _search(self, db: sqlite3.Connection, query: SearchQuery) -> list[RetrievedChunk]:
         vector = self._embeddings.embed_query(query.text)
         # Нулевой вектор и `nan` не роняют косинус: порядок по `chunk_id` выглядел бы как результат.
         if [(len(vector),)] != db.execute(_DIMENSION).fetchall() or not 0 < math.hypot(*vector) < math.inf:
