@@ -75,8 +75,7 @@ class Settings(BaseSettings):
     # ключ ушёл бы в Authorization с пробелами или упал UnicodeEncodeError на каждом
     # вызове. Secret маскирует его в repr и str; к SecretStr pattern не применяется.
     llm_api_key: Secret[Annotated[str, StringConstraints(pattern=r"^[!-~]+$")]] | None = None
-    # Ключи клиентов: тенант и SHA-256 ключа, сам ключ сервис не знает. Лишние поля записи не
-    # запрещены: `extra="forbid"` напечатал бы имя поля, а им по ошибке может стать ключ.
+    # Ключи клиентов: тенант и SHA-256 ключа, сам ключ сервис не знает.
     # Умолчание — отказ: BaseSettings проверяет и умолчания, забытая переменная сервис не открывает.
     api_keys: tuple[ApiKey, ...] = ()
 

@@ -190,15 +190,15 @@
 - **`class ApiKey(BaseModel)`** (L12) — Запись о ключе: сам ключ сервис не хранит, только его SHA-256.
   - `tenant: Annotated[Tenant, StringConstraints(pattern=TENANT_PATTERN)]`
   - `hash: Annotated[str, StringConstraints(pattern='^[0-9a-f]{64}$')] = Field(repr=False)`
-- **`class ApiKeys`** (L25) — Сравнивается хеш случайного ключа, а не сам ключ: постоянное время сравнения не нужно.
+- **`class ApiKeys`** (L33) — Сравнивается хеш случайного ключа, а не сам ключ: постоянное время сравнения не нужно.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `key_hash` | `key_hash(key: str) -> str` | — | L20 |
-| `ApiKeys.__init__` | `__init__(self, entries: Sequence[ApiKey]) -> None` | — | L28 |
-| `ApiKeys.tenant_of` | `tenant_of(self, key: str) -> Tenant \| None` | — | L31 |
+| `key_hash` | `key_hash(key: str) -> str` | — | L28 |
+| `ApiKeys.__init__` | `__init__(self, entries: Sequence[ApiKey]) -> None` | — | L36 |
+| `ApiKeys.tenant_of` | `tenant_of(self, key: str) -> Tenant \| None` | — | L39 |
 
 ## `triage.infrastructure.config` — [src/triage/infrastructure/config.py](../src/triage/infrastructure/config.py)
 
