@@ -6,6 +6,7 @@ from typing import Annotated
 
 from pydantic import AfterValidator, BaseModel, Field
 
+from triage.domain.errors import ServiceNotAllowedError
 from triage.domain.models import Tenant
 
 
@@ -27,8 +28,12 @@ class AllServices(Enum):
 ALL_SERVICES = AllServices.ALL
 
 
+def _names_service(name: str) -> bool:
+    return name != SHARED and SERVICE_NAME.fullmatch(name) is not None
+
+
 def _is_service(name: str) -> str:
-    if name == SHARED or not SERVICE_NAME.fullmatch(name):
+    if not _names_service(name):
         raise ValueError("invalid service")
     return name
 
@@ -39,8 +44,21 @@ type ServiceScope = (
 )
 
 
-def search_scope(allowed: ServiceScope | None, requested: str | None) -> ServiceScope:
-    return frozenset({"stub"})
+def search_scope(
+    allowed: ServiceScope | None,  # pragma: no mutate — аннотация не вычисляется (PEP 649)
+    requested: str | None,  # pragma: no mutate — см. выше
+) -> ServiceScope:
+    """Сервис из запроса только сужает область ключа. Отказ один на все случаи: по нему не узнать, какие сервисы есть."""
+    if allowed is not None:
+        if requested is None:
+            return allowed
+        if (
+            _names_service(requested)
+            if allowed is ALL_SERVICES  # pragma: no mutate — у перечисления `==` то же, что `is`
+            else requested in allowed
+        ):
+            return frozenset({requested})
+    raise ServiceNotAllowedError("service is not allowed")
 
 
 class SearchQuery(BaseModel):

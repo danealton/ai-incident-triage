@@ -72,23 +72,23 @@
 
 ### Классы
 
-- **`class DocType(StrEnum)`** (L12)
+- **`class DocType(StrEnum)`** (L13)
   - `RUNBOOK = 'runbook'`
   - `INCIDENT = 'incident'`
-- **`class AllServices(Enum)`** (L23)
+- **`class AllServices(Enum)`** (L24)
   - `ALL = '*'`
-- **`class SearchQuery(BaseModel)`** (L46) — Умолчания у `services` нет: забытое значение не превращается в «все».
+- **`class SearchQuery(BaseModel)`** (L64) — Умолчания у `services` нет: забытое значение не превращается в «все».
   - `tenant: Tenant`
   - `services: ServiceScope`
   - `text: str = Field(min_length=1, max_length=1000)`
   - `doc_type: DocType | None = None`
   - `top_k: int = Field(default=5, ge=1, le=10)`
-- **`class ChunkMetadata(BaseModel)`** (L56)
+- **`class ChunkMetadata(BaseModel)`** (L74)
   - `title: str`
   - `section: str`
   - `service: str`
   - `doc_type: DocType`
-- **`class RetrievedChunk(BaseModel)`** (L63)
+- **`class RetrievedChunk(BaseModel)`** (L81)
   - `chunk_id: str`
   - `doc_id: str`
   - `content: str`
@@ -99,7 +99,7 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `search_scope` | `search_scope(allowed: ServiceScope \| None, requested: str \| None) -> ServiceScope` | — | L42 |
+| `search_scope` | `search_scope(allowed: ServiceScope \| None, requested: str \| None) -> ServiceScope` | — | L47 |
 
 ## `triage.domain.lifecycle` — [src/triage/domain/lifecycle.py](../src/triage/domain/lifecycle.py)
 
