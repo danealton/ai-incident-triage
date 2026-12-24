@@ -44,6 +44,7 @@
 - **`class TriageMismatchError(Exception)`** (L12) — Результат триажа относится к другому инциденту (LLM05); инцидент остаётся как был.
 - **`class ModelError(Exception)`** (L16) — Модель не дала результата (недоступна, ответ нарушил контракт); у триажа — база для fallback.
 - **`class KnowledgeUnavailableError(Exception)`** (L20) — Индекса тенанта нет или он не подходит: чинить индекс (обычно `make index`), а не модель.
+- **`class ServiceNotAllowedError(Exception)`** (L24) — Ключу не открыт этот сервис или вся база знаний; какой из случаев и какой сервис — в ошибке не видно.
 
 ## `triage.domain.events` — [src/triage/domain/events.py](../src/triage/domain/events.py)
 
@@ -76,23 +77,29 @@
   - `INCIDENT = 'incident'`
 - **`class AllServices(Enum)`** (L23)
   - `ALL = '*'`
-- **`class SearchQuery(BaseModel)`** (L42) — Умолчания у `services` нет: забытое значение не превращается в «все».
+- **`class SearchQuery(BaseModel)`** (L46) — Умолчания у `services` нет: забытое значение не превращается в «все».
   - `tenant: Tenant`
   - `services: ServiceScope`
   - `text: str = Field(min_length=1, max_length=1000)`
   - `doc_type: DocType | None = None`
   - `top_k: int = Field(default=5, ge=1, le=10)`
-- **`class ChunkMetadata(BaseModel)`** (L52)
+- **`class ChunkMetadata(BaseModel)`** (L56)
   - `title: str`
   - `section: str`
   - `service: str`
   - `doc_type: DocType`
-- **`class RetrievedChunk(BaseModel)`** (L59)
+- **`class RetrievedChunk(BaseModel)`** (L63)
   - `chunk_id: str`
   - `doc_id: str`
   - `content: str`
   - `score: float`
   - `metadata: ChunkMetadata`
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `search_scope` | `search_scope(allowed: ServiceScope \| None, requested: str \| None) -> ServiceScope` | — | L42 |
 
 ## `triage.domain.lifecycle` — [src/triage/domain/lifecycle.py](../src/triage/domain/lifecycle.py)
 

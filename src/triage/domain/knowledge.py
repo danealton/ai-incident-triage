@@ -39,6 +39,10 @@ type ServiceScope = (
 )
 
 
+def search_scope(allowed: ServiceScope | None, requested: str | None) -> ServiceScope:
+    return frozenset({"stub"})
+
+
 class SearchQuery(BaseModel):
     """Умолчания у `services` нет: забытое значение не превращается в «все»."""
 
