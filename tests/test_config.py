@@ -11,6 +11,7 @@ from leaks import leaked_parts
 from pydantic import AnyHttpUrl, Secret, ValidationError
 from pydantic_settings import SettingsError
 
+from triage.domain.knowledge import ALL_SERVICES, ServiceScope
 from triage.domain.models import Tenant, TriagerKind
 from triage.infrastructure.auth import ApiKey
 from triage.infrastructure.config import Settings
@@ -534,7 +535,7 @@ def test_unknown_field_is_the_only_error_of_its_entry(entry: dict[str, object], 
 
 def assert_refused_silently(
     recwarn: pytest.WarningsRecorder, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
-) -> None:
+) -> ValidationError:
     """Отказ — только исключением: ни записей в логе, ни предупреждений; ключа и хеша нет нигде."""
     caplog.set_level(1)
     with pytest.raises(ValidationError) as error:
@@ -543,6 +544,7 @@ def assert_refused_silently(
     shown = "".join(traceback.format_exception(error.value))
     leaked = leaked_parts((API_KEY, API_KEY_HASH), shown, caplog, capsys)
     assert (leaked, caplog.records, recwarn.list) == ([], [], [])
+    return error.value
 
 
 @pytest.mark.parametrize(
@@ -583,6 +585,166 @@ def test_key_instead_of_entry_is_not_shown(
     set_entries(monkeypatch, entry)
 
     assert_refused_silently(recwarn, caplog, capsys)
+
+
+def with_services(services: object, tenant: str = "acme", hash_: str = API_KEY_HASH) -> dict[str, object]:
+    return {"tenant": tenant, "hash": hash_, "services": services}
+
+
+@pytest.mark.parametrize(
+    ("services", "scope"),
+    [
+        (["db"], frozenset({"db"})),
+        (["db", "api-2", "shared-db"], frozenset({"db", "api-2", "shared-db"})),
+        (["x" * 50], frozenset({"x" * 50})),
+        (["db", "db-2", "api", "web"], frozenset({"db", "db-2", "api", "web"})),
+        (["all"], frozenset({"all"})),
+        (["*"], ALL_SERVICES),
+    ],
+    ids=["one", "several", "50-characters", "name-inside-name", "service-named-all", "all"],
+)
+def test_reads_services_of_api_key(services: list[str], scope: ServiceScope, monkeypatch: pytest.MonkeyPatch) -> None:
+    set_entries(monkeypatch, with_services(services))
+
+    assert [entry.services for entry in load().api_keys] == [scope]
+
+
+def test_each_api_key_has_its_own_services(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Нет поля — базы знаний у ключа нет, даже если у других ключей того же тенанта она есть.
+    set_entries(
+        monkeypatch,
+        with_services(["*"]),
+        with_services(["db"], hash_=OTHER_HASH),
+        {"tenant": "acme", "hash": hashlib.sha256(b"third").hexdigest()},
+        with_services(["api"], tenant="globex", hash_=hashlib.sha256(b"fourth").hexdigest()),
+    )
+
+    assert [(entry.tenant, entry.services) for entry in load().api_keys] == [
+        ("acme", ALL_SERVICES),
+        ("acme", frozenset({"db"})),
+        ("acme", None),
+        ("globex", frozenset({"api"})),
+    ]
+
+
+@pytest.mark.parametrize(
+    "services",
+    [
+        pytest.param([], id="empty"),
+        pytest.param(["*", "db"], id="star-first"),
+        pytest.param(["db", "*"], id="star-last"),
+        pytest.param(["*", "*"], id="two-stars"),
+        pytest.param(["*", ""], id="star-and-empty-name"),
+        pytest.param(["*", None], id="star-and-null"),
+        pytest.param(["* "], id="star-with-space"),
+        pytest.param(["**"], id="double-star"),
+        pytest.param(["db", ""], id="db-and-empty-name"),
+        pytest.param(["d_b"], id="underscore"),
+        pytest.param(["shared"], id="shared"),
+        pytest.param(["db", "shared"], id="db-and-shared"),
+        pytest.param(["Db"], id="capital"),
+        pytest.param(["db\n"], id="newline"),
+        pytest.param([" db"], id="space"),
+        pytest.param([""], id="empty-name"),
+        pytest.param(["x" * 51], id="51-characters"),
+        pytest.param([1], id="number-in-list"),
+        pytest.param([None], id="null-in-list"),
+        pytest.param([["db"]], id="nested"),
+        pytest.param([["*"]], id="nested-star"),
+        pytest.param([{}], id="object-in-list"),
+        pytest.param("*", id="star-string"),
+        pytest.param("db", id="string"),
+        pytest.param("", id="empty-string"),
+        pytest.param({"db": 1}, id="object"),
+        pytest.param({"*": 1}, id="star-object"),
+        pytest.param({}, id="empty-object"),
+        pytest.param(0, id="zero"),
+        pytest.param(False, id="false"),
+        pytest.param(True, id="true"),
+    ],
+)
+@pytest.mark.parametrize("position", [0, 1])
+def test_rejects_wrong_services(position: int, services: object, monkeypatch: pytest.MonkeyPatch) -> None:
+    entries = [with_services(["db"]), with_services(["db"], hash_=OTHER_HASH)]
+    entries[position]["services"] = services
+    set_entries(monkeypatch, *entries)
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    assert {detail["loc"][:3] for detail in error.value.errors()} == {("api_keys", position, "services")}
+
+
+@pytest.mark.parametrize(
+    ("services", "reason"),
+    [
+        pytest.param(None, "services is null", id="null"),
+        pytest.param(["db", "db"], "repeated service", id="adjacent"),
+        pytest.param(["db", "api", "db"], "repeated service", id="not-adjacent"),
+        pytest.param(["db", "api", "api"], "repeated service", id="second-name"),
+        pytest.param(["db", "db", "db"], "repeated service", id="three-times"),
+        pytest.param(["db", "api", "web", "db"], "repeated service", id="long-list"),
+        pytest.param([["db"], ["db"]], "repeated service", id="nested"),
+    ],
+)
+def test_wrong_services_error_gives_the_reason(services: object, reason: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    set_entries(monkeypatch, with_services(services))
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    assert [(detail["loc"], detail["msg"]) for detail in error.value.errors()] == [
+        (("api_keys", 0, "services"), f"Value error, {reason}")
+    ]
+
+
+@pytest.mark.parametrize(
+    "services",
+    [[API_KEY], [API_KEY, API_KEY], [API_KEY_HASH], API_KEY, {API_KEY: 1}],
+    ids=["key", "key-twice", "hash", "key-as-string", "key-as-object"],
+)
+def test_wrong_services_error_does_not_show_them(
+    services: object,
+    monkeypatch: pytest.MonkeyPatch,
+    recwarn: pytest.WarningsRecorder,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    set_entries(monkeypatch, with_services(services))
+
+    error = assert_refused_silently(recwarn, caplog, capsys)
+
+    # Отказ — из-за `services`, а не из-за лишнего поля.
+    assert {detail["loc"][:3] for detail in error.errors()} == {("api_keys", 0, "services")}
+
+
+def test_repeated_hash_is_rejected_with_different_services(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Иначе доступ ключа решил бы порядок записей.
+    set_entries(monkeypatch, with_services(["db"]), with_services(["*"]))
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    assert [(detail["loc"], detail["msg"]) for detail in error.value.errors()] == [
+        (("api_keys",), "Value error, duplicate hash in API keys")
+    ]
+
+
+@pytest.mark.parametrize("services", [ALL_SERVICES, frozenset({"db"})], ids=["all", "one"])
+def test_api_key_takes_scope_in_code(services: ServiceScope) -> None:
+    assert ApiKey(tenant=Tenant("acme"), hash=API_KEY_HASH, services=services).services == services
+
+
+@pytest.mark.parametrize(
+    "services",
+    [frozenset({"*"}), frozenset({"shared"}), "*", frozenset(), None],
+    ids=["star-in-set", "shared", "string", "empty", "none"],
+)
+def test_api_key_rejects_wrong_scope_in_code(services: Any) -> None:
+    with pytest.raises(ValidationError) as error:
+        ApiKey(tenant=Tenant("acme"), hash=API_KEY_HASH, services=services)
+
+    assert {detail["loc"][0] for detail in error.value.errors()} == {"services"}
 
 
 def test_reads_api_keys_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:

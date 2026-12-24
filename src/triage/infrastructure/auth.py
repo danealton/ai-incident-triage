@@ -15,6 +15,7 @@ class ApiKey(BaseModel):
     tenant: Annotated[Tenant, StringConstraints(pattern=TENANT_PATTERN)]
     # repr=False: запись входит в настройки, а их repr может попасть в лог.
     hash: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] = Field(repr=False)
+    services: Any = None
 
     @model_validator(mode="before")
     @classmethod  # pragma: no mutate — без него pydantic сам обернёт функцию с `cls` в classmethod
