@@ -236,7 +236,7 @@ def test_failure_is_not_remembered(failure: Reply, error_type: type[Exception]) 
     [
         *(pytest.param(case.values[0], id=case.id) for case in [*UNAVAILABLE, *FOREIGN]),
         pytest.param(
-            body(b'{"model": "body-marker", "data": [{"index": 7, "embedding": [0.8125]}]}'), id="misnumbered"
+            body(b'{"model": "body-marker", "data": [{"index": 7, "embedding": [-0.8125]}]}'), id="misnumbered"
         ),
     ],
 )
@@ -251,7 +251,7 @@ def test_error_carries_neither_text_nor_response(
     assert (isinstance(error, ModelError), error.__cause__, error.__context__, vars(error)) == (True, None, None, {})
     logged = str([vars(record) for record in caplog.records])
     shown = "".join(traceback.format_exception(error)) + caplog.text + logged
-    assert ("-marker" in shown, "0.8125" in shown, tuple(capsys.readouterr())) == (False, False, ("", ""))
+    assert ("-marker" in shown, "-0.8125" in shown, tuple(capsys.readouterr())) == (False, False, ("", ""))
 
 
 def test_unencodable_question_is_caller_error() -> None:
