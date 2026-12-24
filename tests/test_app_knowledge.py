@@ -201,3 +201,86 @@ def test_refuses_to_start_with_services_and_without_directory(
     assert (provider.requests, files()) == ([], before)
     # Настройки, а с ними хеши ключей, никуда не напечатаны.
     assert (caplog.records, *capfd.readouterr()) == ([], "", "")
+
+
+def refusal(monkeypatch: pytest.MonkeyPatch, provider: Provider, *entries: dict[str, object]) -> KnowledgeUnavailableError:
+    settings = settings_with(monkeypatch, *entries)
+    with pytest.raises(KnowledgeUnavailableError) as caught:
+        create_app(settings, llm_http_client=provider.client)
+    return caught.value
+
+
+def missing_index(directory: str, tenant: str) -> tuple[tuple[str], dict[str, object]]:
+    """Текст и атрибуты отказа: имя файла — в тексте, где его искать — в примечании."""
+    return (f"{tenant}.sqlite: index is not available",), {"__notes__": [f"{directory}/{tenant}.sqlite"]}
+
+
+@pytest.mark.parametrize("triager", ["heuristic", "llm"])
+@pytest.mark.parametrize("services", [["*"], ["db"]], ids=["all", "list"])
+@pytest.mark.parametrize("directory", ["missing", "empty", "file"])
+def test_refuses_to_start_without_index(
+    directory: str, services: list[str], triager: str, provider: Provider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Старт ничего не создаёт: пустой файл вместо индекса скрыл бы, что его нет."""
+    Path("empty").mkdir()
+    Path("file").write_text("")
+    monkeypatch.setenv("TRIAGE_KNOWLEDGE_DIR", directory)
+    monkeypatch.setenv("TRIAGE_TRIAGER", triager)
+    before = files()
+
+    error = refusal(monkeypatch, provider, entry("acme", services))
+
+    assert (error.args, vars(error)) == missing_index(directory, "acme")
+    assert isinstance(error.__cause__, sqlite3.Error)
+    assert (provider.requests, provider.client.is_closed, files()) == ([], False, before)
+
+
+def test_refuses_to_start_without_access_to_index(provider: Provider, monkeypatch: pytest.MonkeyPatch) -> None:
+    before = files()
+    path = Path("index/acme.sqlite")
+    path.chmod(0)
+    try:
+        error = refusal(monkeypatch, provider, entry("acme", ["*"]))
+    finally:
+        path.chmod(0o600)
+
+    assert (error.args, vars(error)) == missing_index("index", "acme")
+    assert isinstance(error.__cause__, sqlite3.Error)
+    assert (provider.requests, files()) == ([], before)
+
+
+@pytest.mark.parametrize(
+    ("missing", "entries", "tenant"),
+    [
+        (["globex"], [entry("acme", ["*"]), entry("globex", ["db"])], "globex"),
+        (["acme"], [entry("acme", ["*"]), entry("globex", ["db"])], "acme"),
+        (["acme", "globex"], [entry("acme", ["*"]), entry("globex", ["db"])], "acme"),
+        (["acme", "globex"], [entry("globex", ["db"]), entry("acme", ["*"])], "globex"),
+        (["acme", "globex"], [entry("acme"), entry("globex", ["db"])], "globex"),
+        ([], [entry("acme", ["*"]), entry("initech", ["*"]), entry("globex", ["*"])], "initech"),
+        (["acme"], [entry("acme"), entry("globex", ["*"]), entry("acme", ["db"], key="second")], "acme"),
+        (["acme"], [entry("acme", ["*"]), entry("acme", key="second")], "acme"),
+        (["acme", "globex"], [entry("acme"), entry("globex", ["db"]), entry("acme", ["db"], key="second")], "globex"),
+    ],
+    ids=[
+        "second",
+        "first",
+        "both",
+        "both-reversed",
+        "first-without-services",
+        "middle",
+        "second-key-of-tenant",
+        "first-key-of-tenant",
+        "order-of-keys-with-services",
+    ],
+)
+def test_every_tenant_with_services_needs_its_index(
+    missing: list[str], entries: list[dict[str, object]], tenant: str, provider: Provider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Ошибка — о первом по порядку ключей с `services`: при повторных запусках она одна и та же."""
+    for name in missing:
+        Path(f"index/{name}.sqlite").unlink()
+
+    error = refusal(monkeypatch, provider, *entries)
+
+    assert (error.args, vars(error)) == missing_index("index", tenant)

@@ -523,6 +523,7 @@ def test_missing_index_is_reported_before_the_provider_is_asked(lose: Callable[[
         search.retrieve(ask())
     assert str(caught.value) == "acme.sqlite: index is not available"
     assert isinstance(caught.value.__cause__, sqlite3.Error)
+    assert vars(caught.value) == {"__notes__": [str(tmp_path / "index" / "acme.sqlite")]}
     assert embeddings.questions == []
     assert not (tmp_path / "index" / "acme.sqlite").exists()
 
@@ -548,6 +549,7 @@ def test_index_without_access_is_reported(tmp_path: Path) -> None:
     finally:
         path.chmod(0o600)
     assert str(caught.value) == "acme.sqlite: index is not available"
+    assert vars(caught.value) == {"__notes__": [str(path)]}
     assert embeddings.questions == []
 
 
