@@ -571,6 +571,7 @@ def test_index_with_another_label_is_reported_before_the_provider_is_asked(state
     with pytest.raises(KnowledgeUnavailableError) as caught:
         search.retrieve(ask())
     assert str(caught.value) == "acme.sqlite: index does not match"
+    assert vars(caught.value) == {"__notes__": [str(tmp_path / "index" / "acme.sqlite")]}
     assert embeddings.questions == []
 
 

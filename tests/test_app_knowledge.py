@@ -286,6 +286,36 @@ def test_every_tenant_with_services_needs_its_index(
     assert (error.args, vars(error)) == missing_index("index", tenant)
 
 
+def foreign_index(tenant: str) -> tuple[tuple[str], dict[str, object]]:
+    return (f"{tenant}.sqlite: index does not match",), {"__notes__": [f"index/{tenant}.sqlite"]}
+
+
+@pytest.mark.parametrize("triager", ["heuristic", "llm"])
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "UPDATE meta SET tenant = 'globex'",
+        "UPDATE meta SET model = 'nomic-embed-text'",
+        "UPDATE meta SET format = format + 1",
+        "UPDATE meta SET format = format - 1",
+        "DELETE FROM meta",
+        "INSERT INTO meta SELECT 'globex', model, dimension, format FROM meta",
+    ],
+    ids=["tenant", "model", "newer-format", "older-format", "no-label", "two-labels"],
+)
+def test_refuses_to_start_with_foreign_index(
+    statement: str, triager: str, provider: Provider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TRIAGE_TRIAGER", triager)
+    change(statement)
+    before = files()
+
+    error = refusal(monkeypatch, provider, entry("globex", ["*"]), entry("acme", ["db"]))
+
+    assert (error.args, vars(error)) == foreign_index("acme")
+    assert (provider.requests, provider.client.is_closed, files()) == ([], False, before)
+
+
 @pytest.mark.parametrize("statement", ["UPDATE meta SET model = 'old'", "UPDATE meta SET format = 0"], ids=["model", "format"])
 def test_starts_after_outdated_index_is_rebuilt(statement: str, provider: Provider, monkeypatch: pytest.MonkeyPatch) -> None:
     """Отказ не запоминается и файл не портит: `make index` чинит его."""
@@ -296,6 +326,20 @@ def test_starts_after_outdated_index_is_rebuilt(statement: str, provider: Provid
 
     with started(monkeypatch, provider, entry("acme", ["db"])) as client:
         assert accepts_incidents(client)
+
+
+def test_first_unusable_index_is_reported_whatever_is_wrong_with_it(
+    provider: Provider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Чужая метка у одного и пропавший файл у другого: решает только порядок ключей."""
+    change("UPDATE meta SET tenant = 'globex'")
+    Path("index/globex.sqlite").unlink()
+    acme, globex = entry("acme", ["*"]), entry("globex", ["*"])
+
+    foreign, missing = refusal(monkeypatch, provider, acme, globex), refusal(monkeypatch, provider, globex, acme)
+
+    assert (foreign.args, vars(foreign)) == foreign_index("acme")
+    assert (missing.args, vars(missing)) == missing_index("index", "globex")
 
 
 def empty(path: Path) -> None:
