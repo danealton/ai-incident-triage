@@ -284,3 +284,71 @@ def test_every_tenant_with_services_needs_its_index(
     error = refusal(monkeypatch, provider, *entries)
 
     assert (error.args, vars(error)) == missing_index("index", tenant)
+
+
+@pytest.mark.parametrize("statement", ["UPDATE meta SET model = 'old'", "UPDATE meta SET format = 0"], ids=["model", "format"])
+def test_starts_after_outdated_index_is_rebuilt(statement: str, provider: Provider, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Отказ не запоминается и файл не портит: `make index` чинит его."""
+    change(statement)
+    refusal(monkeypatch, provider, entry("acme", ["db"]))
+
+    build_index()
+
+    with started(monkeypatch, provider, entry("acme", ["db"])) as client:
+        assert accepts_incidents(client)
+
+
+def empty(path: Path) -> None:
+    path.write_bytes(b"")
+
+
+def not_a_database(path: Path) -> None:
+    path.write_bytes(b"not a database" * 50)
+
+
+def directory(path: Path) -> None:
+    path.unlink()
+    path.mkdir()
+
+
+def without_meta(_path: Path) -> None:
+    change("DROP TABLE meta")
+
+
+@pytest.mark.parametrize(
+    ("spoil", "code"),
+    [
+        (empty, "SQLITE_ERROR"),
+        (not_a_database, "SQLITE_NOTADB"),
+        (directory, "SQLITE_IOERR"),
+        (without_meta, "SQLITE_ERROR"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("triager", "entries"),
+    [
+        ("heuristic", [entry("globex", ["*"]), entry("acme", ["db"])]),
+        ("llm", [entry("acme", ["*"]), entry("initech", ["*"])]),
+    ],
+    ids=["after-good-index", "before-missing-index"],
+)
+def test_broken_index_stops_the_start_with_error_of_sqlite(
+    triager: str,
+    entries: list[dict[str, object]],
+    spoil: Callable[[Path], None],
+    code: str,
+    provider: Provider,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Не «индекса нет»: файл есть, и причину назовёт SQLite, а путь — примечание."""
+    monkeypatch.setenv("TRIAGE_TRIAGER", triager)
+    spoil(Path("index/acme.sqlite"))
+    settings = settings_with(monkeypatch, *entries)
+    before = files()
+
+    with pytest.raises(sqlite3.Error) as caught:
+        create_app(settings, llm_http_client=provider.client)
+
+    assert getattr(caught.value, "__notes__", []) == ["index/acme.sqlite"]
+    assert caught.value.sqlite_errorname.startswith(code)
+    assert (provider.requests, provider.client.is_closed, files()) == ([], False, before)
