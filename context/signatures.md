@@ -517,7 +517,8 @@
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `SqliteHybridRetriever.__init__` | `__init__(self, index_dir: Path, embeddings: EmbeddingPort) -> None` | — | L42 |
-| `SqliteHybridRetriever.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L46 |
+| `SqliteHybridRetriever.check` | `check(self, tenant: Tenant) -> None` | — | L46 |
+| `SqliteHybridRetriever.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L53 |
 
 ## `triage.main` — [src/triage/main.py](../src/triage/main.py)
 
@@ -535,22 +536,22 @@
 
 ### Классы
 
-- **`class ErrorMessage(BaseModel)`** (L135) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
+- **`class ErrorMessage(BaseModel)`** (L148) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
   - `detail: str`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L46 |
-| `app_from_env` | `app_from_env() -> FastAPI` | — | L87 |
-| `get_service` | `get_service(request: Request) -> IncidentService` | — | L110 |
-| `get_tenant` | `get_tenant(request: Request, key: BearerKey) -> Tenant` | — | L121 |
-| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L162 |
-| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L168 |
-| `create_incident` | `create_incident(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=UNAUTHORIZED \| BAD_BODY)` | L173 |
-| `open_stream` | `open_stream(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L177 |
-| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=UNAUTHORIZED \| BAD_BODY)` | L186 |
-| `list_incidents` | `list_incidents(tenant: InjectedTenant, service: InjectedService) -> list[Incident]` | `@router.get('/incidents', responses=UNAUTHORIZED)` | L192 |
-| `get_incident` | `get_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=UNAUTHORIZED \| NOT_FOUND)` | L197 |
-| `resolve_incident` | `resolve_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**UNAUTHORIZED, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L212 |
+| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L49 |
+| `app_from_env` | `app_from_env() -> FastAPI` | — | L100 |
+| `get_service` | `get_service(request: Request) -> IncidentService` | — | L123 |
+| `get_tenant` | `get_tenant(request: Request, key: BearerKey) -> Tenant` | — | L134 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L175 |
+| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L181 |
+| `create_incident` | `create_incident(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=UNAUTHORIZED \| BAD_BODY)` | L186 |
+| `open_stream` | `open_stream(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L190 |
+| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=UNAUTHORIZED \| BAD_BODY)` | L199 |
+| `list_incidents` | `list_incidents(tenant: InjectedTenant, service: InjectedService) -> list[Incident]` | `@router.get('/incidents', responses=UNAUTHORIZED)` | L205 |
+| `get_incident` | `get_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=UNAUTHORIZED \| NOT_FOUND)` | L210 |
+| `resolve_incident` | `resolve_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**UNAUTHORIZED, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L225 |

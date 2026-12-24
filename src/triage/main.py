@@ -4,6 +4,7 @@ import json
 import logging
 from collections.abc import Iterator
 from contextlib import closing
+from pathlib import Path
 from typing import Annotated, Any
 
 import httpx2
@@ -33,7 +34,9 @@ from triage.infrastructure.auth import ApiKeys
 from triage.infrastructure.config import Settings
 from triage.infrastructure.heuristic import HeuristicTriager
 from triage.infrastructure.llm.client import LLMTriager
+from triage.infrastructure.llm.embeddings import NomicEmbeddings
 from triage.infrastructure.memory import InMemoryIncidentRepository
+from triage.infrastructure.retrieval.retriever import SqliteHybridRetriever
 
 # Формат записей логгера `triage` в stderr; uvicorn печатает свои строки сам.
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
@@ -66,7 +69,7 @@ def create_app(
         if settings.triager is TriagerKind.LLM  # pragma: no mutate — см. выше
         else HeuristicTriager()
     )
-    _check_knowledge(settings)
+    _check_knowledge(settings, llm_http_client)  # pragma: no mutate — клиент закрепит первый вопрос (спека 06, шаг 8)
     app.state.api_keys = ApiKeys(settings.api_keys)
     app.state.service = IncidentService(
         repository,
@@ -78,10 +81,20 @@ def create_app(
     return app
 
 
-def _check_knowledge(settings: Settings) -> None:
+def _check_knowledge(
+    settings: Settings,
+    http_client: httpx2.Client | None,  # pragma: no mutate — аннотация не вычисляется (PEP 649)
+) -> None:
     """База знаний нужна ключам с `services`: без неё сервис не стартует, а не отказывает на первом вопросе."""
-    if settings.knowledge_dir is None and any(entry.services is not None for entry in settings.api_keys):
+    tenants = [entry.tenant for entry in settings.api_keys if entry.services is not None]
+    if not tenants:
+        return
+    if settings.knowledge_dir is None:
         raise KnowledgeUnavailableError("TRIAGE_KNOWLEDGE_DIR is not set, but an API key has services")
+    embeddings = NomicEmbeddings(settings, http_client)  # pragma: no mutate — см. вызов: при старте провайдер не спрошен
+    retriever = SqliteHybridRetriever(Path(settings.knowledge_dir), embeddings)
+    for tenant in tenants:
+        retriever.check(tenant)
 
 
 def app_from_env() -> FastAPI:

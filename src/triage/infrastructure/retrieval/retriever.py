@@ -43,6 +43,13 @@ class SqliteHybridRetriever:
         self._index_dir = index_dir
         self._embeddings = embeddings
 
+    def check(self, tenant: Tenant) -> None:
+        """Индекс тенанта открывается и подходит; провайдер не нужен."""
+        self._read(
+            tenant,
+            lambda _db: None,  # pragma: no mutate — результат никто не читает
+        )
+
     def retrieve(self, query: SearchQuery) -> list[RetrievedChunk]:
         return self._read(query.tenant, lambda db: self._search(db, query))
 
@@ -51,14 +58,16 @@ class SqliteHybridRetriever:
         path = self._index_dir / f"{tenant}.sqlite"
         try:
             with open_index(path) as db:
-                # Метка — на каждом запросе и до провайдера: индекс могли собрать заново другой моделью.
+                # Метка — при старте, а потом на каждом запросе и до провайдера: индекс могли собрать заново другой моделью.
                 if db.execute(LABEL).fetchall() != [(tenant, self._embeddings.model, FORMAT)]:
                     raise KnowledgeUnavailableError(f"{path.name}: index does not match")
                 return use(db)
         except sqlite3.Error as error:
             # Код есть только у ошибок самой SQLite: у «Could not decode to UTF-8» его нет.
             if getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_CANTOPEN:
-                raise KnowledgeUnavailableError(f"{path.name}: index is not available") from error
+                unavailable = KnowledgeUnavailableError(f"{path.name}: index is not available")
+                unavailable.add_note(str(path))
+                raise unavailable from error
             # В тексте SQLite файл не назван.
             error.add_note(str(path))
             raise
