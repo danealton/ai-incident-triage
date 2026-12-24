@@ -23,7 +23,7 @@ TEST_KEY = "Test_Client-Key1".ljust(43, "t")
 TEST_TENANT = Tenant("test-tenant")
 TEST_ENTRY = ApiKey(tenant=TEST_TENANT, hash=hashlib.sha256(TEST_KEY.encode()).hexdigest())
 # То же для `TRIAGE_API_KEYS` в окружении и `.env`.
-TEST_API_KEYS = f"[{TEST_ENTRY.model_dump_json()}]"
+TEST_API_KEYS = f"[{TEST_ENTRY.model_dump_json(exclude_none=True)}]"
 AUTH = {"Authorization": f"Bearer {TEST_KEY}"}
 
 
