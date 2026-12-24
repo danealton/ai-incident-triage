@@ -4,8 +4,15 @@ import hashlib
 from collections.abc import Sequence
 from typing import Annotated, Any
 
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import (
+    BaseModel,
+    Field,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
+from triage.domain.knowledge import ALL_SERVICES, ServiceScope
 from triage.domain.models import TENANT_PATTERN, Tenant
 
 
@@ -15,7 +22,8 @@ class ApiKey(BaseModel):
     tenant: Annotated[Tenant, StringConstraints(pattern=TENANT_PATTERN)]
     # repr=False: запись входит в настройки, а их repr может попасть в лог.
     hash: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")] = Field(repr=False)
-    services: Any = None
+    # Область базы знаний; `None` — поля в записи нет, базы знаний у ключа нет.
+    services: ServiceScope | None = None
 
     @model_validator(mode="before")
     @classmethod  # pragma: no mutate — без него pydantic сам обернёт функцию с `cls` в classmethod
@@ -24,6 +32,22 @@ class ApiKey(BaseModel):
         if isinstance(entry, dict) and entry.keys() - cls.model_fields.keys():
             raise ValueError("unknown field in API key entry")
         return entry
+
+    @field_validator("services", mode="before")
+    @classmethod  # pragma: no mutate — см. выше
+    def _scope(cls, services: Any) -> Any:
+        """Из JSON — список: `["*"]` — все сервисы; повтор имени множество потеряло бы молча."""
+        if services is None:
+            raise ValueError("services is null")
+        if services == ["*"]:
+            return ALL_SERVICES
+        # `count`, а не множество: в списке может быть и нехешируемое.
+        if isinstance(services, list) and any(
+            services.count(name) > 1  # pragma: no mutate — `!=` то же самое: имя из списка встречается в нём хотя бы раз
+            for name in services
+        ):
+            raise ValueError("repeated service")
+        return services
 
 
 def key_hash(key: str) -> str:
