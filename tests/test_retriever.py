@@ -522,6 +522,7 @@ def test_missing_index_is_reported_before_the_provider_is_asked(lose: Callable[[
     with pytest.raises(KnowledgeUnavailableError) as caught:
         search.retrieve(ask())
     assert str(caught.value) == "acme.sqlite: index is not available"
+    assert isinstance(caught.value.__cause__, sqlite3.Error)
     assert embeddings.questions == []
     assert not (tmp_path / "index" / "acme.sqlite").exists()
 
@@ -682,6 +683,28 @@ def test_index_replaced_during_the_question_does_not_mix(tmp_path: Path) -> None
     search = retriever(tmp_path, embeddings)
     found = search.retrieve(ask("alpha"))
     assert [(chunk.chunk_id, chunk.score) for chunk in found] == [("a#one", 1 / 61 + 1 / 61)]
+
+
+def test_index_replaced_after_the_file_is_opened_does_not_mix(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Метку сверяют в том же соединении, из которого отвечают: второе открыло бы уже другой файл."""
+    search, _ = indexed(tmp_path)
+    write(tmp_path, "acme/a.md", "# Two\nalpha", service="billing")
+    # Размерность и сервис тоже другие: видно и отдельное чтение каждого из них.
+    index_corpus(tmp_path / "knowledge", tmp_path / "other", FakeEmbeddings(model="fake-embed/other", dimension=4))
+    replacement = tmp_path / "other" / "acme.sqlite"
+    connect = sqlite3.connect
+
+    def replacing(*args: Any, **kwargs: Any) -> sqlite3.Connection:
+        db: sqlite3.Connection = connect(*args, **kwargs)
+        if replacement.exists():
+            replacement.replace(tmp_path / "index" / "acme.sqlite")
+        return db
+
+    monkeypatch.setattr(sqlite3, "connect", replacing)
+    assert ids(search.retrieve(ask())) == ["a#one"]
+    # Подмена состоялась: следующий вопрос видит чужую метку.
+    with pytest.raises(KnowledgeUnavailableError, match="index does not match"):
+        search.retrieve(ask())
 
 
 def untouched(root: Path) -> None:
