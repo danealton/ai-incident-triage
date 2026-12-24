@@ -60,14 +60,12 @@ class SqliteHybridRetriever:
             with open_index(path) as db:
                 # Метка — при старте, а потом на каждом запросе и до провайдера: индекс могли собрать заново другой моделью.
                 if db.execute(LABEL).fetchall() != [(tenant, self._embeddings.model, FORMAT)]:
-                    raise KnowledgeUnavailableError(f"{path.name}: index does not match")
+                    raise _unavailable(path, "index does not match")
                 return use(db)
         except sqlite3.Error as error:
             # Код есть только у ошибок самой SQLite: у «Could not decode to UTF-8» его нет.
             if getattr(error, "sqlite_errorcode", None) == sqlite3.SQLITE_CANTOPEN:
-                unavailable = KnowledgeUnavailableError(f"{path.name}: index is not available")
-                unavailable.add_note(str(path))
-                raise unavailable from error
+                raise _unavailable(path, "index is not available") from error
             # В тексте SQLite файл не назван.
             error.add_note(str(path))
             raise
@@ -89,6 +87,12 @@ class SqliteHybridRetriever:
         found = by_vector | by_words
         ranked = rrf([list(by_vector), list(by_words)])
         return [_chunk(*found[chunk_id], score=score) for chunk_id, score in ranked[: query.top_k]]
+
+
+def _unavailable(path: Path, reason: str) -> KnowledgeUnavailableError:
+    error = KnowledgeUnavailableError(f"{path.name}: {reason}")
+    error.add_note(str(path))
+    return error
 
 
 def _words(text: str) -> str:
