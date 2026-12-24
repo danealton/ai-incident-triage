@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import traceback
 from collections.abc import Callable, Iterator
 from contextlib import closing, contextmanager
 from pathlib import Path
@@ -13,12 +14,14 @@ import pytest
 from apps import ExplicitSettings
 from fakes import FakeEmbeddings
 from fastapi.testclient import TestClient
+from leaks import leaked_parts
 
 from triage.domain.errors import KnowledgeUnavailableError
 from triage.infrastructure.config import Settings
 from triage.infrastructure.llm.embeddings import NomicEmbeddings
+from triage.infrastructure.llm.errors import LLMConfigError
 from triage.infrastructure.retrieval.index import index_corpus
-from triage.main import create_app
+from triage.main import app_from_env, create_app
 
 INCIDENT = {"title": "Login fails", "description": "401"}
 
@@ -396,3 +399,85 @@ def test_broken_index_stops_the_start_with_error_of_sqlite(
     assert getattr(caught.value, "__notes__", []) == ["index/acme.sqlite"]
     assert caught.value.sqlite_errorname.startswith(code)
     assert (provider.requests, provider.client.is_closed, files()) == ([], False, before)
+
+
+@pytest.mark.parametrize("triager", ["heuristic", "llm"])
+@pytest.mark.parametrize("services", [["*"], ["db"]], ids=["all", "list"])
+@pytest.mark.parametrize("name", ["OPENAI_CUSTOM_HEADERS", "OPENAI_ORG_ID", "OPENAI_PROJECT_ID"])
+def test_foreign_sdk_variable_stops_the_start_with_services(
+    name: str, services: list[str], triager: str, provider: Provider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """И без триажа моделью: вопросы к базе знаний кодирует тот же SDK."""
+    monkeypatch.setenv("TRIAGE_TRIAGER", triager)
+    monkeypatch.setenv(name, "X-Foreign: value")
+    settings = settings_with(monkeypatch, entry("acme"), entry("globex", services))
+
+    with pytest.raises(LLMConfigError, match=name):
+        create_app(settings, llm_http_client=provider.client)
+
+    assert (provider.requests, provider.client.is_closed) == ([], False)
+
+
+def from_environment(variables: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in variables.items():
+        monkeypatch.setenv(name, value)
+
+
+def from_env_file(variables: dict[str, str], monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in variables:
+        monkeypatch.delenv(name, raising=False)
+    Path(".env").write_text("".join(f"{name}={value}\n" for name, value in variables.items()))
+
+
+@pytest.mark.parametrize("configure", [from_environment, from_env_file])
+def test_app_from_env_checks_index_of_configured_directory(
+    configure: Callable[[dict[str, str], pytest.MonkeyPatch], None],
+    provider: Provider,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """Хеша не видно ни после старта, ни после отказа, откуда бы ни пришли ключи."""
+    monkeypatch.setenv("TRIAGE_LOG_LEVEL", "debug")
+    caplog.set_level(1)
+    Path("index").rename("elsewhere")
+    key = entry("acme", ["db"])
+    keys = json.dumps([key])
+    configure({"TRIAGE_API_KEYS": keys, "TRIAGE_KNOWLEDGE_DIR": "elsewhere"}, monkeypatch)
+    with TestClient(app_from_env()) as client:
+        assert accepts_incidents(client)
+
+    configure({"TRIAGE_API_KEYS": keys, "TRIAGE_KNOWLEDGE_DIR": "missing"}, monkeypatch)
+    with pytest.raises(KnowledgeUnavailableError) as caught:
+        app_from_env()
+
+    assert (caught.value.args, vars(caught.value)) == missing_index("missing", "acme")
+    assert provider.requests == []
+    shown = "".join(traceback.format_exception(caught.value))
+    assert leaked_parts((str(key["hash"]),), shown, caplog, capfd) == []
+
+
+def missing_file(_monkeypatch: pytest.MonkeyPatch) -> None:
+    Path("index/acme.sqlite").unlink()
+
+
+@pytest.mark.parametrize("spoil", [no_setting, missing_file, foreign_label, garbage, foreign_sdk_variable])
+def test_refusal_to_start_does_not_show_hashes(
+    spoil: Callable[[pytest.MonkeyPatch], None],
+    provider: Provider,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """Ошибку старта целиком печатает uvicorn."""
+    monkeypatch.setenv("TRIAGE_LOG_LEVEL", "debug")
+    entries = [entry("acme", ["*"]), entry("globex")]
+    monkeypatch.setenv("TRIAGE_API_KEYS", json.dumps(entries))
+    spoil(monkeypatch)
+    caplog.set_level(1)
+
+    with pytest.raises((KnowledgeUnavailableError, sqlite3.Error, LLMConfigError)) as caught:
+        app_from_env()
+
+    shown = "".join(traceback.format_exception(caught.value))
+    assert leaked_parts(tuple(str(each["hash"]) for each in entries), shown, caplog, capfd) == []
