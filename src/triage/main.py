@@ -16,7 +16,11 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel
 
 from triage.application.service import IncidentService
-from triage.domain.errors import IncidentNotFoundError, InvalidTransitionError
+from triage.domain.errors import (
+    IncidentNotFoundError,
+    InvalidTransitionError,
+    KnowledgeUnavailableError,
+)
 from triage.domain.events import (
     Delta,
     Fallback,
@@ -62,6 +66,7 @@ def create_app(
         if settings.triager is TriagerKind.LLM  # pragma: no mutate — см. выше
         else HeuristicTriager()
     )
+    _check_knowledge(settings)
     app.state.api_keys = ApiKeys(settings.api_keys)
     app.state.service = IncidentService(
         repository,
@@ -71,6 +76,12 @@ def create_app(
     app.exception_handler(RequestValidationError)(reject_invalid_request)
     app.include_router(router)
     return app
+
+
+def _check_knowledge(settings: Settings) -> None:
+    """База знаний нужна ключам с `services`: без неё сервис не стартует, а не отказывает на первом вопросе."""
+    if settings.knowledge_dir is None and any(entry.services is not None for entry in settings.api_keys):
+        raise KnowledgeUnavailableError("TRIAGE_KNOWLEDGE_DIR is not set, but an API key has services")
 
 
 def app_from_env() -> FastAPI:

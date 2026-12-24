@@ -43,7 +43,7 @@
 - **`class IncidentNotFoundError(Exception)`** (L8) — Инцидента с таким id у тенанта нет; чужой — тоже «нет»: ошибка не выдаёт, что он есть.
 - **`class TriageMismatchError(Exception)`** (L12) — Результат триажа относится к другому инциденту (LLM05); инцидент остаётся как был.
 - **`class ModelError(Exception)`** (L16) — Модель не дала результата (недоступна, ответ нарушил контракт); у триажа — база для fallback.
-- **`class KnowledgeUnavailableError(Exception)`** (L20) — Индекса тенанта нет или он не подходит: чинить индекс (обычно `make index`), а не модель.
+- **`class KnowledgeUnavailableError(Exception)`** (L20) — Индекса тенанта нет, он не подходит или не задан каталог: чинить индекс (обычно `make index`) или настройку, а не модель.
 - **`class ServiceNotAllowedError(Exception)`** (L24) — Ключу не открыт этот сервис или вся база знаний; какой из случаев и какой сервис — в ошибке не видно.
 
 ## `triage.domain.events` — [src/triage/domain/events.py](../src/triage/domain/events.py)
@@ -535,22 +535,22 @@
 
 ### Классы
 
-- **`class ErrorMessage(BaseModel)`** (L124) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
+- **`class ErrorMessage(BaseModel)`** (L135) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
   - `detail: str`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L42 |
-| `app_from_env` | `app_from_env() -> FastAPI` | — | L76 |
-| `get_service` | `get_service(request: Request) -> IncidentService` | — | L99 |
-| `get_tenant` | `get_tenant(request: Request, key: BearerKey) -> Tenant` | — | L110 |
-| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L151 |
-| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L157 |
-| `create_incident` | `create_incident(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=UNAUTHORIZED \| BAD_BODY)` | L162 |
-| `open_stream` | `open_stream(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L166 |
-| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=UNAUTHORIZED \| BAD_BODY)` | L175 |
-| `list_incidents` | `list_incidents(tenant: InjectedTenant, service: InjectedService) -> list[Incident]` | `@router.get('/incidents', responses=UNAUTHORIZED)` | L181 |
-| `get_incident` | `get_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=UNAUTHORIZED \| NOT_FOUND)` | L186 |
-| `resolve_incident` | `resolve_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**UNAUTHORIZED, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L201 |
+| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L46 |
+| `app_from_env` | `app_from_env() -> FastAPI` | — | L87 |
+| `get_service` | `get_service(request: Request) -> IncidentService` | — | L110 |
+| `get_tenant` | `get_tenant(request: Request, key: BearerKey) -> Tenant` | — | L121 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L162 |
+| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L168 |
+| `create_incident` | `create_incident(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=UNAUTHORIZED \| BAD_BODY)` | L173 |
+| `open_stream` | `open_stream(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L177 |
+| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=UNAUTHORIZED \| BAD_BODY)` | L186 |
+| `list_incidents` | `list_incidents(tenant: InjectedTenant, service: InjectedService) -> list[Incident]` | `@router.get('/incidents', responses=UNAUTHORIZED)` | L192 |
+| `get_incident` | `get_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=UNAUTHORIZED \| NOT_FOUND)` | L197 |
+| `resolve_incident` | `resolve_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**UNAUTHORIZED, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L212 |

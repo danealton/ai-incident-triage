@@ -18,7 +18,7 @@ class ModelError(Exception):
 
 
 class KnowledgeUnavailableError(Exception):
-    """Индекса тенанта нет или он не подходит: чинить индекс (обычно `make index`), а не модель."""
+    """Индекса тенанта нет, он не подходит или не задан каталог: чинить индекс (обычно `make index`) или настройку, а не модель."""
 
 
 class ServiceNotAllowedError(Exception):
