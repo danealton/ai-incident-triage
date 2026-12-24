@@ -14,6 +14,7 @@ from apps import ExplicitSettings
 from fakes import FakeEmbeddings
 from fastapi.testclient import TestClient
 
+from triage.domain.errors import KnowledgeUnavailableError
 from triage.infrastructure.config import Settings
 from triage.infrastructure.llm.embeddings import NomicEmbeddings
 from triage.infrastructure.retrieval.index import index_corpus
@@ -159,3 +160,44 @@ def test_index_is_needed_only_by_tenants_with_services(
 
     with started(monkeypatch, provider, *(entries if services_first else reversed(entries))) as client:
         assert [accepts_incidents(client, key) for key in ("acme", "initech", "globex")] == [True, True, True]
+
+
+@pytest.mark.parametrize(
+    "entries",
+    [
+        [entry("acme", ["*"])],
+        [entry("acme", ["absent"])],
+        [entry("acme"), entry("globex", ["db"])],
+        [entry("acme", ["db"]), entry("globex")],
+        [entry("acme", ["db"]), entry("globex", ["*"])],
+    ],
+    ids=["all", "list", "second-key", "first-key", "both-keys"],
+)
+@pytest.mark.parametrize(
+    "variable",
+    [("TRIAGE_TRIAGER", "heuristic"), ("TRIAGE_TRIAGER", "llm"), ("OPENAI_ORG_ID", "org-foreign")],
+    ids=["heuristics", "model", "foreign-sdk-variable"],
+)
+def test_refuses_to_start_with_services_and_without_directory(
+    variable: tuple[str, str],
+    entries: list[dict[str, object]],
+    provider: Provider,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    capfd: pytest.CaptureFixture[str],
+) -> None:
+    """Каталог — первым: при обеих ошибках видна та, без которой базы знаний нет вовсе."""
+    monkeypatch.delenv("TRIAGE_KNOWLEDGE_DIR")
+    monkeypatch.setenv(*variable)
+    settings = settings_with(monkeypatch, *entries)
+    before = files()
+    caplog.set_level(0)
+
+    with pytest.raises(KnowledgeUnavailableError) as caught:
+        create_app(settings, llm_http_client=provider.client)
+
+    text = "TRIAGE_KNOWLEDGE_DIR is not set, but an API key has services"
+    assert (caught.value.args, vars(caught.value)) == ((text,), {})
+    assert (provider.requests, files()) == ([], before)
+    # Настройки, а с ними хеши ключей, никуда не напечатаны.
+    assert (caplog.records, *capfd.readouterr()) == ([], "", "")
