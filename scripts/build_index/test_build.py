@@ -9,7 +9,6 @@ from pathlib import Path
 import httpx2
 import pydantic
 import pytest
-from pydantic_settings import SettingsError
 
 from build_index.build import main
 
@@ -331,18 +330,17 @@ def test_unexpected_error_is_raised(
 
 
 @pytest.mark.parametrize(
-    ("name", "value", "error"),
+    ("name", "value"),
     [
-        ("TRIAGE_API_KEYS", None, pydantic.ValidationError),
-        ("TRIAGE_KNOWLEDGE_DIR", "", pydantic.ValidationError),
-        ("TRIAGE_API_KEYS", '[{"tenant": "key-marker"', SettingsError),
+        ("TRIAGE_API_KEYS", None),
+        ("TRIAGE_KNOWLEDGE_DIR", ""),
+        ("TRIAGE_API_KEYS", '[{"tenant": "key-marker"'),
     ],
     ids=["no-client-keys", "empty-directory", "broken-json"],
 )
 def test_wrong_settings_are_raised_without_values(
     name: str,
     value: str | None,
-    error: type[Exception],
     root: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -353,7 +351,7 @@ def test_wrong_settings_are_raised_without_values(
         monkeypatch.setenv(name, value)
     before = snapshot(root)
 
-    with pytest.raises(error) as caught:
+    with pytest.raises(pydantic.ValidationError) as caught:
         main(Provider().client())
 
     assert "key-marker" not in "".join(traceback.format_exception(caught.value))

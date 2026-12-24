@@ -3,13 +3,13 @@ import json
 import logging
 import os
 import traceback
+from pathlib import Path
 from typing import Any
 
 import pytest
 from apps import TEST_API_KEYS
 from leaks import leaked_parts
 from pydantic import AnyHttpUrl, Secret, ValidationError
-from pydantic_settings import SettingsError
 
 from triage.domain.knowledge import ALL_SERVICES, ServiceScope
 from triage.domain.models import Tenant, TriagerKind
@@ -469,6 +469,12 @@ def test_rejects_every_malformed_api_key_entry(monkeypatch: pytest.MonkeyPatch) 
     assert [detail["loc"] for detail in error.value.errors()] == [("api_keys", 1, "tenant"), ("api_keys", 1, "hash")]
 
 
+def test_takes_api_keys_passed_to_constructor() -> None:
+    entry = ApiKey(tenant=Tenant("acme"), hash=API_KEY_HASH)
+
+    assert load(api_keys=(entry,)).api_keys == (entry,)
+
+
 def test_rejects_repeated_hash_passed_to_constructor() -> None:
     entry = ApiKey(tenant=Tenant("acme"), hash=API_KEY_HASH)
 
@@ -747,6 +753,77 @@ def test_api_key_rejects_wrong_scope_in_code(services: Any) -> None:
     assert {detail["loc"][0] for detail in error.value.errors()} == {"services"}
 
 
+REPEATED_FIELD = [(("api_keys",), "Value error, repeated field in API key entry")]
+
+
+def raw_entry(*fields: tuple[str, object]) -> str:
+    """Запись JSON с повторами полей: словарь их не удержал бы."""
+    return "{" + ", ".join(f"{json.dumps(name)}: {json.dumps(value)}" for name, value in fields) + "}"
+
+
+TENANT, HASH = ("tenant", "acme"), ("hash", API_KEY_HASH)
+REPEATED = {
+    "wider-last": raw_entry(TENANT, HASH, ("services", ["db"]), ("services", ["*"])),
+    "wider-first": raw_entry(TENANT, HASH, ("services", ["*"]), ("services", ["db"])),
+    "same-value": raw_entry(TENANT, HASH, ("services", ["db"]), ("services", ["db"])),
+    "null-first": raw_entry(TENANT, HASH, ("services", None), ("services", ["db"])),
+    "not-adjacent": raw_entry(("services", ["db"]), TENANT, HASH, ("services", ["*"])),
+    "three-times": raw_entry(TENANT, HASH, *[("services", ["db"])] * 3),
+    "tenant": raw_entry(("tenant", "globex"), TENANT, HASH),
+    "hash": raw_entry(TENANT, ("hash", OTHER_HASH), HASH),
+    "unknown-field": raw_entry(TENANT, HASH, ("extra", 1), ("extra", 1)),
+    "escaped-name": raw_entry(TENANT, HASH, ("services", ["db"]), ("services", ["*"])).replace('"services"', '"\\u0073ervices"', 1),
+}
+
+
+@pytest.mark.parametrize("entry", REPEATED.values(), ids=REPEATED)
+@pytest.mark.parametrize("position", [0, 1, 2])
+def test_rejects_repeated_field_of_api_key(position: int, entry: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """JSON берёт последнее значение молча: `["*"]` после `["db"]` открыл бы все сервисы."""
+    entries = [raw_entry(("tenant", "globex"), ("hash", hashlib.sha256(key).hexdigest())) for key in (b"third", b"fourth")]
+    entries.insert(position, entry)
+    monkeypatch.setenv("TRIAGE_API_KEYS", f"[{', '.join(entries)}]")
+
+    with pytest.raises(ValidationError) as error:
+        load()
+
+    assert [(detail["loc"], detail["msg"]) for detail in error.value.errors()] == REPEATED_FIELD
+
+
+def test_rejects_repeated_field_from_env_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TRIAGE_API_KEYS")
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"TRIAGE_API_KEYS=[{REPEATED['wider-last']}]\n")
+
+    with pytest.raises(ValidationError) as error:
+        Settings(_env_file=env_file)  # type: ignore[call-arg]
+
+    assert [(detail["loc"], detail["msg"]) for detail in error.value.errors()] == REPEATED_FIELD
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        raw_entry(TENANT, HASH, (API_KEY, 1), (API_KEY, 2)),
+        raw_entry(HASH, ("tenant", API_KEY), ("tenant", API_KEY)),
+        raw_entry(TENANT, ("hash", API_KEY), ("hash", API_KEY_HASH)),
+    ],
+    ids=["name", "value-of-tenant", "value-of-hash"],
+)
+def test_repeated_field_error_does_not_show_the_entry(
+    entry: str,
+    monkeypatch: pytest.MonkeyPatch,
+    recwarn: pytest.WarningsRecorder,
+    caplog: pytest.LogCaptureFixture,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("TRIAGE_API_KEYS", f"[{entry}]")
+
+    error = assert_refused_silently(recwarn, caplog, capsys)
+
+    assert [(detail["loc"], detail["msg"]) for detail in error.errors()] == REPEATED_FIELD
+
+
 def test_reads_api_keys_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     # Границы имени — 1 и 50 символов, дефис на любом месте; у одного тенанта может быть два ключа.
     entries = [("a", API_KEY_HASH), ("-0--" + "z" * 45 + "-", OTHER_HASH), ("a", hashlib.sha256(b"third").hexdigest())]
@@ -787,30 +864,36 @@ def test_incomplete_api_key_error_shows_neither_key_nor_hash(
     assert leaked_parts((API_KEY, API_KEY_HASH), shown, caplog, capsys) == []
 
 
+GOOD_ENTRIES = [{"tenant": "acme", "hash": API_KEY_HASH}]
+
+
 @pytest.mark.parametrize(
-    ("value", "error_type"),
+    "value",
     [
-        (json.dumps({API_KEY: "acme", API_KEY_HASH: "globex"}), ValidationError),
-        (f"{API_KEY} {API_KEY_HASH}", SettingsError),
-        (json.dumps([{"tenant": API_KEY, "hash": API_KEY_HASH}])[:-1], SettingsError),
+        json.dumps({API_KEY: "acme", API_KEY_HASH: "globex"}),
+        f"{API_KEY} {API_KEY_HASH}",
+        json.dumps([{"tenant": API_KEY, "hash": API_KEY_HASH}])[:-1],
+        json.dumps(GOOD_ENTRIES) + " x",
+        json.dumps(GOOD_ENTRIES)[:-1] + ",]",
+        json.dumps(json.dumps(GOOD_ENTRIES)),
+        str(GOOD_ENTRIES),
     ],
-    ids=["dict", "not-json", "truncated-json"],
+    ids=["dict", "not-json", "truncated-json", "text-after-json", "trailing-comma", "json-in-string", "python-quotes"],
 )
 def test_unreadable_api_keys_error_shows_neither_key_nor_hash(
     value: str,
-    error_type: type[Exception],
     monkeypatch: pytest.MonkeyPatch,
+    recwarn: pytest.WarningsRecorder,
     caplog: pytest.LogCaptureFixture,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    caplog.set_level(logging.DEBUG)
     monkeypatch.setenv("TRIAGE_API_KEYS", value)
 
-    with pytest.raises(error_type) as error:
-        load()
+    error = assert_refused_silently(recwarn, caplog, capsys)
 
-    shown = "".join(traceback.format_exception(error.value))
-    assert ("api_keys" in shown, leaked_parts((API_KEY, API_KEY_HASH), shown, caplog, capsys)) == (True, [])
+    # Причина — своя: не «ключей нет» и не повтор поля.
+    details = [(detail["loc"], detail["msg"] in (NO_API_KEYS, REPEATED_FIELD[0][1])) for detail in error.errors()]
+    assert details == [(("api_keys",), False)]
 
 
 @pytest.mark.parametrize("value", [None, "[]", "null"], ids=["unset", "empty-list", "null"])
@@ -825,9 +908,13 @@ def test_refuses_to_start_without_api_keys(value: str | None, monkeypatch: pytes
     assert [(detail["loc"], detail["msg"]) for detail in error.value.errors()] == [(("api_keys",), NO_API_KEYS)]
 
 
-def test_blank_api_keys_variable_names_the_field(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Пустая строка — не JSON: отказывает чтение переменной, до проверки списка.
-    monkeypatch.setenv("TRIAGE_API_KEYS", "")
+@pytest.mark.parametrize("value", ["", " ", "{}", "0", "false", '""'], ids=["blank", "space", "object", "zero", "false", "string"])
+def test_api_keys_variable_without_a_list_names_the_field(value: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Не «ключей нет»: переменная задана, но списка в ней не прочесть."""
+    monkeypatch.setenv("TRIAGE_API_KEYS", value)
 
-    with pytest.raises(SettingsError, match="api_keys"):
+    with pytest.raises(ValidationError) as error:
         load()
+
+    details = [(detail["loc"], detail["msg"] == NO_API_KEYS) for detail in error.value.errors()]
+    assert details == [(("api_keys",), False)]
