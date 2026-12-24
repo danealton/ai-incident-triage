@@ -1,0 +1,161 @@
+"""Старт сервиса и база знаний: индексы нужны ключам с `services`, и только им; провайдер при старте не спрошен."""
+
+import hashlib
+import json
+import os
+import sqlite3
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+import httpx2
+import pytest
+from apps import ExplicitSettings
+from fakes import FakeEmbeddings
+from fastapi.testclient import TestClient
+
+from triage.infrastructure.config import Settings
+from triage.infrastructure.llm.embeddings import NomicEmbeddings
+from triage.infrastructure.retrieval.index import index_corpus
+from triage.main import create_app
+
+INCIDENT = {"title": "Login fails", "description": "401"}
+
+
+class Provider:
+    """Отвечает верным вектором; `requests` — и то, что ушло бы в сеть мимо переданного клиента."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx2.Request] = []
+        self.client = httpx2.Client(transport=httpx2.MockTransport(self.respond))
+
+    def respond(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        texts = json.loads(request.content)["input"]
+        return httpx2.Response(200, json={"data": [{"index": i, "embedding": [1.0, 0.0, 0.0]} for i in range(len(texts))]})
+
+
+@pytest.fixture
+def provider(monkeypatch: pytest.MonkeyPatch) -> Provider:
+    fake = Provider()
+    monkeypatch.setattr(httpx2.HTTPTransport, "handle_request", lambda _transport, request: fake.respond(request))
+    return fake
+
+
+def build_index() -> None:
+    index_corpus(Path("knowledge"), Path("index"), FakeEmbeddings(model=NomicEmbeddings(ExplicitSettings()).model))
+
+
+@pytest.fixture(autouse=True)
+def root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Рабочий каталог с годными индексами acme и globex; из `TRIAGE_*` — только каталог индексов."""
+    monkeypatch.chdir(tmp_path)
+    for name in [name for name in os.environ if name.startswith("TRIAGE_")]:
+        monkeypatch.delenv(name)
+    monkeypatch.setenv("TRIAGE_KNOWLEDGE_DIR", "index")
+    for tenant in ("acme", "globex"):
+        document = tmp_path / "knowledge" / tenant / "pool.md"
+        document.parent.mkdir(parents=True)
+        document.write_text("---\ntitle: Pool\nservice: db\ntype: runbook\n---\nRaise the pool.\n")
+    build_index()
+
+
+def entry(tenant: str, services: list[str] | None = None, key: str = "") -> dict[str, object]:
+    """Запись `TRIAGE_API_KEYS`; без `services` — нет и поля."""
+    fields: dict[str, object] = {"tenant": tenant, "hash": hashlib.sha256((key or tenant).encode()).hexdigest()}
+    return fields if services is None else fields | {"services": services}
+
+
+def settings_with(monkeypatch: pytest.MonkeyPatch, *entries: dict[str, object]) -> Settings:
+    monkeypatch.setenv("TRIAGE_API_KEYS", json.dumps(entries))
+    return Settings()
+
+
+@contextmanager
+def started(monkeypatch: pytest.MonkeyPatch, provider: Provider, *entries: dict[str, object]) -> Iterator[TestClient]:
+    """Сервис после старта вместе с lifespan. Провайдер не спрошен, клиент для него открыт, диск прежний."""
+    settings = settings_with(monkeypatch, *entries)
+    before = files()
+    with TestClient(create_app(settings, llm_http_client=provider.client)) as client:
+        assert (provider.requests, provider.client.is_closed, files()) == ([], False, before)
+        yield client
+
+
+def files() -> dict[str, bytes | None]:
+    return {str(path): path.read_bytes() if path.is_file() else None for path in Path().rglob("*")}
+
+
+def change(statement: str) -> None:
+    with closing(sqlite3.connect("index/acme.sqlite")) as db:
+        db.executescript(statement)
+
+
+def accepts_incidents(client: TestClient, key: str = "acme") -> bool:
+    return client.post("/incidents", json=INCIDENT, headers={"Authorization": f"Bearer {key}"}).status_code == 201
+
+
+@pytest.mark.parametrize(
+    "services", [["*"], ["db"], ["db", "absent"], ["absent"]], ids=["all", "one", "one-not-in-index", "not-in-index"]
+)
+def test_starts_with_services_and_index(services: list[str], provider: Provider, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Сервиса может не быть в индексе: корпус меняют, не трогая ключей."""
+    with started(monkeypatch, provider, entry("acme", services), entry("globex", services)) as client:
+        assert accepts_incidents(client)
+
+
+def test_starts_with_services_and_model_triage(provider: Provider, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIAGE_TRIAGER", "llm")
+
+    with started(monkeypatch, provider, entry("acme", ["*"])):
+        pass  # проверки — в `started`: инцидент ушёл бы провайдеру
+
+
+def test_dimension_of_index_does_not_stop_the_start(provider: Provider, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Узнать размерность модели можно только у провайдера, а он при старте не нужен."""
+    change("UPDATE meta SET dimension = 5")
+
+    with started(monkeypatch, provider, entry("acme", ["*"])) as client:
+        assert accepts_incidents(client)
+
+
+def no_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("TRIAGE_KNOWLEDGE_DIR")
+
+
+def missing_directory(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIAGE_KNOWLEDGE_DIR", "missing")
+
+
+def foreign_label(_monkeypatch: pytest.MonkeyPatch) -> None:
+    change("UPDATE meta SET model = 'other'")
+
+
+def garbage(_monkeypatch: pytest.MonkeyPatch) -> None:
+    Path("index/acme.sqlite").write_bytes(b"not a database" * 50)
+
+
+def foreign_sdk_variable(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("OPENAI_ORG_ID", "org-foreign")
+
+
+@pytest.mark.parametrize("spoil", [no_setting, missing_directory, foreign_label, garbage, foreign_sdk_variable])
+def test_without_services_nothing_of_knowledge_base_is_needed(
+    spoil: Callable[[pytest.MonkeyPatch], None], provider: Provider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    spoil(monkeypatch)
+
+    with started(monkeypatch, provider, entry("acme"), entry("initech")) as client:
+        assert (accepts_incidents(client), accepts_incidents(client, "initech")) == (True, True)
+
+
+@pytest.mark.parametrize("services_first", [True, False], ids=["services-first", "services-last"])
+def test_index_is_needed_only_by_tenants_with_services(
+    services_first: bool, provider: Provider, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """У initech индекса нет, у globex он негоден, `old` — без ключа."""
+    for name in ("globex", "old"):
+        Path(f"index/{name}.sqlite").write_bytes(b"not a database" * 50)
+    entries = [entry("acme", ["*"]), entry("initech"), entry("globex")]
+
+    with started(monkeypatch, provider, *(entries if services_first else reversed(entries))) as client:
+        assert [accepts_incidents(client, key) for key in ("acme", "initech", "globex")] == [True, True, True]

@@ -76,6 +76,40 @@ def test_builds_index_of_each_tenant(root: Path, capsys: pytest.CaptureFixture[s
     assert tuple(capsys.readouterr()) == ("Индексы — в knowledge-index\n", "")
 
 
+WITH_SERVICES = json.dumps([{"tenant": "acme", "hash": KEY_HASH, "services": ["*"]}])
+
+
+def test_builds_first_index_for_key_with_services(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Сервис без индекса с таким ключом не стартует: команда обязана работать раньше него."""
+    monkeypatch.setenv("TRIAGE_API_KEYS", WITH_SERVICES)
+
+    assert main(Provider().client()) == 0
+    assert (root / "knowledge-index" / "acme.sqlite").is_file()
+
+
+def test_rebuilds_outdated_index_for_key_with_services(root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("TRIAGE_API_KEYS", WITH_SERVICES)
+    build()
+    path = root / "knowledge-index" / "acme.sqlite"
+    built = path.read_bytes()
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("UPDATE meta SET model = 'old'")
+
+    assert main(Provider().client()) == 0
+    assert path.read_bytes() == built
+
+
+def test_key_with_services_does_not_change_the_refusal_without_directory(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("TRIAGE_API_KEYS", WITH_SERVICES)
+    monkeypatch.delenv("TRIAGE_KNOWLEDGE_DIR")
+
+    code = main(Provider().client())
+
+    assert (code, *capsys.readouterr()) == (1, "", "make index: TRIAGE_KNOWLEDGE_DIR is not set\n")
+
+
 def test_reads_env_file_like_service(
     root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
