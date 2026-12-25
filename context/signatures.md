@@ -182,6 +182,7 @@
 - **`class IncidentRepository(Protocol)`** (L18) — Хранение инцидентов без правил жизненного цикла; чужих инцидентов для тенанта нет.
 - **`class EmbeddingPort(Protocol)`** (L31) — Векторы текстов базы знаний.
 - **`class RetrieverPort(Protocol)`** (L45) — Поиск по базе знаний тенанта.
+- **`class AnswererPort(Protocol)`** (L52) — Ответ на вопрос по найденным фрагментам.
 
 ### Функции и методы
 
@@ -195,6 +196,7 @@
 | `EmbeddingPort.embed_documents` | `embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]` | — | L38 |
 | `EmbeddingPort.embed_query` | `embed_query(self, text: str) -> Sequence[float]` | — | L41 |
 | `RetrieverPort.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L48 |
+| `AnswererPort.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L55 |
 
 ## `triage.infrastructure` — [src/triage/infrastructure/__init__.py](../src/triage/infrastructure/__init__.py)
 
@@ -253,6 +255,19 @@
 | `HeuristicTriager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L21 |
 
 ## `triage.infrastructure.llm` — [src/triage/infrastructure/llm/__init__.py](../src/triage/infrastructure/llm/__init__.py)
+
+## `triage.infrastructure.llm.answerer` — [src/triage/infrastructure/llm/answerer.py](../src/triage/infrastructure/llm/answerer.py)
+
+### Классы
+
+- **`class LLMAnswerer`** (L9) — Адаптер порта `AnswererPort` на модели; `chat` — готовый, breaker — в нём.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `LLMAnswerer.__init__` | `__init__(self, chat: ChatModel) -> None` | — | L12 |
+| `LLMAnswerer.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L15 |
 
 ## `triage.infrastructure.llm.breaker` — [src/triage/infrastructure/llm/breaker.py](../src/triage/infrastructure/llm/breaker.py)
 

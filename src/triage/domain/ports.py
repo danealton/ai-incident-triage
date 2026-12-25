@@ -1,10 +1,10 @@
-"""Порты домена: триажёр (AI-порт), репозиторий инцидентов, эмбеддинги и поиск по базе знаний."""
+"""Порты домена: триажёр (AI-порт), репозиторий инцидентов, эмбеддинги, поиск по базе знаний и ответ на вопрос."""
 
 from collections.abc import Generator, Sequence
 from typing import Protocol
 
 from triage.domain.events import TriageEvent
-from triage.domain.knowledge import RetrievedChunk, SearchQuery
+from triage.domain.knowledge import GroundedAnswer, RetrievedChunk, SearchQuery
 from triage.domain.models import Incident, Tenant, TriageResult
 
 
@@ -47,3 +47,10 @@ class RetrieverPort(Protocol):
 
     def retrieve(self, query: SearchQuery) -> list[RetrievedChunk]:
         """До `top_k` фрагментов из области запроса, лучшие — первыми."""
+
+
+class AnswererPort(Protocol):
+    """Ответ на вопрос по найденным фрагментам."""
+
+    def answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer:
+        """Ответ с цитатами из `chunks`; список непустой. Отказ модели — `ModelError`."""
