@@ -95,7 +95,9 @@ def change(statement: str) -> None:
 
 
 def accepts_incidents(client: TestClient, key: str = "acme") -> bool:
-    return client.post("/incidents", json=INCIDENT, headers={"Authorization": f"Bearer {key}"}).status_code == 201
+    """Ключ в этих тестах — имя тенанта: инцидент достаётся ему."""
+    response = client.post("/incidents", json=INCIDENT, headers={"Authorization": f"Bearer {key}"})
+    return (response.status_code, response.json().get("tenant")) == (201, key)
 
 
 @pytest.mark.parametrize(
