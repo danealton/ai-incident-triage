@@ -1,4 +1,4 @@
-"""`ChatModel`: один вызов модели через OpenAI-compatible SDK — запрос, чтение стрима, запись в лог, breaker."""
+"""`ChatModel`: один вызов модели через OpenAI-compatible SDK — запрос, чтение стрима, запись в лог, breaker; ответ по схеме с повтором."""
 
 import json
 import logging
@@ -37,6 +37,14 @@ BROKEN_FRAME = "broken stream frame"
 FOREIGN_FRAME = "foreign stream frame"
 # Вызов модели прерван закрытием потока — клиент ушёл (спека 04, раздел 2.3).
 CANCELLED = "cancelled"
+# Ответ, который повтор не исправит (спека 04, раздел 3.3); в сообщении — наш литерал, а не текст модели
+# или значение провайдера.
+REFUSAL = "refusal"
+STOPPED: dict[str | None, str] = {"length": "finish_reason length", "content_filter": "finish_reason content_filter"}
+# Ответ не по схеме или отвергнут `accept` (правило цитат — спека 06, раздел 5) и после повтора; текст ошибок — в запросе модели, не в сообщении.
+INVALID_ANSWER = "invalid answer"
+# Попытки structured output (спека 04, раздел 3.3): ответ и один повтор; номер — в записи `triage.llm`.
+ATTEMPTS = (1, 2)
 # Константа, а не литерал: регистр имени кодека неразличим — эквивалентные мутанты `"UTF-16"`.
 UTF_16 = "utf-16"
 
@@ -100,6 +108,12 @@ class Reply(NamedTuple):
     tool_calls: list[ChatCompletionMessageFunctionToolCallParam]
 
 
+class Rejected(NamedTuple):
+    """Ответ по схеме, но негодный: `feedback` — текст ошибок для модели."""
+
+    feedback: str
+
+
 class ChatModel:
     """Вызовы модели, breaker — один на экземпляр; `http_client` и `clock` — швы для тестов.
 
@@ -127,9 +141,44 @@ class ChatModel:
             logger.info("llm call rejected %s model=%s error=%s", subject, self._model, CIRCUIT_OPEN)
             raise LLMUnavailableError(CIRCUIT_OPEN)
 
-    def succeeded(self) -> None:
-        """Провайдер дал ответ (в том числе не по схеме): серия отказов breaker'а обнуляется."""
-        self._breaker.succeeded()
+    def answer[Parsed, Result](
+        self,
+        subject: str,
+        messages: list[ChatCompletionMessageParam],
+        response_format: ResponseFormatJSONSchema,
+        parse: Callable[[str], Parsed],
+        accept: Callable[[Parsed], Result | Rejected],
+    ) -> Generator[Delta, None, Result]:
+        """Ответ модели, который прошёл `parse` (схема, `ValidationError`) и `accept`, не больше одного повтора."""
+        for attempt in ATTEMPTS:
+            reply = yield from self.request(
+                subject, messages, f"phase=answer attempt={attempt}", response_format=response_format
+            )
+            # Провайдер ответил: негодный ответ — ошибка контракта, а не отказ (спека 04, раздел 2.4).
+            self._breaker.succeeded()
+            # До разбора: обрезанный или отклонённый ответ — не повод для повтора.
+            if reply.refusal:
+                raise LLMContractError(REFUSAL)
+            if reply.finish_reason in STOPPED:
+                raise LLMContractError(STOPPED[reply.finish_reason])
+            # В `except` — только текст ошибок без `input` (в `loc` бывает имя ключа из ответа — текст идёт только
+            # модели); повтор и `raise` — вне блока: иначе в `__context__` ошибки и в `sys.exc_info()` записи
+            # попытки 2 была бы ValidationError с ответом.
+            try:
+                parsed = parse(reply.content)
+            except pydantic.ValidationError as invalid:
+                feedback = invalid.json(include_input=False, include_url=False)
+            else:
+                result = accept(parsed)
+                if not isinstance(result, Rejected):
+                    return result
+                feedback = result.feedback
+            messages = [
+                *messages,
+                {"role": "assistant", "content": reply.content},
+                {"role": "user", "content": feedback},
+            ]
+        raise LLMContractError(INVALID_ANSWER)
 
     def request(
         self,

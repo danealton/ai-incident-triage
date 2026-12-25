@@ -3,7 +3,6 @@
 import re
 from collections.abc import Generator, Sequence
 
-import pydantic
 from openai.types.chat import ChatCompletionMessageParam
 from openai.types.shared_params import ResponseFormatJSONSchema
 
@@ -14,9 +13,7 @@ from triage.domain.knowledge import (
     RetrievedChunk,
     citation_errors,
 )
-from triage.infrastructure.llm.chat import ChatModel, Reply
-from triage.infrastructure.llm.client import ATTEMPTS, INVALID_ANSWER, REFUSAL, STOPPED
-from triage.infrastructure.llm.errors import LLMContractError
+from triage.infrastructure.llm.chat import ChatModel, Rejected
 from triage.infrastructure.llm.prompt import ANSWER_PROMPT, question_message
 from triage.infrastructure.llm.schemas import LLMAnswer
 
@@ -46,35 +43,15 @@ class LLMAnswerer:
             {"role": "system", "content": ANSWER_PROMPT},
             {"role": "user", "content": question_message(question, chunks)},
         ]
-        for attempt in ATTEMPTS:
-            reply = _reply_of(
-                self._chat.request(
-                    subject, messages, f"phase=answer attempt={attempt}", response_format=RESPONSE_FORMAT
-                )
-            )
-            # Провайдер ответил: негодный ответ — ошибка контракта, а не отказ.
-            self._chat.succeeded()
-            # До разбора: обрезанный или отклонённый ответ — не повод для повтора.
-            if reply.refusal:
-                raise LLMContractError(REFUSAL)
-            if reply.finish_reason in STOPPED:
-                raise LLMContractError(STOPPED[reply.finish_reason])
-            # Как у триажа: в `except` — только текст ошибок без `input`; повтор и `raise` — вне блока.
-            try:
-                parsed = LLMAnswer.model_validate_json(reply.content)
-            except pydantic.ValidationError as invalid:
-                feedback = invalid.json(include_input=False, include_url=False)
-            else:
-                answer = _grounded(parsed, chunks)
-                feedback = "\n".join(citation_errors(answer, chunks))
-                if not feedback:
-                    return answer
-            messages = [
-                *messages,
-                {"role": "assistant", "content": reply.content},
-                {"role": "user", "content": feedback},
-            ]
-        raise LLMContractError(INVALID_ANSWER)
+
+        def accept(answer: LLMAnswer) -> GroundedAnswer | Rejected:
+            grounded = _grounded(answer, chunks)
+            errors = citation_errors(grounded, chunks)
+            return Rejected("\n".join(errors)) if errors else grounded
+
+        return _result_of(
+            self._chat.answer(subject, messages, RESPONSE_FORMAT, LLMAnswer.model_validate_json, accept)
+        )
 
 
 def _grounded(answer: LLMAnswer, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer:
@@ -114,12 +91,12 @@ def _similar(text: str, content: str) -> str | None:
     return "".join(piece.group() for piece in pieces if piece.end() > first and piece.start() <= last)
 
 
-def _reply_of(request: Generator[Delta, None, Reply]) -> Reply:
-    """Ответ модели целиком; события генерации порту не нужны."""
-    replies: list[Reply] = []
+def _result_of(stream: Generator[Delta, None, GroundedAnswer]) -> GroundedAnswer:
+    """Результат потока; события генерации порту не нужны."""
+    results: list[GroundedAnswer] = []
 
     def whole() -> Generator[Delta]:
-        replies.append((yield from request))
+        results.append((yield from stream))
 
     list(whole())
-    return replies[0]
+    return results[0]

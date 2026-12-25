@@ -266,14 +266,14 @@
 
 ### Классы
 
-- **`class LLMAnswerer`** (L35) — Адаптер порта `AnswererPort` на модели; `chat` — готовый, breaker — в нём.
+- **`class LLMAnswerer`** (L32) — Адаптер порта `AnswererPort` на модели; `chat` — готовый, breaker — в нём.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMAnswerer.__init__` | `__init__(self, chat: ChatModel) -> None` | — | L38 |
-| `LLMAnswerer.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L41 |
+| `LLMAnswerer.__init__` | `__init__(self, chat: ChatModel) -> None` | — | L35 |
+| `LLMAnswerer.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L38 |
 
 ## `triage.infrastructure.llm.breaker` — [src/triage/infrastructure/llm/breaker.py](../src/triage/infrastructure/llm/breaker.py)
 
@@ -303,49 +303,51 @@
 - `BROKEN_FRAME = 'broken stream frame'`
 - `FOREIGN_FRAME = 'foreign stream frame'`
 - `CANCELLED = 'cancelled'`
+- `REFUSAL = 'refusal'`
+- `STOPPED: dict[str | None, str] = …`
+- `INVALID_ANSWER = 'invalid answer'`
+- `ATTEMPTS = (1, 2)`
 - `UTF_16 = 'utf-16'`
 - `logger = logging.getLogger('triage.llm')`
 
 ### Классы
 
-- **`class Reply(NamedTuple)`** (L93) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
+- **`class Reply(NamedTuple)`** (L101) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
   - `content: str`
   - `refusal: str`
   - `finish_reason: str | None`
   - `usage: _Usage | None`
   - `tool_calls: list[ChatCompletionMessageFunctionToolCallParam]`
-- **`class ChatModel`** (L103) — Вызовы модели, breaker — один на экземпляр; `http_client` и `clock` — швы для тестов.
+- **`class Rejected(NamedTuple)`** (L111) — Ответ по схеме, но негодный: `feedback` — текст ошибок для модели.
+  - `feedback: str`
+- **`class ChatModel`** (L117) — Вызовы модели, breaker — один на экземпляр; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `ChatModel.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L109 |
-| `ChatModel.admit` | `admit(self, subject: str) -> None` | — | L124 |
-| `ChatModel.succeeded` | `succeeded(self) -> None` | — | L130 |
-| `ChatModel.request` | `request(self, subject: str, messages: list[ChatCompletionMessageParam], step: str, *, tools: list[ChatCompletionFunctionToolParam] \| openai.Omit=openai.omit, response_format: ResponseFormatJSONSchema \| openai.Omit=openai.omit) -> Generator[Delta, None, Reply]` | — | L134 |
+| `ChatModel.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L123 |
+| `ChatModel.admit` | `admit(self, subject: str) -> None` | — | L138 |
+| `ChatModel.answer` | `answer(self, subject: str, messages: list[ChatCompletionMessageParam], response_format: ResponseFormatJSONSchema, parse: Callable[[str], Parsed], accept: Callable[[Parsed], Result \| Rejected]) -> Generator[Delta, None, Result]` | — | L144 |
+| `ChatModel.request` | `request(self, subject: str, messages: list[ChatCompletionMessageParam], step: str, *, tools: list[ChatCompletionFunctionToolParam] \| openai.Omit=openai.omit, response_format: ResponseFormatJSONSchema \| openai.Omit=openai.omit) -> Generator[Delta, None, Reply]` | — | L183 |
 
 ## `triage.infrastructure.llm.client` — [src/triage/infrastructure/llm/client.py](../src/triage/infrastructure/llm/client.py)
 
 ### Объекты модуля
 
-- `REFUSAL = 'refusal'`
-- `STOPPED: dict[str | None, str] = …`
-- `INVALID_ANSWER = 'invalid answer'`
-- `ATTEMPTS = (1, 2)`
 - `ROUNDS = (1, 2, 3)`
 - `RESPONSE_FORMAT: ResponseFormatJSONSchema = …`
 
 ### Классы
 
-- **`class LLMTriager`** (L41) — Адаптер порта `Triager` на модели; `chat` — готовый, breaker — в нём.
+- **`class LLMTriager`** (L31) — Адаптер порта `Triager` на модели; `chat` — готовый, breaker — в нём.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, chat: ChatModel, repository: IncidentRepository) -> None` | — | L44 |
-| `LLMTriager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L48 |
+| `LLMTriager.__init__` | `__init__(self, chat: ChatModel, repository: IncidentRepository) -> None` | — | L34 |
+| `LLMTriager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L38 |
 
 ## `triage.infrastructure.llm.embeddings` — [src/triage/infrastructure/llm/embeddings.py](../src/triage/infrastructure/llm/embeddings.py)
 

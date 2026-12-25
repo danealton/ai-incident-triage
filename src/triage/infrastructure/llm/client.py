@@ -2,7 +2,6 @@
 
 from collections.abc import Generator
 
-import pydantic
 from openai.types.chat import (
     ChatCompletionMessageFunctionToolCallParam,
     ChatCompletionMessageParam,
@@ -15,19 +14,10 @@ from triage.domain.models import Incident, Tenant, TriageResult, TriagerKind
 from triage.domain.owners import OWNERS
 from triage.domain.ports import IncidentRepository
 from triage.infrastructure.llm.chat import ChatModel
-from triage.infrastructure.llm.errors import LLMContractError
 from triage.infrastructure.llm.prompt import SYSTEM_PROMPT, incident_message
 from triage.infrastructure.llm.schemas import LLMTriage
 from triage.infrastructure.llm.tools import TOOLS, public_name, run_tool
 
-# Ответ, который повтор не исправит (спека 04, раздел 3.3); в сообщении — наш литерал, а не текст модели
-# или значение провайдера.
-REFUSAL = "refusal"
-STOPPED: dict[str | None, str] = {"length": "finish_reason length", "content_filter": "finish_reason content_filter"}
-# Ответ не по схеме и после validation retry (спека 04, раздел 3.3); текст ошибок — в запросе модели, не в сообщении.
-INVALID_ANSWER = "invalid answer"
-# Попытки structured output (спека 04, раздел 3.3): ответ и один validation retry; номер — в записи `triage.llm`.
-ATTEMPTS = (1, 2)
 # Запросы фазы инструментов (спека 04, раздел 4.2): вызовы последнего исполняются, следующего запроса нет.
 ROUNDS = (1, 2, 3)
 # Structured output (спека 04, раздел 3.1): схема `LLMTriage` в strict-режиме на каждой попытке; общий словарь
@@ -74,42 +64,24 @@ class LLMTriager:
     def _answer(
         self, incident: Incident, messages: list[ChatCompletionMessageParam]
     ) -> Generator[TriageEvent, None, TriageResult]:
-        """Ответ модели по схеме `LLMTriage`, не больше одного validation retry."""
-        for attempt in ATTEMPTS:
-            reply = yield from self._chat.request(
-                _subject(incident), messages, f"phase=answer attempt={attempt}", response_format=RESPONSE_FORMAT
+        """Ответ модели по схеме `LLMTriage` — результат триажа."""
+
+        def parse(content: str) -> LLMTriage:
+            return LLMTriage.model_validate_json(content, context={"declared": incident.severity})
+
+        def accept(answer: LLMTriage) -> TriageResult:
+            return TriageResult(
+                incident_id=incident.id,
+                severity=answer.severity,
+                category=answer.category,
+                summary=answer.summary,
+                suggested_actions=answer.suggested_actions,
+                confidence=answer.confidence,
+                assignee=OWNERS[answer.category],
+                triager=TriagerKind.LLM,
             )
-            # Провайдер ответил: ответ не по схеме — ошибка контракта, а не отказ (спека 04, раздел 2.4).
-            self._chat.succeeded()
-            # До разбора: обрезанный или отклонённый ответ — не повод для validation retry.
-            if reply.refusal:
-                raise LLMContractError(REFUSAL)
-            if reply.finish_reason in STOPPED:
-                raise LLMContractError(STOPPED[reply.finish_reason])
-            # В `except` — только текст ошибок без `input` (в `loc` бывает имя ключа из ответа — текст идёт только
-            # модели); повтор и `raise` — вне блока: иначе в `__context__` ошибки и в `sys.exc_info()` записи
-            # попытки 2 была бы ValidationError с ответом.
-            try:
-                answer = LLMTriage.model_validate_json(reply.content, context={"declared": incident.severity})
-            except pydantic.ValidationError as invalid:
-                feedback = invalid.json(include_input=False, include_url=False)
-            else:
-                return TriageResult(
-                    incident_id=incident.id,
-                    severity=answer.severity,
-                    category=answer.category,
-                    summary=answer.summary,
-                    suggested_actions=answer.suggested_actions,
-                    confidence=answer.confidence,
-                    assignee=OWNERS[answer.category],
-                    triager=TriagerKind.LLM,
-                )
-            messages = [
-                *messages,
-                {"role": "assistant", "content": reply.content},
-                {"role": "user", "content": feedback},
-            ]
-        raise LLMContractError(INVALID_ANSWER)
+
+        return (yield from self._chat.answer(_subject(incident), messages, RESPONSE_FORMAT, parse, accept))
 
 
 def _subject(incident: Incident) -> str:
