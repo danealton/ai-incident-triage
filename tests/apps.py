@@ -13,6 +13,7 @@ from triage.domain.models import Tenant
 from triage.domain.ports import IncidentRepository
 from triage.infrastructure.auth import ApiKey
 from triage.infrastructure.config import Settings
+from triage.infrastructure.llm.chat import ChatModel
 from triage.infrastructure.llm.client import LLMTriager
 from triage.infrastructure.memory import InMemoryIncidentRepository
 from triage.main import create_app
@@ -53,7 +54,7 @@ def llm_triager(
 ) -> LLMTriager:
     """LLM-адаптер на фейке транспорта; сборка — в одном месте, настройки — умолчания `Settings`, история инцидентов пустая."""
     history = InMemoryIncidentRepository() if repository is None else repository
-    return LLMTriager(settings or ExplicitSettings(), history, http_client=http_client, clock=clock)
+    return LLMTriager(ChatModel(settings or ExplicitSettings(), http_client, clock), history)
 
 
 def client_of(app: FastAPI, *, raise_server_exceptions: bool = True) -> TestClient:

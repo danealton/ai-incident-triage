@@ -33,6 +33,7 @@ from triage.domain.models import Incident, IncidentIn, Tenant, TriagerKind
 from triage.infrastructure.auth import ApiKeys
 from triage.infrastructure.config import Settings
 from triage.infrastructure.heuristic import HeuristicTriager
+from triage.infrastructure.llm.chat import ChatModel
 from triage.infrastructure.llm.client import LLMTriager
 from triage.infrastructure.llm.embeddings import NomicEmbeddings
 from triage.infrastructure.memory import InMemoryIncidentRepository
@@ -61,7 +62,7 @@ def create_app(
     # Один на сервис и адаптер: инструмент модели ищет прошлые инциденты там, куда их пишет сервис.
     repository = InMemoryIncidentRepository()
     triager = (
-        LLMTriager(settings, repository, llm_http_client)
+        LLMTriager(ChatModel(settings, llm_http_client), repository)
         # cosmic-ray: `==` для члена Enum равносилен `is`; `>=` — StrEnum сравнивает строки, а
         # при двух значениях "heuristic" < "llm" выбор тот же. Pragma скрывает и неэквивалентного
         # мутанта `is not` у mutmut: его ловят test_llm_setting_hands_triage_to_model и

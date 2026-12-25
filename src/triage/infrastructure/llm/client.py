@@ -1,9 +1,7 @@
 """`LLMTriager`: триаж моделью — фаза инструментов, ответ по схеме, `TriageResult`; вызов модели — `ChatModel`."""
 
-import time
-from collections.abc import Callable, Generator
+from collections.abc import Generator
 
-import httpx2
 import pydantic
 from openai.types.chat import (
     ChatCompletionMessageFunctionToolCallParam,
@@ -16,7 +14,6 @@ from triage.domain.events import ToolFinished, ToolStarted, TriageEvent
 from triage.domain.models import Incident, Tenant, TriageResult, TriagerKind
 from triage.domain.owners import OWNERS
 from triage.domain.ports import IncidentRepository
-from triage.infrastructure.config import Settings
 from triage.infrastructure.llm.chat import ChatModel
 from triage.infrastructure.llm.errors import LLMContractError
 from triage.infrastructure.llm.prompt import SYSTEM_PROMPT, incident_message
@@ -42,16 +39,10 @@ RESPONSE_FORMAT: ResponseFormatJSONSchema = {
 
 
 class LLMTriager:
-    """Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов."""
+    """Адаптер порта `Triager` на модели; `chat` — готовый, breaker — в нём."""
 
-    def __init__(
-        self,
-        settings: Settings,
-        repository: IncidentRepository,
-        http_client: httpx2.Client | None = None,
-        clock: Callable[[], float] = time.monotonic,
-    ) -> None:
-        self._chat = ChatModel(settings, http_client, clock)
+    def __init__(self, chat: ChatModel, repository: IncidentRepository) -> None:
+        self._chat = chat
         self._repository = repository
 
     def stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]:
