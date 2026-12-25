@@ -12,6 +12,19 @@
 
 ## `triage.application` — [src/triage/application/__init__.py](../src/triage/application/__init__.py)
 
+## `triage.application.knowledge` — [src/triage/application/knowledge.py](../src/triage/application/knowledge.py)
+
+### Классы
+
+- **`class KnowledgeService`** (L12) — Отвечает на вопрос по документам тенанта из области ключа.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `KnowledgeService.__init__` | `__init__(self, retriever: RetrieverPort, answerer: AnswererPort) -> None` | — | L15 |
+| `KnowledgeService.ask` | `ask(self, tenant: Tenant, allowed: ServiceScope \| None, question: str, service: str \| None=None, doc_type: DocType \| None=None) -> GroundedAnswer` | — | L19 |
+
 ## `triage.application.service` — [src/triage/application/service.py](../src/triage/application/service.py)
 
 ### Объекты модуля
@@ -45,6 +58,7 @@
 - **`class ModelError(Exception)`** (L16) — Модель не дала результата (недоступна, ответ нарушил контракт); у триажа — база для fallback.
 - **`class KnowledgeUnavailableError(Exception)`** (L20) — Индекса тенанта нет, он не подходит или не задан каталог: чинить индекс (обычно `make index`) или настройку, а не модель.
 - **`class ServiceNotAllowedError(Exception)`** (L24) — Ключу не открыт этот сервис или вся база знаний; какой из случаев и какой сервис — в ошибке не видно.
+- **`class UngroundedAnswerError(Exception)`** (L28) — Порт вернул ответ с нарушением правила цитат. Не `ModelError`: повтор уже был у адаптера, это его баг.
 
 ## `triage.domain.events` — [src/triage/domain/events.py](../src/triage/domain/events.py)
 

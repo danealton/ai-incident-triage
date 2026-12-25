@@ -2,10 +2,12 @@
 
 import hashlib
 from collections.abc import Generator, Sequence
+from copy import deepcopy
 from threading import Barrier
 
 from triage.domain.errors import ModelError
 from triage.domain.events import TriageEvent
+from triage.domain.knowledge import GroundedAnswer, RetrievedChunk, SearchQuery
 from triage.domain.models import Category, Incident, Tenant, TriageResult, TriagerKind
 from triage.domain.ports import Triager
 
@@ -126,3 +128,33 @@ class FailingEmbeddings(FakeEmbeddings):
     def embed_query(self, text: str) -> list[float]:
         self.questions.append(text)
         raise self._error
+
+
+class FakeRetriever:
+    """Отдаёт `chunks` или бросает `error`; `queries` — запросы по порядку."""
+
+    def __init__(self, chunks: list[RetrievedChunk], error: Exception | None = None) -> None:
+        self.queries: list[SearchQuery] = []
+        self._chunks = chunks
+        self._error = error
+
+    def retrieve(self, query: SearchQuery) -> list[RetrievedChunk]:
+        self.queries.append(query)
+        if self._error:
+            raise self._error
+        return deepcopy(self._chunks)
+
+
+class FakeAnswerer:
+    """Отдаёт готовый ответ или бросает `error`; `asked` — вопросы с фрагментами по порядку."""
+
+    def __init__(self, answer: GroundedAnswer, error: Exception | None = None) -> None:
+        self.asked: list[tuple[str, list[RetrievedChunk]]] = []
+        self._answer = answer
+        self._error = error
+
+    def answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer:
+        self.asked.append((question, list(chunks)))
+        if self._error:
+            raise self._error
+        return deepcopy(self._answer)
