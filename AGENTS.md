@@ -46,7 +46,7 @@ Module roles come from module docstrings.
 | `src/triage/infrastructure/llm/client.py` | `LLMTriager`: tool rounds, answer by schema, triage result | Adapter |
 | `src/triage/infrastructure/llm/answerer.py` | `LLMAnswerer`: knowledge base answer with citations | Adapter |
 | `src/triage/infrastructure/llm/tools.py` | Tool allowlist, argument validation, output truncation | Adapter |
-| `src/triage/infrastructure/auth.py` | `ApiKeys`: API key → tenant, no FastAPI | Adapter |
+| `src/triage/infrastructure/auth.py` | `ApiKeys`: API key → its entry (tenant, services), no FastAPI | Adapter |
 
 ### Architecture decisions
 
@@ -162,8 +162,9 @@ Security rules (the threat model explains why):
   boundary — shell commands bypass it (the `rtk` hook rewrites `cat`, `grep -r` never names
   the file), so the rule above still applies.
 - No `shell=True`, `eval`/`exec`, `pickle`, `yaml.load` without `SafeLoader`.
-- The tenant comes only from `main.get_tenant` (the API key), never named by the client — body, other
-  headers, query or cookie; no test can enumerate those names, so this rests on that one function.
+- The tenant comes only from the entry found by `main.get_api_key` (the API key), never named by the client — body, other
+  headers, query or cookie; no test can enumerate those names, so this rests on that function and
+  `get_tenant`, which only returns the entry's tenant.
   Every repository read takes the tenant (`Tenant` is a `NewType`: `mypy` catches a missing one).
 - LLM tools are read-only, take no addresses or free-form paths, and come only from the allowlist in
   `llm/tools.py`; they read only the current incident's tenant. Never log incident text, model answers, tool arguments or tool output.

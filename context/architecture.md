@@ -22,8 +22,8 @@ graph TD
 
 | Слой | Модули | Ответственность |
 | --- | --- | --- |
-| Вход | `src/triage/main.py` | маршруты, тенант запроса по ключу (`get_tenant`, без ключа — `401`), коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
-| Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama), `LLMAnswerer` (`llm/answerer.py`, ответ базы знаний с цитатами; `ChatModel` получает готовым, как `LLMTriager`), `NomicEmbeddings` (`llm/embeddings.py`, эмбеддинги базы знаний — свой адрес, без ключа); база знаний (`retrieval/`): чтение и нарезка корпуса, индекс SQLite на тенанта, поиск `SqliteHybridRetriever` (`retriever.py`); поиск тенанта по API-ключу (`auth.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
+| Вход | `src/triage/main.py` | маршруты, запись ключа запроса (`get_api_key`, без ключа — `401`) и его тенант (`get_tenant`), коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
+| Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama), `LLMAnswerer` (`llm/answerer.py`, ответ базы знаний с цитатами; `ChatModel` получает готовым, как `LLMTriager`), `NomicEmbeddings` (`llm/embeddings.py`, эмбеддинги базы знаний — свой адрес, без ключа); база знаний (`retrieval/`): чтение и нарезка корпуса, индекс SQLite на тенанта, поиск `SqliteHybridRetriever` (`retriever.py`); поиск записи по API-ключу (`auth.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
 | Приложение | `src/triage/application/` | `IncidentService` (`service.py`): сценарии `create`, `create_stream`, `get`, `list`, `resolve`; `KnowledgeService` (`knowledge.py`): `ask` — доступ, поиск, ответ модели, повторная проверка цитат; к сборке ещё не подключён |
 | Домен | `src/triage/domain/` | сущности и DTO (`models.py`), вопрос к базе знаний, найденные чанки, ответ и правило цитат (`knowledge.py`), события хода триажа (`events.py`), правила переходов (`lifecycle.py`), реестр владельцев (`owners.py`), порты (`ports.py`), ошибки (`errors.py`) |
 
@@ -89,7 +89,7 @@ graph TD
 1. Встроенный лимит FastAPI: тело больше 128 KiB → `413`, обработчик
    не вызывается.
 2. FastAPI разбирает JSON: не вышло — `422`, не UTF-8 — `400`. Затем ключ:
-   `get_tenant` не нашёл тенанта → `401`. Затем тело — как `IncidentIn`;
+   `get_api_key` не нашёл записи → `401`. Затем тело — как `IncidentIn`;
    ошибка → `422`.
 3. `IncidentService.create` создаёт `Incident`: `id`, `created_at` (UTC),
    статус `new`.

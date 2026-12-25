@@ -1,4 +1,4 @@
-"""API-ключи: по ключу клиента находится его тенант. Без FastAPI — поиск общий для любого входа."""
+"""API-ключи: по ключу клиента находится его запись — тенант и сервисы базы знаний. Без FastAPI — поиск общий для любого входа."""
 
 import hashlib
 from collections.abc import Sequence
@@ -59,10 +59,7 @@ class ApiKeys:
     """Сравнивается хеш случайного ключа, а не сам ключ: постоянное время сравнения не нужно."""
 
     def __init__(self, entries: Sequence[ApiKey]) -> None:
-        self._tenants = {entry.hash: entry.tenant for entry in entries}
-
-    def tenant_of(self, key: str) -> Tenant | None:  # pragma: no mutate — аннотация не вычисляется (PEP 649)
-        return self._tenants.get(key_hash(key))
+        self._entries = {entry.hash: entry for entry in entries}
 
     def entry_of(self, key: str) -> ApiKey | None:  # pragma: no mutate — аннотация не вычисляется (PEP 649)
-        return None
+        return self._entries.get(key_hash(key))

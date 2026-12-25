@@ -30,7 +30,7 @@ from triage.domain.events import (
     ToolStarted,
 )
 from triage.domain.models import Incident, IncidentIn, Tenant, TriagerKind
-from triage.infrastructure.auth import ApiKeys
+from triage.infrastructure.auth import ApiKey, ApiKeys
 from triage.infrastructure.config import Settings
 from triage.infrastructure.heuristic import HeuristicTriager
 from triage.infrastructure.llm.chat import ChatModel
@@ -132,15 +132,19 @@ InjectedService = Annotated[IncidentService, Depends(get_service)]
 BearerKey = Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))]
 
 
-def get_tenant(request: Request, key: BearerKey) -> Tenant:
-    """Единственное место, где HTTP узнаёт тенанта (ADR-0003)."""
+def get_api_key(request: Request, key: BearerKey) -> ApiKey:
+    """Единственное место, где HTTP узнаёт ключ, а с ним — тенанта (ADR-0003)."""
     api_keys: ApiKeys = request.app.state.api_keys
-    tenant = api_keys.tenant_of(key.credentials) if key else None
-    if tenant is None:
+    entry = api_keys.entry_of(key.credentials) if key else None
+    if entry is None:
         # Регистр имени заголовка не важен: мутанты имени эквивалентны. Значение проверяет test_api_auth.
         headers = {"WWW-Authenticate": "Bearer"}  # pragma: no mutate — см. выше
         raise HTTPException(status_code=401, detail="invalid API key", headers=headers)
-    return tenant
+    return entry
+
+
+def get_tenant(entry: Annotated[ApiKey, Depends(get_api_key)]) -> Tenant:
+    return entry.tenant
 
 
 InjectedTenant = Annotated[Tenant, Depends(get_tenant)]
