@@ -58,8 +58,8 @@ graph TD
   `make index` (`scripts/build_index`) — отдельный процесс с настройками сервиса. К API поиск ещё не подключён.
 - `EmbeddingPort` — векторы документов и вопроса; `model` — модель вместе с префиксом документа. Адаптер —
   `NomicEmbeddings`; в тестах — `FakeEmbeddings`.
-- `AnswererPort` — `answer(question, chunks)`: ответ с цитатами по найденным чанкам. Адаптер — `LLMAnswerer`; к сборке ещё не
-  подключён.
+- `AnswererPort` — `answer(question, chunks)`: ответ с цитатами по найденным чанкам. Адаптер — `LLMAnswerer`; серия
+  отказов breaker'а у него общая с триажем, если `ChatModel` один. К сборке ещё не подключён.
 
 Сборка — фабрика `create_app(settings, llm_http_client=None)`: своё
 приложение, сервис, репозиторий и ключи на каждый вызов; сервис и ключи — в `app.state`;

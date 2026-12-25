@@ -41,6 +41,7 @@ class LLMAnswerer:
     def answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer:
         """Ответ, который прошёл схему и правило цитат, не больше одного повтора."""
         subject = f"chunk_ids={','.join(chunk.chunk_id for chunk in chunks)}"
+        self._chat.admit(subject)
         messages: list[ChatCompletionMessageParam] = [
             {"role": "system", "content": ANSWER_PROMPT},
             {"role": "user", "content": question_message(question, chunks)},
@@ -51,6 +52,8 @@ class LLMAnswerer:
                     subject, messages, f"phase=answer attempt={attempt}", response_format=RESPONSE_FORMAT
                 )
             )
+            # Провайдер ответил: негодный ответ — ошибка контракта, а не отказ.
+            self._chat.succeeded()
             # До разбора: обрезанный или отклонённый ответ — не повод для повтора.
             if reply.refusal:
                 raise LLMContractError(REFUSAL)
