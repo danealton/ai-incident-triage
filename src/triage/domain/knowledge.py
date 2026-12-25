@@ -1,6 +1,7 @@
-"""База знаний: тип документа, имя сервиса, область поиска, запрос и найденный фрагмент."""
+"""База знаний: тип документа, имя сервиса, область поиска, запрос, найденный фрагмент, ответ и правило цитат."""
 
 import re
+from collections.abc import Sequence
 from enum import Enum, StrEnum
 from typing import Annotated
 
@@ -84,3 +85,18 @@ class RetrievedChunk(BaseModel):
     content: str
     score: float
     metadata: ChunkMetadata
+
+
+class Citation(BaseModel):
+    chunk_id: str
+    quote: str
+
+
+class GroundedAnswer(BaseModel):
+    answer: str
+    citations: list[Citation]
+    insufficient_evidence: bool
+
+
+def citation_errors(answer: GroundedAnswer, chunks: Sequence[RetrievedChunk]) -> list[str]:
+    return ["stub"]

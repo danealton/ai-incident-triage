@@ -72,34 +72,42 @@
 
 ### Классы
 
-- **`class DocType(StrEnum)`** (L13)
+- **`class DocType(StrEnum)`** (L14)
   - `RUNBOOK = 'runbook'`
   - `INCIDENT = 'incident'`
-- **`class AllServices(Enum)`** (L24)
+- **`class AllServices(Enum)`** (L25)
   - `ALL = '*'`
-- **`class SearchQuery(BaseModel)`** (L64) — Умолчания у `services` нет: забытое значение не превращается в «все».
+- **`class SearchQuery(BaseModel)`** (L65) — Умолчания у `services` нет: забытое значение не превращается в «все».
   - `tenant: Tenant`
   - `services: ServiceScope`
   - `text: str = Field(min_length=1, max_length=1000)`
   - `doc_type: DocType | None = None`
   - `top_k: int = Field(default=5, ge=1, le=10)`
-- **`class ChunkMetadata(BaseModel)`** (L74)
+- **`class ChunkMetadata(BaseModel)`** (L75)
   - `title: str`
   - `section: str`
   - `service: str`
   - `doc_type: DocType`
-- **`class RetrievedChunk(BaseModel)`** (L81)
+- **`class RetrievedChunk(BaseModel)`** (L82)
   - `chunk_id: str`
   - `doc_id: str`
   - `content: str`
   - `score: float`
   - `metadata: ChunkMetadata`
+- **`class Citation(BaseModel)`** (L90)
+  - `chunk_id: str`
+  - `quote: str`
+- **`class GroundedAnswer(BaseModel)`** (L95)
+  - `answer: str`
+  - `citations: list[Citation]`
+  - `insufficient_evidence: bool`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `search_scope` | `search_scope(allowed: ServiceScope \| None, requested: str \| None) -> ServiceScope` | — | L47 |
+| `search_scope` | `search_scope(allowed: ServiceScope \| None, requested: str \| None) -> ServiceScope` | — | L48 |
+| `citation_errors` | `citation_errors(answer: GroundedAnswer, chunks: Sequence[RetrievedChunk]) -> list[str]` | — | L101 |
 
 ## `triage.domain.lifecycle` — [src/triage/domain/lifecycle.py](../src/triage/domain/lifecycle.py)
 
