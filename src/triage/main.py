@@ -1,11 +1,11 @@
-"""Точка входа: FastAPI-приложение, эндпоинты инцидентов и сборка зависимостей."""
+"""Точка входа: FastAPI-приложение, эндпоинты инцидентов и базы знаний, сборка зависимостей."""
 
 import json
 import logging
 from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, NamedTuple
 
 import httpx2
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
@@ -16,11 +16,13 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel
 
+from triage.application.knowledge import KnowledgeService
 from triage.application.service import IncidentService
 from triage.domain.errors import (
     IncidentNotFoundError,
     InvalidTransitionError,
     KnowledgeUnavailableError,
+    ServiceNotAllowedError,
 )
 from triage.domain.events import (
     Delta,
@@ -29,10 +31,12 @@ from triage.domain.events import (
     ToolFinished,
     ToolStarted,
 )
+from triage.domain.knowledge import GroundedAnswer, ServiceScope, search_scope
 from triage.domain.models import Incident, IncidentIn, Tenant, TriagerKind
 from triage.infrastructure.auth import ApiKey, ApiKeys
 from triage.infrastructure.config import Settings
 from triage.infrastructure.heuristic import HeuristicTriager
+from triage.infrastructure.llm.answerer import LLMAnswerer
 from triage.infrastructure.llm.chat import ChatModel
 from triage.infrastructure.llm.client import LLMTriager
 from triage.infrastructure.llm.embeddings import NomicEmbeddings
@@ -70,32 +74,33 @@ def create_app(
         if settings.triager is TriagerKind.LLM  # pragma: no mutate — см. выше
         else HeuristicTriager()
     )
-    _check_knowledge(settings, llm_http_client)  # pragma: no mutate — клиент закрепит первый вопрос (спека 06, шаг 8)
     app.state.api_keys = ApiKeys(settings.api_keys)
     app.state.service = IncidentService(
         repository,
         triager,
         HeuristicTriager(),
     )
+    app.state.knowledge = _knowledge_service(settings, llm_http_client)
     app.exception_handler(RequestValidationError)(reject_invalid_request)
+    app.exception_handler(ServiceNotAllowedError)(refuse_service)
     app.include_router(router)
     return app
 
 
-def _check_knowledge(
+def _knowledge_service(
     settings: Settings,
     http_client: httpx2.Client | None,  # pragma: no mutate — аннотация не вычисляется (PEP 649)
-) -> None:
-    """База знаний нужна ключам с `services`: без неё сервис не стартует, а не отказывает на первом вопросе."""
+) -> KnowledgeService | None:  # pragma: no mutate — см. выше
+    """База знаний нужна ключам с `services`, без них — `None`. Без индекса сервис не стартует, а не отказывает на первом вопросе."""
     tenants = [entry.tenant for entry in settings.api_keys if entry.services is not None]
     if not tenants:
-        return
+        return None
     if settings.knowledge_dir is None:
         raise KnowledgeUnavailableError("TRIAGE_KNOWLEDGE_DIR is not set, but an API key has services")
-    embeddings = NomicEmbeddings(settings, http_client)  # pragma: no mutate — см. вызов: при старте провайдер не спрошен
-    retriever = SqliteHybridRetriever(Path(settings.knowledge_dir), embeddings)
+    retriever = SqliteHybridRetriever(Path(settings.knowledge_dir), NomicEmbeddings(settings, http_client))
     for tenant in tenants:
         retriever.check(tenant)
+    return KnowledgeService(retriever, LLMAnswerer(ChatModel(settings, http_client)))
 
 
 def app_from_env() -> FastAPI:
@@ -143,17 +148,42 @@ def get_api_key(request: Request, key: BearerKey) -> ApiKey:
     return entry
 
 
-def get_tenant(entry: Annotated[ApiKey, Depends(get_api_key)]) -> Tenant:
+InjectedApiKey = Annotated[ApiKey, Depends(get_api_key)]
+
+
+def get_tenant(entry: InjectedApiKey) -> Tenant:
     return entry.tenant
 
 
 InjectedTenant = Annotated[Tenant, Depends(get_tenant)]
 
 
+class KnowledgeAccess(NamedTuple):
+    """Чьи документы и каких сервисов открыты ключу."""
+
+    tenant: Tenant
+    services: ServiceScope
+
+
+def get_knowledge_access(entry: InjectedApiKey) -> KnowledgeAccess:
+    """Ключу без базы знаний — отказ до проверки полей тела."""
+    return KnowledgeAccess(entry.tenant, search_scope(entry.services, None))
+
+
+def get_knowledge(request: Request) -> KnowledgeService:
+    """`None` в состоянии приложения — только когда базы знаний нет ни у одного ключа: каждому уже отказал `get_knowledge_access`."""
+    knowledge: KnowledgeService = request.app.state.knowledge
+    return knowledge
+
+
 class ErrorMessage(BaseModel):
-    """Тело ошибки `HTTPException`: `{"detail": "..."}`."""
+    """Тело ошибки с одним сообщением: `{"detail": "..."}`."""
 
     detail: str
+
+
+class KnowledgeQuestion(BaseModel):
+    question: str
 
 
 # Коды ответов в OpenAPI — контракт: tests/test_api_contract.py, фаззер — tests/test_api_fuzz.py.
@@ -175,6 +205,16 @@ BAD_BODY: dict[int | str, dict[str, Any]] = {  # pragma: no mutate — см. в�
     },
     413: {"description": "Request body larger than 128 KiB"},
 }
+
+
+FORBIDDEN: dict[int | str, dict[str, Any]] = {  # pragma: no mutate — см. выше
+    403: {"model": ErrorMessage, "description": "The key does not open this service"}
+}
+
+
+def refuse_service(request: Request, error: ServiceNotAllowedError) -> JSONResponse:
+    """Правило доступа — `search_scope`; отказ один на все случаи."""
+    return JSONResponse(status_code=403, content={"detail": str(error)})
 
 
 def reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
@@ -234,6 +274,15 @@ def resolve_incident(incident_id: str, tenant: InjectedTenant, service: Injected
         raise HTTPException(status_code=404, detail="incident not found") from error
     except InvalidTransitionError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/knowledge/ask", responses=UNAUTHORIZED | FORBIDDEN | BAD_BODY)
+def ask_knowledge(
+    payload: KnowledgeQuestion,
+    access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)],
+    knowledge: Annotated[KnowledgeService, Depends(get_knowledge)],
+) -> GroundedAnswer:
+    return knowledge.ask(access.tenant, access.services, payload.question)
 
 
 def _sse(event: ServiceEvent) -> ServerSentEvent:

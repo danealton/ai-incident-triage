@@ -164,7 +164,7 @@ Security rules (the threat model explains why):
 - No `shell=True`, `eval`/`exec`, `pickle`, `yaml.load` without `SafeLoader`.
 - The tenant comes only from the entry found by `main.get_api_key` (the API key), never named by the client — body, other
   headers, query or cookie; no test can enumerate those names, so this rests on that function and
-  `get_tenant`, which only returns the entry's tenant.
+  on `get_tenant` and `get_knowledge_access`, which only take the tenant from the entry.
   Every repository read takes the tenant (`Tenant` is a `NewType`: `mypy` catches a missing one).
 - LLM tools are read-only, take no addresses or free-form paths, and come only from the allowlist in
   `llm/tools.py`; they read only the current incident's tenant. Never log incident text, model answers, tool arguments or tool output.

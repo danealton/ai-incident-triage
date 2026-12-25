@@ -22,9 +22,9 @@ graph TD
 
 | Слой | Модули | Ответственность |
 | --- | --- | --- |
-| Вход | `src/triage/main.py` | маршруты, запись ключа запроса (`get_api_key`, без ключа — `401`) и его тенант (`get_tenant`), коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
+| Вход | `src/triage/main.py` | маршруты, запись ключа запроса (`get_api_key`, без ключа — `401`) и его тенант (`get_tenant`), доступ ключа к базе знаний (`get_knowledge_access`), коды ответов (`403`, `404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
 | Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama), `LLMAnswerer` (`llm/answerer.py`, ответ базы знаний с цитатами; `ChatModel` получает готовым, как `LLMTriager`), `NomicEmbeddings` (`llm/embeddings.py`, эмбеддинги базы знаний — свой адрес, без ключа); база знаний (`retrieval/`): чтение и нарезка корпуса, индекс SQLite на тенанта, поиск `SqliteHybridRetriever` (`retriever.py`); поиск записи по API-ключу (`auth.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
-| Приложение | `src/triage/application/` | `IncidentService` (`service.py`): сценарии `create`, `create_stream`, `get`, `list`, `resolve`; `KnowledgeService` (`knowledge.py`): `ask` — доступ, поиск, ответ модели, повторная проверка цитат; к сборке ещё не подключён |
+| Приложение | `src/triage/application/` | `IncidentService` (`service.py`): сценарии `create`, `create_stream`, `get`, `list`, `resolve`; `KnowledgeService` (`knowledge.py`): `ask` — доступ, поиск, ответ модели, повторная проверка цитат; `create_app` собирает его, если хотя бы у одного ключа есть `services` |
 | Домен | `src/triage/domain/` | сущности и DTO (`models.py`), вопрос к базе знаний, найденные чанки, ответ и правило цитат (`knowledge.py`), события хода триажа (`events.py`), правила переходов (`lifecycle.py`), реестр владельцев (`owners.py`), порты (`ports.py`), ошибки (`errors.py`) |
 
 Контракт ядра — [спека](../docs/specs/01-core-module.md).
@@ -55,14 +55,14 @@ graph TD
   канала, векторы и слова (FTS5), сливает RRF. Метка файла (тенант, модель, формат) сверяется на каждом запросе и до
   обращения к провайдеру эмбеддингов; оба канала читают одно соединение. При старте `create_app` открывает индексы и сверяет метки
   тенантов, у чьих ключей есть `services`: негоден — сервис не стартует. Индексы собирает
-  `make index` (`scripts/build_index`) — отдельный процесс с настройками сервиса. К API поиск ещё не подключён.
+  `make index` (`scripts/build_index`) — отдельный процесс с настройками сервиса.
 - `EmbeddingPort` — векторы документов и вопроса; `model` — модель вместе с префиксом документа. Адаптер —
   `NomicEmbeddings`; в тестах — `FakeEmbeddings`.
 - `AnswererPort` — `answer(question, chunks)`: ответ с цитатами по найденным чанкам. Адаптер — `LLMAnswerer`; серия
-  отказов breaker'а у него общая с триажем, если `ChatModel` один. К сборке ещё не подключён.
+  отказов breaker'а у него общая с триажем, если `ChatModel` один.
 
 Сборка — фабрика `create_app(settings, llm_http_client=None)`: своё
-приложение, сервис, репозиторий и ключи на каждый вызов; сервис и ключи — в `app.state`;
+приложение, сервис, репозиторий и ключи на каждый вызов; сервисы инцидентов и базы знаний, ключи — в `app.state`;
 `llm_http_client` — шов для тестов (фейк транспорта `httpx2.MockTransport`). Импорт модулей
 окружение не читает: `uvicorn --factory triage.main:app_from_env`
 собирает `Settings()` при запуске (`make dev`). Эндпоинты (`APIRouter`)

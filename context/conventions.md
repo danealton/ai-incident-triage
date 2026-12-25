@@ -16,7 +16,8 @@
 
 ## Ошибки
 
-- HTTP-ошибки поднимаются только в `src/triage/main.py` через `HTTPException`.
+- HTTP-ошибки поднимаются только в `src/triage/main.py` через `HTTPException`. Исключение — `403`: `ServiceNotAllowedError` бросает
+  `search_scope` и из зависимости `get_knowledge_access`, и из `KnowledgeService`, в ответ её переводит обработчик `refuse_service`.
 - Доменные ошибки (`IncidentNotFoundError`, `InvalidTransitionError`) —
   в `triage.domain.errors`; поднимают правила переходов и сервис, HTTP-слой
   переводит их в коды ответа (`404`, `409`).
