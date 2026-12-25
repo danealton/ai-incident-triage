@@ -1,6 +1,7 @@
 """`POST /knowledge/ask` (спека 06, раздел 6): доступ по ключу, ответ с цитатами; индекс настоящий, провайдер — фейк транспорта."""
 
 from pathlib import Path
+from typing import Any
 
 import httpx2
 import pytest
@@ -186,3 +187,39 @@ def test_nothing_found_in_the_service_is_not_searched_wider(application: FastAPI
     response = ask(application, "globex-all", service="web")
 
     assert (response.status_code, response.json(), provider.kinds()) == (200, NOTHING_FOUND, ["embed"])
+
+
+@pytest.mark.parametrize(
+    ("key", "fields", "shown"),
+    [
+        pytest.param("acme-all", {"doc_type": "runbook"}, {POOL, QUEUE, ONCALL}, id="runbook"),
+        pytest.param("acme-all", {"doc_type": "incident"}, {PROXY}, id="incident"),
+        pytest.param("acme-two", {"doc_type": "runbook"}, {POOL, ONCALL}, id="key-with-list"),
+        pytest.param("acme-all", {"doc_type": None}, {POOL, PROXY, QUEUE, ONCALL}, id="null"),
+        pytest.param("acme-all", {"doc_type": "runbook", "service": "web"}, {ONCALL}, id="with-service"),
+    ],
+)
+def test_doc_type_filters_documents(
+    application: FastAPI, provider: Provider, key: str, fields: dict[str, Any], shown: set[str]
+) -> None:
+    assert ask(application, key, **fields).status_code == 200
+    assert provider.shown() == shown
+
+
+@pytest.mark.parametrize("key", ["acme-db", "acme-two"])
+def test_doc_type_does_not_open_a_service(application: FastAPI, provider: Provider, key: str) -> None:
+    assert result(ask(application, key, service="mail", doc_type="runbook")) == DENIED
+    assert provider.calls == []
+
+
+def test_nothing_found_of_the_type_is_not_searched_wider(application: FastAPI, provider: Provider) -> None:
+    response = ask(application, "globex-db", doc_type="incident")
+
+    assert (response.status_code, response.json(), provider.kinds()) == (200, NOTHING_FOUND, ["embed"])
+
+
+def test_unknown_doc_type_is_an_error_of_the_client(application: FastAPI, provider: Provider) -> None:
+    response = ask(application, "acme-all", doc_type="postmortem")
+
+    assert (response.status_code, [error["loc"] for error in response.json()["detail"]]) == (422, [["body", "doc_type"]])
+    assert provider.calls == []
