@@ -184,6 +184,7 @@ class ErrorMessage(BaseModel):
 
 class KnowledgeQuestion(BaseModel):
     question: str
+    service: str | None = None
 
 
 # Коды ответов в OpenAPI — контракт: tests/test_api_contract.py, фаззер — tests/test_api_fuzz.py.
@@ -282,7 +283,7 @@ def ask_knowledge(
     access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)],
     knowledge: Annotated[KnowledgeService, Depends(get_knowledge)],
 ) -> GroundedAnswer:
-    return knowledge.ask(access.tenant, access.services, payload.question)
+    return knowledge.ask(access.tenant, access.services, payload.question, payload.service)
 
 
 def _sse(event: ServiceEvent) -> ServerSentEvent:
