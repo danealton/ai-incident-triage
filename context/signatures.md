@@ -235,6 +235,7 @@
 | `key_hash` | `key_hash(key: str) -> str` | — | L53 |
 | `ApiKeys.__init__` | `__init__(self, entries: Sequence[ApiKey]) -> None` | — | L61 |
 | `ApiKeys.tenant_of` | `tenant_of(self, key: str) -> Tenant \| None` | — | L64 |
+| `ApiKeys.entry_of` | `entry_of(self, key: str) -> ApiKey \| None` | — | L67 |
 
 ## `triage.infrastructure.config` — [src/triage/infrastructure/config.py](../src/triage/infrastructure/config.py)
 

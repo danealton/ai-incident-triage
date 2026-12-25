@@ -63,3 +63,6 @@ class ApiKeys:
 
     def tenant_of(self, key: str) -> Tenant | None:  # pragma: no mutate — аннотация не вычисляется (PEP 649)
         return self._tenants.get(key_hash(key))
+
+    def entry_of(self, key: str) -> ApiKey | None:  # pragma: no mutate — аннотация не вычисляется (PEP 649)
+        return None
