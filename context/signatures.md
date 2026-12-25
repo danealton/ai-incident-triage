@@ -261,17 +261,19 @@
 ### Объекты модуля
 
 - `RESPONSE_FORMAT: ResponseFormatJSONSchema = …`
+- `WHOLE = '(?!(?<=\\w)\\w)'`
+- `SAME_MARKS = str.maketrans("'", '"')`
 
 ### Классы
 
-- **`class LLMAnswerer`** (L20) — Адаптер порта `AnswererPort` на модели; `chat` — готовый, breaker — в нём.
+- **`class LLMAnswerer`** (L26) — Адаптер порта `AnswererPort` на модели; `chat` — готовый, breaker — в нём.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMAnswerer.__init__` | `__init__(self, chat: ChatModel) -> None` | — | L23 |
-| `LLMAnswerer.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L26 |
+| `LLMAnswerer.__init__` | `__init__(self, chat: ChatModel) -> None` | — | L29 |
+| `LLMAnswerer.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L32 |
 
 ## `triage.infrastructure.llm.breaker` — [src/triage/infrastructure/llm/breaker.py](../src/triage/infrastructure/llm/breaker.py)
 

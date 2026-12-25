@@ -131,6 +131,6 @@ def test_quote_is_looked_up_in_its_own_chunk() -> None:
 
 def test_quote_of_another_chunk_stays_as_it_is() -> None:
     chunks = [found(OTHER, 'Say "one".'), found(CHUNK, 'Say "two".')]
-    cited = [(OTHER, "'two'"), ("pg-pool#x", "'two'")]
+    cited = [(OTHER, "'two'"), ("pg-pool#x", "'two'"), ("pg-pool#x", "X")]
 
     assert quotes(*cited, chunks=chunks) == cited
