@@ -63,8 +63,11 @@ graph LR
     triage_infrastructure_heuristic --> triage_domain_events
     triage_infrastructure_heuristic --> triage_domain_models
     triage_infrastructure_heuristic --> triage_domain_owners
+    triage_infrastructure_llm_answerer --> triage_domain_events
     triage_infrastructure_llm_answerer --> triage_domain_knowledge
     triage_infrastructure_llm_answerer --> triage_infrastructure_llm_chat
+    triage_infrastructure_llm_answerer --> triage_infrastructure_llm_prompt
+    triage_infrastructure_llm_answerer --> triage_infrastructure_llm_schemas
     triage_infrastructure_llm_chat --> triage_domain_events
     triage_infrastructure_llm_chat --> triage_infrastructure_config
     triage_infrastructure_llm_chat --> triage_infrastructure_llm_breaker
@@ -83,6 +86,7 @@ graph LR
     triage_infrastructure_llm_embeddings --> triage_infrastructure_llm_errors
     triage_infrastructure_llm_embeddings --> triage_infrastructure_llm_sdk
     triage_infrastructure_llm_errors --> triage_domain_errors
+    triage_infrastructure_llm_prompt --> triage_domain_knowledge
     triage_infrastructure_llm_prompt --> triage_domain_models
     triage_infrastructure_llm_schemas --> triage_domain_models
     triage_infrastructure_llm_sdk --> triage_infrastructure_llm_errors
@@ -120,7 +124,7 @@ graph LR
 ```
 
 - **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.infrastructure.llm.answerer`, `triage.infrastructure.retrieval`, `triage.infrastructure.retrieval.index`, `triage.main`
-- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (18), `triage.domain.errors` (6), `triage.domain.events` (6), `triage.domain.knowledge` (5), `triage.domain.ports` (5), `triage.infrastructure.llm.errors` (4), `triage.domain.owners` (3), `triage.infrastructure.config` (3), `triage.infrastructure.llm.chat` (3), `triage.infrastructure.auth` (2), `triage.infrastructure.llm.schemas` (2), `triage.infrastructure.llm.sdk` (2), `triage.infrastructure.retrieval.chunking` (2), `triage.infrastructure.retrieval.database` (2)
+- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (18), `triage.domain.events` (7), `triage.domain.errors` (6), `triage.domain.knowledge` (6), `triage.domain.ports` (5), `triage.infrastructure.llm.errors` (4), `triage.domain.owners` (3), `triage.infrastructure.config` (3), `triage.infrastructure.llm.chat` (3), `triage.infrastructure.llm.schemas` (3), `triage.infrastructure.auth` (2), `triage.infrastructure.llm.prompt` (2), `triage.infrastructure.llm.sdk` (2), `triage.infrastructure.retrieval.chunking` (2), `triage.infrastructure.retrieval.database` (2)
 
 ## Сторонние пакеты
 
@@ -130,7 +134,7 @@ graph LR
 | :--- | :--- | :--- |
 | `fastapi` | runtime | `src/triage/main.py`, `tests/apps.py`, `tests/test_api_auth.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py`, `tests/test_app_knowledge.py` |
 | `httpx2` | runtime | `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/embeddings.py`, `src/triage/infrastructure/llm/sdk.py`, `src/triage/main.py`, `tests/apps.py`, `tests/llm_fakes.py`, `tests/test_api_auth.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py`, `tests/test_app_knowledge.py`, `tests/test_embeddings.py`, `tests/test_embeddings_errors.py`, `tests/test_llm.py`, `tests/test_llm_answer.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tools.py` |
-| `openai` | runtime | `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/embeddings.py`, `src/triage/infrastructure/llm/sdk.py`, `src/triage/infrastructure/llm/tools.py`, `tests/test_llm.py` |
+| `openai` | runtime | `src/triage/infrastructure/llm/answerer.py`, `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/embeddings.py`, `src/triage/infrastructure/llm/sdk.py`, `src/triage/infrastructure/llm/tools.py`, `tests/test_llm.py` |
 | `pydantic` | runtime | `src/triage/domain/events.py`, `src/triage/domain/knowledge.py`, `src/triage/domain/models.py`, `src/triage/infrastructure/auth.py`, `src/triage/infrastructure/config.py`, `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/embeddings.py`, `src/triage/infrastructure/llm/schemas.py`, `src/triage/infrastructure/llm/sdk.py`, `src/triage/infrastructure/llm/tools.py`, `src/triage/main.py`, `tests/test_app.py`, `tests/test_config.py`, `tests/test_embeddings.py`, `tests/test_knowledge.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_models.py` |
 | `pydantic-settings` | runtime | `src/triage/infrastructure/config.py`, `tests/apps.py` |
 | `uvicorn` | runtime | `src/triage/__init__.py` |

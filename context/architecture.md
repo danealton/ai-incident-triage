@@ -23,7 +23,7 @@ graph TD
 | Слой | Модули | Ответственность |
 | --- | --- | --- |
 | Вход | `src/triage/main.py` | маршруты, тенант запроса по ключу (`get_tenant`, без ключа — `401`), коды ответов (`404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
-| Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama), `NomicEmbeddings` (`llm/embeddings.py`, эмбеддинги базы знаний — свой адрес, без ключа); база знаний (`retrieval/`): чтение и нарезка корпуса, индекс SQLite на тенанта, поиск `SqliteHybridRetriever` (`retriever.py`); поиск тенанта по API-ключу (`auth.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
+| Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama), `LLMAnswerer` (`llm/answerer.py`, ответ базы знаний с цитатами; `ChatModel` получает готовым, как `LLMTriager`), `NomicEmbeddings` (`llm/embeddings.py`, эмбеддинги базы знаний — свой адрес, без ключа); база знаний (`retrieval/`): чтение и нарезка корпуса, индекс SQLite на тенанта, поиск `SqliteHybridRetriever` (`retriever.py`); поиск тенанта по API-ключу (`auth.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
 | Приложение | `src/triage/application/service.py` | `IncidentService`: сценарии `create`, `create_stream`, `get`, `list`, `resolve` |
 | Домен | `src/triage/domain/` | сущности и DTO (`models.py`), вопрос к базе знаний, найденные чанки, ответ и правило цитат (`knowledge.py`), события хода триажа (`events.py`), правила переходов (`lifecycle.py`), реестр владельцев (`owners.py`), порты (`ports.py`), ошибки (`errors.py`) |
 
@@ -58,6 +58,8 @@ graph TD
   `make index` (`scripts/build_index`) — отдельный процесс с настройками сервиса. К API поиск ещё не подключён.
 - `EmbeddingPort` — векторы документов и вопроса; `model` — модель вместе с префиксом документа. Адаптер —
   `NomicEmbeddings`; в тестах — `FakeEmbeddings`.
+- `AnswererPort` — `answer(question, chunks)`: ответ с цитатами по найденным чанкам. Адаптер — `LLMAnswerer`; к сборке ещё не
+  подключён.
 
 Сборка — фабрика `create_app(settings, llm_http_client=None)`: своё
 приложение, сервис, репозиторий и ключи на каждый вызов; сервис и ключи — в `app.state`;

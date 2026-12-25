@@ -103,7 +103,7 @@ class Reply(NamedTuple):
 class ChatModel:
     """Вызовы модели, breaker — один на экземпляр; `http_client` и `clock` — швы для тестов.
 
-    `subject` вызовов — идентификатор для записи `triage.llm`, как он идёт в неё: `incident_id=…`.
+    `subject` вызовов — идентификатор для записи `triage.llm`, как он идёт в неё: `incident_id=…`, `chunk_ids=…`.
     """
 
     def __init__(

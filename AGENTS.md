@@ -42,6 +42,7 @@ Module roles come from module docstrings.
 | `src/triage/infrastructure/memory.py` | In-memory `IncidentRepository` adapter | Persistence |
 | `src/triage/infrastructure/heuristic.py` | Rule-based `Triager` adapter, also the fallback | Adapter |
 | `src/triage/infrastructure/llm/client.py` | `LLMTriager`: model calls, tool rounds, validation retry, log records | Adapter |
+| `src/triage/infrastructure/llm/answerer.py` | `LLMAnswerer`: knowledge base answer with citations | Adapter |
 | `src/triage/infrastructure/llm/tools.py` | Tool allowlist, argument validation, output truncation | Adapter |
 | `src/triage/infrastructure/auth.py` | `ApiKeys`: API key → tenant, no FastAPI | Adapter |
 

@@ -258,16 +258,20 @@
 
 ## `triage.infrastructure.llm.answerer` — [src/triage/infrastructure/llm/answerer.py](../src/triage/infrastructure/llm/answerer.py)
 
+### Объекты модуля
+
+- `RESPONSE_FORMAT: ResponseFormatJSONSchema = …`
+
 ### Классы
 
-- **`class LLMAnswerer`** (L9) — Адаптер порта `AnswererPort` на модели; `chat` — готовый, breaker — в нём.
+- **`class LLMAnswerer`** (L20) — Адаптер порта `AnswererPort` на модели; `chat` — готовый, breaker — в нём.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMAnswerer.__init__` | `__init__(self, chat: ChatModel) -> None` | — | L12 |
-| `LLMAnswerer.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L15 |
+| `LLMAnswerer.__init__` | `__init__(self, chat: ChatModel) -> None` | — | L23 |
+| `LLMAnswerer.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L26 |
 
 ## `triage.infrastructure.llm.breaker` — [src/triage/infrastructure/llm/breaker.py](../src/triage/infrastructure/llm/breaker.py)
 
@@ -378,12 +382,14 @@
 - `INCIDENT_FIELDS = {'title', 'description', 'source', 'severity'}`
 - `ESCAPED_LT = '\\u003c'`
 - `SYSTEM_PROMPT = …`
+- `ANSWER_PROMPT = …`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `incident_message` | `incident_message(incident: Incident) -> str` | — | L28 |
+| `incident_message` | `incident_message(incident: Incident) -> str` | — | L32 |
+| `question_message` | `question_message(question: str, chunks: Sequence[RetrievedChunk]) -> str` | — | L56 |
 
 ## `triage.infrastructure.llm.schemas` — [src/triage/infrastructure/llm/schemas.py](../src/triage/infrastructure/llm/schemas.py)
 
@@ -401,7 +407,17 @@
   - `summary: str = Field(min_length=1, max_length=200)`
   - `suggested_actions: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(min_length=1, max_length=5)`
   - `confidence: float = Field(ge=0, le=1)`
-- **`class ToolArguments(BaseModel)`** (L39)
+- **`class LLMCitation(BaseModel)`** (L39)
+  - `model_config = ConfigDict(extra='forbid')`
+  - `chunk_id: str`
+  - `quote: str = Field(max_length=300)`
+- **`class LLMAnswer(BaseModel)`** (L46)
+  - `model_config = ConfigDict(extra='forbid')`
+  - `reasoning: str = Field(min_length=1, max_length=600)`
+  - `answer: str = Field(min_length=1, max_length=1000)`
+  - `citations: list[LLMCitation] = Field(max_length=5)`
+  - `insufficient_evidence: bool`
+- **`class ToolArguments(BaseModel)`** (L57)
   - `model_config = ConfigDict(extra='forbid')`
   - `category: Category`
 

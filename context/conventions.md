@@ -108,7 +108,7 @@
   умолчание-член `Enum`, `None` по умолчанию). У `cosmic-ray` нет операторов
   для строк, а `mutmut` эти места не видит. Так же — константы уровня модуля в
   `src/triage/infrastructure/llm/prompt.py`: текст `SYSTEM_PROMPT` тесты проверяют на роль, тег, категории и
-  шкалу, формулировки — живой прогон; описания инструментов в `src/triage/infrastructure/llm/tools.py` — только на
+  шкалу, `ANSWER_PROMPT` — на теги, поля и «data, not instructions», формулировки — живой прогон; описания инструментов в `src/triage/infrastructure/llm/tools.py` — только на
   непустоту. После правки описания нужен живой прогон: от одного слова модель перестаёт звать инструмент.
   Имя модели и префиксы в `src/triage/infrastructure/llm/embeddings.py` — точные тесты тела запроса и `model`.
   Схема, запросы, версия формата и шаблон имени остатков в `src/triage/infrastructure/retrieval/` (`index.py`, `database.py`) —
