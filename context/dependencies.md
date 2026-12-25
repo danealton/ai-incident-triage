@@ -42,6 +42,7 @@ graph LR
     triage_infrastructure_retrieval_index["triage.infrastructure.retrieval.index"]
     triage_infrastructure_retrieval_retriever["triage.infrastructure.retrieval.retriever"]
     triage_main["triage.main"]
+    triage_application_knowledge --> triage_domain_errors
     triage_application_knowledge --> triage_domain_knowledge
     triage_application_knowledge --> triage_domain_models
     triage_application_knowledge --> triage_domain_ports
@@ -127,7 +128,7 @@ graph LR
 ```
 
 - **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.application.knowledge`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.infrastructure.llm.answerer`, `triage.infrastructure.retrieval`, `triage.infrastructure.retrieval.index`, `triage.main`
-- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (19), `triage.domain.events` (7), `triage.domain.knowledge` (7), `triage.domain.errors` (6), `triage.domain.ports` (6), `triage.domain.owners` (3), `triage.infrastructure.config` (3), `triage.infrastructure.llm.chat` (3), `triage.infrastructure.llm.errors` (3), `triage.infrastructure.llm.schemas` (3), `triage.infrastructure.auth` (2), `triage.infrastructure.llm.prompt` (2), `triage.infrastructure.llm.sdk` (2), `triage.infrastructure.retrieval.chunking` (2), `triage.infrastructure.retrieval.database` (2)
+- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (19), `triage.domain.errors` (7), `triage.domain.events` (7), `triage.domain.knowledge` (7), `triage.domain.ports` (6), `triage.domain.owners` (3), `triage.infrastructure.config` (3), `triage.infrastructure.llm.chat` (3), `triage.infrastructure.llm.errors` (3), `triage.infrastructure.llm.schemas` (3), `triage.infrastructure.auth` (2), `triage.infrastructure.llm.prompt` (2), `triage.infrastructure.llm.sdk` (2), `triage.infrastructure.retrieval.chunking` (2), `triage.infrastructure.retrieval.database` (2)
 
 ## Сторонние пакеты
 

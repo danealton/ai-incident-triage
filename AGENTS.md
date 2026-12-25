@@ -36,9 +36,10 @@ Module roles come from module docstrings.
 | --- | --- | --- |
 | `src/triage/main.py` | HTTP layer: FastAPI app and routes | Entrypoint |
 | `src/triage/application/service.py` | `IncidentService`: create with triage, get, list, resolve | Use cases |
+| `src/triage/application/knowledge.py` | `KnowledgeService`: access, search, answer, citation check | Use cases |
 | `src/triage/domain/models.py` | Domain entities and DTOs (pydantic) | Core hub |
 | `src/triage/domain/lifecycle.py` | Lifecycle transitions `new → triaging → triaged → resolved` | Domain logic |
-| `src/triage/domain/ports.py` | Ports: `Triager` (AI), `IncidentRepository` | Domain contracts |
+| `src/triage/domain/ports.py` | Ports: `Triager` (AI), `IncidentRepository`, `EmbeddingPort`, `RetrieverPort`, `AnswererPort` | Domain contracts |
 | `src/triage/infrastructure/memory.py` | In-memory `IncidentRepository` adapter | Persistence |
 | `src/triage/infrastructure/heuristic.py` | Rule-based `Triager` adapter, also the fallback | Adapter |
 | `src/triage/infrastructure/llm/chat.py` | `ChatModel`: model calls, one retry, circuit breaker, log records | Adapter |

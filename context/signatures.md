@@ -14,16 +14,20 @@
 
 ## `triage.application.knowledge` — [src/triage/application/knowledge.py](../src/triage/application/knowledge.py)
 
+### Объекты модуля
+
+- `NOTHING_FOUND = 'No documents match the question.'`
+
 ### Классы
 
-- **`class KnowledgeService`** (L12) — Отвечает на вопрос по документам тенанта из области ключа.
+- **`class KnowledgeService`** (L19) — Отвечает на вопрос по документам тенанта из области ключа.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `KnowledgeService.__init__` | `__init__(self, retriever: RetrieverPort, answerer: AnswererPort) -> None` | — | L15 |
-| `KnowledgeService.ask` | `ask(self, tenant: Tenant, allowed: ServiceScope \| None, question: str, service: str \| None=None, doc_type: DocType \| None=None) -> GroundedAnswer` | — | L19 |
+| `KnowledgeService.__init__` | `__init__(self, retriever: RetrieverPort, answerer: AnswererPort) -> None` | — | L22 |
+| `KnowledgeService.ask` | `ask(self, tenant: Tenant, allowed: ServiceScope \| None, question: str, service: str \| None=None, doc_type: DocType \| None=None) -> GroundedAnswer` | — | L26 |
 
 ## `triage.application.service` — [src/triage/application/service.py](../src/triage/application/service.py)
 
