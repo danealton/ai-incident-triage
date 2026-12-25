@@ -149,3 +149,40 @@ def test_applications_do_not_share_the_knowledge_base(tmp_path: Path) -> None:
 
     assert ask(first, "acme-db").status_code == 200
     assert [provider.kinds() for provider in providers] == [["embed", "chat"], []]
+
+
+@pytest.mark.parametrize(
+    ("key", "service", "shown"),
+    [
+        pytest.param("acme-all", "db", {POOL, ONCALL}, id="all-to-db"),
+        pytest.param("acme-all", "web", {PROXY, ONCALL}, id="all-to-web"),
+        pytest.param("acme-two", "web", {PROXY, ONCALL}, id="two-to-one"),
+        pytest.param("acme-db", "db", {POOL, ONCALL}, id="same"),
+        pytest.param("acme-all", "absent", {ONCALL}, id="not-in-index"),
+        pytest.param("acme-all", None, {POOL, PROXY, QUEUE, ONCALL}, id="null-all"),
+        pytest.param("acme-db", None, {POOL, ONCALL}, id="null-list"),
+    ],
+)
+def test_service_narrows_the_scope_of_the_key(
+    application: FastAPI, provider: Provider, key: str, service: str | None, shown: set[str]
+) -> None:
+    assert ask(application, key, service=service).status_code == 200
+    assert provider.shown() == shown
+
+
+@pytest.mark.parametrize("service", ["mail", "absent"], ids=["in-index", "not-in-index"])
+@pytest.mark.parametrize("key", ["acme-db", "acme-two", "acme-none"])
+def test_service_outside_the_key_is_refused_without_search(
+    application: FastAPI, provider: Provider, key: str, service: str
+) -> None:
+    # Ответ один и тот же: по нему не узнать, есть ли такой сервис.
+    response = ask(application, key, service=service)
+
+    assert (result(response), set(response.headers)) == (DENIED, {"content-type", "content-length"})
+    assert provider.calls == []
+
+
+def test_nothing_found_in_the_service_is_not_searched_wider(application: FastAPI, provider: Provider) -> None:
+    response = ask(application, "globex-all", service="web")
+
+    assert (response.status_code, response.json(), provider.kinds()) == (200, NOTHING_FOUND, ["embed"])
