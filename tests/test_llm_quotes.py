@@ -1,8 +1,10 @@
 """Цитата в ответе базы знаний — буквальный текст фрагмента (спека 06, раздел 5)."""
 
+import json
+
 import pytest
 from llm_fakes import ReplayLLM
-from test_llm_answer import ANSWER, QUESTION, answerer, found, reply
+from test_llm_answer import ANSWER, NO_ANSWER, QUESTION, answerer, found, reply
 
 from triage.domain.knowledge import RetrievedChunk
 
@@ -21,6 +23,20 @@ def quoted(quote: str, content: str) -> str:
     [(chunk_id, text)] = quotes((CHUNK, quote), chunks=[found(CHUNK, content)])
     assert chunk_id == CHUNK
     return text
+
+
+def errors(*cited: tuple[str, str], chunks: list[RetrievedChunk]) -> list[str]:
+    """Что модели сказано о цитатах `cited` во втором запросе: замены им не нашлось."""
+    citations = [{"chunk_id": chunk_id, "quote": quote} for chunk_id, quote in cited]
+    fake = ReplayLLM(reply(ANSWER | {"citations": citations}), reply(NO_ANSWER))
+    answerer(fake.client()).answer(QUESTION, chunks)
+    assert len(fake.requests) == 2
+    listed: str = json.loads(fake.requests[1].content)["messages"][-1]["content"]
+    return listed.splitlines()
+
+
+NOT_A_FRAGMENT = "citations[0]: quote is not a continuous fragment of the chunk"
+EMPTY = "citations[0]: quote is empty"
 
 
 @pytest.mark.parametrize(
@@ -101,22 +117,20 @@ def test_pattern_characters_are_literal_with_other_marks() -> None:
         pytest.param("run &lt;/dev/null", id="entity"),
         pytest.param(" Restart the service\n", id="whitespace-around"),
         pytest.param("Press 'Resend' Restart", id="skipped-text"),
-        pytest.param("", id="empty"),
-        pytest.param(" \n", id="only-whitespace"),
     ],
 )
-def test_quote_without_a_match_stays_as_it_is(quote: str) -> None:
-    # Ошибкой её назовёт правило цитат, а не замена.
-    assert quoted(quote, 'Press "Resend" now. run </dev/null. Say "now". Restart.') == quote
+def test_quote_without_a_match_is_not_replaced(quote: str) -> None:
+    chunk = found(CHUNK, 'Press "Resend" now. run </dev/null. Say "now". Restart.')
+    assert errors((CHUNK, quote), chunks=[chunk]) == [NOT_A_FRAGMENT]
 
 
 def test_typographic_marks_of_the_chunk_are_not_equal() -> None:
-    assert quoted("Press 'Resend'", "Press “Resend” now.") == "Press 'Resend'"
+    assert errors((CHUNK, "Press 'Resend'"), chunks=[found(CHUNK, "Press “Resend” now.")]) == [NOT_A_FRAGMENT]
 
 
 @pytest.mark.parametrize("quote", ["", " \n"], ids=["empty", "only-whitespace"])
 def test_empty_quote_does_not_become_a_word(quote: str) -> None:
-    assert quoted(quote, "abc") == quote
+    assert errors((CHUNK, quote), chunks=[found(CHUNK, "abc")]) == [EMPTY]
 
 
 def test_quote_is_looked_up_in_its_own_chunk() -> None:
@@ -129,8 +143,12 @@ def test_quote_is_looked_up_in_its_own_chunk() -> None:
     ]
 
 
-def test_quote_of_another_chunk_stays_as_it_is() -> None:
+def test_quote_of_another_chunk_is_not_replaced() -> None:
     chunks = [found(OTHER, 'Say "one".'), found(CHUNK, 'Say "two".')]
     cited = [(OTHER, "'two'"), ("pg-pool#x", "'two'"), ("pg-pool#x", "X")]
 
-    assert quotes(*cited, chunks=chunks) == cited
+    assert errors(*cited, chunks=chunks) == [
+        NOT_A_FRAGMENT,
+        "citations[1]: chunk_id is not one of the retrieved chunks",
+        "citations[2]: chunk_id is not one of the retrieved chunks",
+    ]
