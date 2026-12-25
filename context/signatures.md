@@ -607,6 +607,7 @@
 - **`class KnowledgeQuestion(BaseModel)`** (L185)
   - `question: str`
   - `service: str | None = None`
+  - `doc_type: DocType | None = None`
 
 ### Функции и методы
 
@@ -619,13 +620,13 @@
 | `get_tenant` | `get_tenant(entry: InjectedApiKey) -> Tenant` | — | L154 |
 | `get_knowledge_access` | `get_knowledge_access(entry: InjectedApiKey) -> KnowledgeAccess` | — | L168 |
 | `get_knowledge` | `get_knowledge(request: Request) -> KnowledgeService` | — | L173 |
-| `refuse_service` | `refuse_service(request: Request, error: ServiceNotAllowedError) -> JSONResponse` | — | L216 |
-| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L221 |
-| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L227 |
-| `create_incident` | `create_incident(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=UNAUTHORIZED \| BAD_BODY)` | L232 |
-| `open_stream` | `open_stream(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L236 |
-| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=UNAUTHORIZED \| BAD_BODY)` | L245 |
-| `list_incidents` | `list_incidents(tenant: InjectedTenant, service: InjectedService) -> list[Incident]` | `@router.get('/incidents', responses=UNAUTHORIZED)` | L251 |
-| `get_incident` | `get_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=UNAUTHORIZED \| NOT_FOUND)` | L256 |
-| `resolve_incident` | `resolve_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**UNAUTHORIZED, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L271 |
-| `ask_knowledge` | `ask_knowledge(payload: KnowledgeQuestion, access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)], knowledge: Annotated[KnowledgeService, Depends(get_knowledge)]) -> GroundedAnswer` | `@router.post('/knowledge/ask', responses=UNAUTHORIZED \| FORBIDDEN \| BAD_BODY)` | L281 |
+| `refuse_service` | `refuse_service(request: Request, error: ServiceNotAllowedError) -> JSONResponse` | — | L217 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L222 |
+| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L228 |
+| `create_incident` | `create_incident(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=UNAUTHORIZED \| BAD_BODY)` | L233 |
+| `open_stream` | `open_stream(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L237 |
+| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=UNAUTHORIZED \| BAD_BODY)` | L246 |
+| `list_incidents` | `list_incidents(tenant: InjectedTenant, service: InjectedService) -> list[Incident]` | `@router.get('/incidents', responses=UNAUTHORIZED)` | L252 |
+| `get_incident` | `get_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=UNAUTHORIZED \| NOT_FOUND)` | L257 |
+| `resolve_incident` | `resolve_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**UNAUTHORIZED, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L272 |
+| `ask_knowledge` | `ask_knowledge(payload: KnowledgeQuestion, access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)], knowledge: Annotated[KnowledgeService, Depends(get_knowledge)]) -> GroundedAnswer` | `@router.post('/knowledge/ask', responses=UNAUTHORIZED \| FORBIDDEN \| BAD_BODY)` | L282 |

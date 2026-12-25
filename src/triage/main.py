@@ -31,7 +31,7 @@ from triage.domain.events import (
     ToolFinished,
     ToolStarted,
 )
-from triage.domain.knowledge import GroundedAnswer, ServiceScope, search_scope
+from triage.domain.knowledge import DocType, GroundedAnswer, ServiceScope, search_scope
 from triage.domain.models import Incident, IncidentIn, Tenant, TriagerKind
 from triage.infrastructure.auth import ApiKey, ApiKeys
 from triage.infrastructure.config import Settings
@@ -185,6 +185,7 @@ class ErrorMessage(BaseModel):
 class KnowledgeQuestion(BaseModel):
     question: str
     service: str | None = None
+    doc_type: DocType | None = None
 
 
 # Коды ответов в OpenAPI — контракт: tests/test_api_contract.py, фаззер — tests/test_api_fuzz.py.
@@ -283,7 +284,7 @@ def ask_knowledge(
     access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)],
     knowledge: Annotated[KnowledgeService, Depends(get_knowledge)],
 ) -> GroundedAnswer:
-    return knowledge.ask(access.tenant, access.services, payload.question, payload.service)
+    return knowledge.ask(access.tenant, access.services, payload.question, payload.service, payload.doc_type)
 
 
 def _sse(event: ServiceEvent) -> ServerSentEvent:
