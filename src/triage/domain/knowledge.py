@@ -99,4 +99,23 @@ class GroundedAnswer(BaseModel):
 
 
 def citation_errors(answer: GroundedAnswer, chunks: Sequence[RetrievedChunk]) -> list[str]:
-    return ["stub"]
+    """Все нарушения правила цитат, у одной цитаты — первое; текста модели в них нет: он не попадёт ни в лог, ни в исключение."""
+    contents = {chunk.chunk_id: _collapsed(chunk.content) for chunk in chunks}
+    errors: list[str] = []
+    for number, citation in enumerate(answer.citations):
+        quote = _collapsed(citation.quote)
+        if citation.chunk_id not in contents:
+            errors.append(f"citations[{number}]: chunk_id is not one of the retrieved chunks")
+        elif not quote:
+            errors.append(f"citations[{number}]: quote is empty")
+        elif quote not in contents[citation.chunk_id]:
+            errors.append(f"citations[{number}]: quote is not a continuous fragment of the chunk")
+    if answer.insufficient_evidence and answer.citations:
+        errors.append("insufficient_evidence is true: citations must be empty")
+    if not answer.insufficient_evidence and not answer.citations:
+        errors.append("insufficient_evidence is false: at least one citation is required")
+    return errors
+
+
+def _collapsed(text: str) -> str:
+    return " ".join(text.split())

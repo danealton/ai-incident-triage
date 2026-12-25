@@ -240,6 +240,7 @@ def test_quote_from_its_chunk_is_accepted(citation: tuple[str, str]) -> None:
         pytest.param((RECOVERY, "Wait 10 s!"), NOT_A_FRAGMENT, id="another-punctuation"),
         pytest.param(("pg-pool#limits", "Do not raise"), FOREIGN_CHUNK, id="chunk-without-part-number"),
         pytest.param((RECOVERY, "Wait .. s."), NOT_A_FRAGMENT, id="pattern"),
+        pytest.param((RECOVERY, "X"), NOT_A_FRAGMENT, id="absent-letter"),
         pytest.param((RECOVERY, "Pool"), NOT_A_FRAGMENT, id="title"),
         pytest.param((RECOVERY, "Recovery"), NOT_A_FRAGMENT, id="section"),
         pytest.param((RECOVERY, '"Wait 10 s."'), NOT_A_FRAGMENT, id="in-quotation-marks"),
