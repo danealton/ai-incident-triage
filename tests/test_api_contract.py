@@ -14,6 +14,7 @@ from apps import app
         ("get", "/incidents", {"200", "401"}),
         ("get", "/incidents/{incident_id}", {"200", "401", "404", "422"}),
         ("post", "/incidents/{incident_id}/resolve", {"200", "401", "404", "409", "422"}),
+        ("post", "/knowledge/ask", {"200", "400", "401", "403", "413", "422"}),
         ("get", "/health", {"200"}),
     ],
 )
@@ -23,7 +24,7 @@ def test_documents_every_response_code(method: str, path: str, codes: set[str]) 
     assert set(responses) == codes
 
 
-@pytest.mark.parametrize("path", ["/incidents", "/incidents/stream"])
+@pytest.mark.parametrize("path", ["/incidents", "/incidents/stream", "/knowledge/ask"])
 def test_error_of_undecodable_body_is_documented_as_json(path: str) -> None:
     # У SSE-эндпоинта тип ответа по умолчанию — `text/event-stream`, ошибки же — JSON.
     schema = app.openapi()
@@ -43,6 +44,7 @@ CLOSED = [
     ("get", "/incidents"),
     ("get", "/incidents/{incident_id}"),
     ("post", "/incidents/{incident_id}/resolve"),
+    ("post", "/knowledge/ask"),
 ]
 
 
@@ -53,6 +55,28 @@ def test_refusal_without_key_is_documented(method: str, path: str) -> None:
 
     # Тип — явно: у SSE-эндпоинта по умолчанию был бы `text/event-stream`.
     assert (list(refusal["content"]), list(refusal["headers"])) == (["application/json"], ["WWW-Authenticate"])
+    body = refusal["content"]["application/json"]["schema"]
+    body = schema["components"]["schemas"].get(body.get("$ref", "").rpartition("/")[2], body)
+    assert body["properties"].keys() == {"detail"}
+
+
+def test_answer_of_knowledge_base_is_documented_without_reasoning() -> None:
+    schema = app.openapi()
+    answer = schema["paths"].get("/knowledge/ask", {"post": {"responses": {"200": {"content": {"application/json": {"schema": {}}}}}}})
+    name = answer["post"]["responses"]["200"]["content"]["application/json"]["schema"].get("$ref", "").rpartition("/")[2]
+
+    assert schema["components"]["schemas"].get(name, {"properties": {}})["properties"].keys() == {
+        "answer",
+        "citations",
+        "insufficient_evidence",
+    }
+
+
+def test_refusal_of_knowledge_base_is_documented() -> None:
+    schema = app.openapi()
+    refusal = schema["paths"].get("/knowledge/ask", {"post": {"responses": {}}})["post"]["responses"].get("403", {"content": {}})
+
+    assert list(refusal["content"]) == ["application/json"]
     body = refusal["content"]["application/json"]["schema"]
     body = schema["components"]["schemas"].get(body.get("$ref", "").rpartition("/")[2], body)
     assert body["properties"].keys() == {"detail"}

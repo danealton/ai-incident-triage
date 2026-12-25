@@ -1,0 +1,151 @@
+"""`POST /knowledge/ask` (спека 06, раздел 6): доступ по ключу, ответ с цитатами; индекс настоящий, провайдер — фейк транспорта."""
+
+from pathlib import Path
+
+import httpx2
+import pytest
+from apps import app, client_of
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from knowledge_app import (
+    ENTRIES,
+    NO_EVIDENCE,
+    ONCALL,
+    POOL,
+    PROXY,
+    QUESTION,
+    QUEUE,
+    Provider,
+    ask,
+    knowledge_app,
+)
+
+
+@pytest.fixture
+def provider() -> Provider:
+    return Provider()
+
+
+@pytest.fixture
+def application(tmp_path: Path, provider: Provider) -> FastAPI:
+    return knowledge_app(tmp_path, provider)
+
+
+def result(response: httpx2.Response) -> tuple[int, str, str | None]:
+    return response.status_code, response.text, response.headers.get("content-type")
+
+
+DENIED = (403, '{"detail":"service is not allowed"}', "application/json")
+REFUSED = (401, '{"detail":"invalid API key"}', "application/json")
+NOTHING_FOUND = {"answer": "No documents match the question.", "citations": [], "insufficient_evidence": True}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"question": QUESTION}, {"question": ""}, {"question": QUESTION, "service": "db"}, {}],
+    ids=["valid", "empty-question", "with-service", "no-question"],
+)
+def test_key_without_knowledge_base_is_refused_before_the_body(
+    application: FastAPI, provider: Provider, body: dict[str, str]
+) -> None:
+    assert result(ask(application, "acme-none", body)) == DENIED
+    assert provider.calls == []
+
+
+def test_service_without_knowledge_base_refuses_every_key() -> None:
+    # Ни у одного ключа нет `services`, каталог индексов не задан.
+    assert result(client_of(app).post("/knowledge/ask", json={"question": QUESTION})) == DENIED
+
+
+@pytest.mark.parametrize("headers", [{}, {"Authorization": "Bearer unknown"}], ids=["no-key", "wrong-key"])
+@pytest.mark.parametrize("question", [QUESTION, ""], ids=["valid", "empty-question"])
+def test_nothing_is_asked_without_valid_key(
+    application: FastAPI, provider: Provider, headers: dict[str, str], question: str
+) -> None:
+    response = TestClient(application).post("/knowledge/ask", json={"question": question}, headers=headers)
+
+    assert (result(response), provider.calls) == (REFUSED, [])
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b'{"question": ', b'{"question": "Q\xff"}', b'{"question": "' + b"x" * 128 * 1024 + b'"}'],
+    ids=["broken-json", "not-utf-8", "too-large"],
+)
+def test_nothing_is_asked_with_unreadable_body(application: FastAPI, provider: Provider, body: bytes) -> None:
+    response = TestClient(application).post("/knowledge/ask", content=body, headers={"content-type": "application/json"})
+
+    # Точный код задаёт FastAPI: тело он разбирает раньше ключа.
+    assert (response.status_code in {400, 401, 413, 422}, provider.calls) == (True, [])
+
+
+def test_answer_quotes_the_document_and_hides_reasoning(application: FastAPI, provider: Provider) -> None:
+    # Кавычки и пробелы — модели; в ответе — текст документа.
+    provider.answer = {
+        "reasoning": "reasoning-marker",
+        "answer": "The pool is exhausted.",
+        "citations": [{"chunk_id": POOL, "quote": "raise  'max' to 50."}, {"chunk_id": ONCALL, "quote": "the owner"}],
+        "insufficient_evidence": False,
+    }
+
+    response = ask(application, "acme-all")
+
+    assert (response.status_code, response.json()) == (
+        200,
+        {
+            "answer": "The pool is exhausted.",
+            "citations": [{"chunk_id": POOL, "quote": 'raise "max" to 50.'}, {"chunk_id": ONCALL, "quote": "the owner"}],
+            "insufficient_evidence": False,
+        },
+    )
+
+
+def test_question_goes_to_embeddings_then_to_model(application: FastAPI, provider: Provider) -> None:
+    response = ask(application, "acme-all", question="Why is it <slow>?")
+
+    assert (response.status_code, provider.kinds()) == (200, ["embed", "chat"])
+    assert provider.calls[0][1]["input"] == ["search_query: Why is it <slow>?"]
+    assert "<question>Why is it &lt;slow>?</question>" in "".join(provider.message().split("\n"))
+
+
+@pytest.mark.parametrize("step", [1, -1], ids=["as-listed", "reversed"])
+def test_scope_belongs_to_the_key_and_not_to_the_tenant(tmp_path: Path, provider: Provider, step: int) -> None:
+    application = knowledge_app(tmp_path, provider, ENTRIES[::step])
+    shown = {}
+    for key in ("acme-all", "acme-db", "acme-two"):
+        assert ask(application, key).status_code == 200
+        shown[key] = provider.shown()
+
+    assert shown == {"acme-all": {POOL, PROXY, QUEUE, ONCALL}, "acme-db": {POOL, ONCALL}, "acme-two": {POOL, PROXY, ONCALL}}
+    assert result(ask(application, "acme-none")) == DENIED
+
+
+def test_each_tenant_is_answered_from_its_own_documents(application: FastAPI, provider: Provider) -> None:
+    globex, acme = ("" if ask(application, key).is_error else provider.message() for key in ("globex-db", "acme-db"))
+
+    assert ("close idle lines" in globex, "to 50" in globex) == (True, False)
+    assert ("close idle lines" in acme, "to 50" in acme) == (False, True)
+
+
+def test_nothing_found_is_answered_without_model(application: FastAPI, provider: Provider) -> None:
+    # У globex есть документы только сервиса db, общих нет.
+    response = ask(application, "globex-web")
+
+    assert (response.status_code, response.json(), provider.kinds()) == (200, NOTHING_FOUND, ["embed"])
+
+
+def test_model_that_found_no_evidence_is_an_answer(application: FastAPI) -> None:
+    response = ask(application, "globex-db")
+
+    assert (response.status_code, response.json()) == (
+        200,
+        {"answer": NO_EVIDENCE["answer"], "citations": [], "insufficient_evidence": True},
+    )
+
+
+def test_applications_do_not_share_the_knowledge_base(tmp_path: Path) -> None:
+    providers = [Provider(), Provider()]
+    first, _second = (knowledge_app(tmp_path / str(number), provider) for number, provider in enumerate(providers))
+
+    assert ask(first, "acme-db").status_code == 200
+    assert [provider.kinds() for provider in providers] == [["embed", "chat"], []]
