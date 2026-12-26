@@ -46,11 +46,15 @@ DENIED = (403, '{"detail":"service is not allowed"}', "application/json")
 REFUSED = (401, '{"detail":"invalid API key"}', "application/json")
 NOTHING_FOUND = {"answer": "No documents match the question.", "citations": [], "insufficient_evidence": True}
 
+WRONG_FIELDS = [
+    {"question": QUESTION, name: value} for name, value in (("doc_type", "x"), ("servise", "db"), ("service", "*"))
+]
+
 
 @pytest.mark.parametrize(
     "body",
-    [{"question": QUESTION}, {"question": ""}, {"question": QUESTION, "service": "db"}, {}],
-    ids=["valid", "empty-question", "with-service", "no-question"],
+    [{"question": QUESTION}, {"question": ""}, {"question": QUESTION, "service": "db"}, {}, *WRONG_FIELDS],
+    ids=["valid", "empty-question", "with-service", "no-question", "wrong-type", "unknown-field", "wrong-service"],
 )
 def test_key_without_knowledge_base_is_refused_before_the_body(
     application: FastAPI, provider: Provider, body: dict[str, str]
@@ -270,4 +274,58 @@ def test_unknown_field_is_an_error_of_the_client(
 
 def test_unknown_field_is_reported_before_the_scope(application: FastAPI, provider: Provider) -> None:
     assert invalid(ask(application, "acme-db", service="mail", servise="db")) == (422, [["body", "servise"]])
+    assert provider.calls == []
+
+
+@pytest.mark.parametrize(
+    "question",
+    ["?", "я" * 1000, "😀" * 1000, "???", "  \n", " Why?\n", "ﬁle ①"],
+    ids=["one", "1000-characters", "1000-emoji", "no-words", "spaces", "edges", "compatibility-characters"],
+)
+def test_question_within_the_limits_is_asked_as_is(application: FastAPI, provider: Provider, question: str) -> None:
+    assert ask(application, "acme-all", question=question).status_code == 200
+    assert provider.calls[0][1]["input"] == [f"search_query: {question}"]
+
+
+@pytest.mark.parametrize("service", ["a" * 50, "0", "-", "shared-2"], ids=["50-characters", "digit", "dash", "like-shared"])
+def test_valid_service_name_is_searched(application: FastAPI, provider: Provider, service: str) -> None:
+    assert ask(application, "acme-all", service=service).status_code == 200
+    assert provider.shown() == {ONCALL}
+
+
+@pytest.mark.parametrize(
+    ("body", "places"),
+    [
+        pytest.param('{"service": "db"}', [["body", "question"]], id="no-question"),
+        pytest.param('{"question": null}', [["body", "question"]], id="null-question"),
+        pytest.param('{"question": 429}', [["body", "question"]], id="number"),
+        pytest.param('{"question": ["Why?"]}', [["body", "question"]], id="list"),
+        pytest.param('["Why?"]', [["body"]], id="body-is-list"),
+        pytest.param('{"question": "", "service": "mail"}', [["body", "question"]], id="with-service-outside-the-key"),
+        pytest.param('{"question": "Why?", "service": "mail", "doc_type": "x"}', [["body", "doc_type"]], id="type-with-service-outside-the-key"),
+        pytest.param('{"question": "\\ud800"}', [["body", "question"]], id="surrogate-in-question"),
+        pytest.param('{"question": "Why?", "service": "\\ud800"}', [["body", "service"]], id="surrogate-in-service"),
+    ],
+)
+def test_malformed_body_is_an_error_of_the_client(
+    application: FastAPI, provider: Provider, body: str, places: list[list[str]]
+) -> None:
+    headers = {"Authorization": "Bearer acme-db", "Content-Type": "application/json"}
+    response = TestClient(application, raise_server_exceptions=False).post("/knowledge/ask", content=body, headers=headers)
+
+    assert invalid(response) == (422, places)
+    assert provider.calls == []
+
+
+def test_surrogate_in_name_of_unknown_field_is_an_error_of_the_client(application: FastAPI, provider: Provider) -> None:
+    # Где ошибка — дело pydantic: имя, которое не кодируется, в `loc` не попадает.
+    headers = {"Authorization": "Bearer acme-all", "Content-Type": "application/json"}
+    client = TestClient(application, raise_server_exceptions=False)
+
+    assert client.post("/knowledge/ask", content='{"question": "Why?", "\\ud800": 1}', headers=headers).status_code == 422
+    assert provider.calls == []
+
+
+def test_large_body_is_refused(application: FastAPI, provider: Provider) -> None:
+    assert ask(application, "acme-all", question="x" * 128 * 1024).status_code == 413
     assert provider.calls == []
