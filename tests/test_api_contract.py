@@ -16,7 +16,7 @@ from apps import app
         ("get", "/incidents", {"200", "401"}),
         ("get", "/incidents/{incident_id}", {"200", "401", "404", "422"}),
         ("post", "/incidents/{incident_id}/resolve", {"200", "401", "404", "409", "422"}),
-        ("post", "/knowledge/ask", {"200", "400", "401", "403", "413", "422"}),
+        ("post", "/knowledge/ask", {"200", "400", "401", "403", "413", "422", "503"}),
         ("get", "/health", {"200"}),
     ],
 )
@@ -96,9 +96,10 @@ def test_unknown_fields_of_question_are_documented_as_errors() -> None:
     assert knowledge_question().get("additionalProperties") is False
 
 
-def test_refusal_of_knowledge_base_is_documented() -> None:
+@pytest.mark.parametrize("code", ["403", "503"])
+def test_refusal_of_knowledge_base_is_documented(code: str) -> None:
     schema = app.openapi()
-    refusal = schema["paths"].get("/knowledge/ask", {"post": {"responses": {}}})["post"]["responses"].get("403", {"content": {}})
+    refusal = schema["paths"].get("/knowledge/ask", {"post": {"responses": {}}})["post"]["responses"].get(code, {"content": {}})
 
     assert list(refusal["content"]) == ["application/json"]
     body = refusal["content"]["application/json"]["schema"]

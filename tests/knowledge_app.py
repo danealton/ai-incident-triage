@@ -3,7 +3,7 @@
 import hashlib
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -40,12 +40,21 @@ NO_EVIDENCE: dict[str, Any] = {
 }
 
 
+def vector_response(vector: Sequence[float] = (1.0, 0.0, 0.0)) -> httpx2.Response:
+    return httpx2.Response(200, json={"data": [{"index": 0, "embedding": list(vector)}]})
+
+
 class Provider:
-    """Эмбеддинги и чат на одном транспорте; `calls` — вид и тело каждого запроса по порядку."""
+    """Эмбеддинги и чат на одном транспорте; `calls` — вид и тело каждого запроса по порядку.
+
+    `embedding` и `chat` — чем ответить вместо верного вектора и ответа `answer`.
+    """
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, Any]] = []
         self.answer = NO_EVIDENCE
+        self.embedding: Callable[[], httpx2.Response] = vector_response
+        self.chat: Callable[[], httpx2.Response] = lambda: answer_response(json.dumps(self.answer))
 
     def client(self) -> httpx2.Client:
         return httpx2.Client(transport=httpx2.MockTransport(self._respond))
@@ -54,12 +63,12 @@ class Provider:
         body = json.loads(request.content)
         if request.url.path.endswith("/embeddings"):
             self.calls.append(("embed", body))
-            return httpx2.Response(200, json={"data": [{"index": 0, "embedding": [1.0, 0.0, 0.0]}]})
+            return self.embedding()
         if asks_tools(request):
             self.calls.append(("tools", body))
             return no_tool_calls()
         self.calls.append(("chat", body))
-        return answer_response(json.dumps(self.answer))
+        return self.chat()
 
     def kinds(self) -> list[str]:
         return [kind for kind, _ in self.calls]
