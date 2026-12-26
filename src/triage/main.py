@@ -35,6 +35,7 @@ from triage.domain.knowledge import (
     DocType,
     GroundedAnswer,
     Question,
+    ServiceName,
     ServiceScope,
     search_scope,
 )
@@ -190,7 +191,7 @@ class ErrorMessage(BaseModel):
 
 class KnowledgeQuestion(BaseModel):
     question: Question
-    service: str | None = None
+    service: ServiceName | None = None
     doc_type: DocType | None = None
 
 

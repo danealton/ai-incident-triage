@@ -39,6 +39,14 @@ def _is_service(name: str) -> str:
     return name
 
 
+# Имя в запросе извне: правило то же, а схема его называет — клиент видит его до запроса.
+ServiceName = Annotated[
+    str,
+    AfterValidator(_is_service),
+    Field(json_schema_extra={"pattern": f"^{SERVICE_NAME.pattern}$", "not": {"const": SHARED}}),
+]
+
+
 type ServiceScope = (
     Annotated[frozenset[Annotated[str, AfterValidator(_is_service)]], Field(min_length=1)]
     | Annotated[AllServices, Field(strict=True)]  # строка "*" в коде — не «все»; из JSON — «все»
