@@ -85,6 +85,13 @@ def test_limits_of_question_are_documented() -> None:
     assert (question.get("minLength"), question.get("maxLength")) == (1, 1000)
 
 
+def test_rule_of_service_name_is_documented() -> None:
+    # Фаззер почти не пробует `shared`: запрет держит этот тест.
+    name = {"type": "string", "pattern": "^[a-z0-9-]{1,50}$", "not": {"const": "shared"}}
+
+    assert knowledge_question()["properties"]["service"]["anyOf"] == [name, {"type": "null"}]
+
+
 def test_refusal_of_knowledge_base_is_documented() -> None:
     schema = app.openapi()
     refusal = schema["paths"].get("/knowledge/ask", {"post": {"responses": {}}})["post"]["responses"].get("403", {"content": {}})

@@ -237,3 +237,22 @@ def test_question_outside_the_limits_is_an_error_of_the_client(
 ) -> None:
     assert invalid(ask(application, "acme-all", question=question)) == (422, [["body", "question"]])
     assert provider.calls == []
+
+
+@pytest.mark.parametrize("key", ["acme-all", "acme-db"])
+@pytest.mark.parametrize(
+    "service",
+    ["", "shared", "*", "DB", "a_b", " db", "db\n", "бд", "db٣", "a" * 51],
+    ids=["empty", "shared", "star", "upper", "underscore", "space", "newline", "non-ascii", "non-ascii-digit", "51-characters"],
+)
+def test_invalid_service_name_is_an_error_of_the_client(
+    application: FastAPI, provider: Provider, key: str, service: str
+) -> None:
+    assert invalid(ask(application, key, service=service)) == (422, [["body", "service"]])
+    assert provider.calls == []
+
+
+def test_error_does_not_list_services_of_the_key(application: FastAPI) -> None:
+    response = ask(application, "acme-two", service="DB")
+
+    assert (response.status_code, "web" in response.text) == (422, False)
