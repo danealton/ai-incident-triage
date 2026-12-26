@@ -92,6 +92,10 @@ def test_rule_of_service_name_is_documented() -> None:
     assert knowledge_question()["properties"]["service"]["anyOf"] == [name, {"type": "null"}]
 
 
+def test_unknown_fields_of_question_are_documented_as_errors() -> None:
+    assert knowledge_question().get("additionalProperties") is False
+
+
 def test_refusal_of_knowledge_base_is_documented() -> None:
     schema = app.openapi()
     refusal = schema["paths"].get("/knowledge/ask", {"post": {"responses": {}}})["post"]["responses"].get("403", {"content": {}})

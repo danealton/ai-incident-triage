@@ -256,3 +256,18 @@ def test_error_does_not_list_services_of_the_key(application: FastAPI) -> None:
     response = ask(application, "acme-two", service="DB")
 
     assert (response.status_code, "web" in response.text) == (422, False)
+
+
+@pytest.mark.parametrize("name", ["servise", "tenant", "services", "top_k"])
+@pytest.mark.parametrize("value", ["web", None], ids=["text", "null"])
+def test_unknown_field_is_an_error_of_the_client(
+    application: FastAPI, provider: Provider, name: str, value: str | None
+) -> None:
+    # Молча отброшенная опечатка в `service` дала бы ответ по всей области ключа.
+    assert invalid(ask(application, "acme-all", **{name: value})) == (422, [["body", name]])
+    assert provider.calls == []
+
+
+def test_unknown_field_is_reported_before_the_scope(application: FastAPI, provider: Provider) -> None:
+    assert invalid(ask(application, "acme-db", service="mail", servise="db")) == (422, [["body", "servise"]])
+    assert provider.calls == []
