@@ -52,12 +52,10 @@ class Provider:
 
     def __init__(self) -> None:
         self.calls: list[tuple[str, Any]] = []
+        self.client = httpx2.Client(transport=httpx2.MockTransport(self._respond))
         self.answer = NO_EVIDENCE
         self.embedding: Callable[[], httpx2.Response] = vector_response
         self.chat: Callable[[], httpx2.Response] = lambda: answer_response(json.dumps(self.answer))
-
-    def client(self) -> httpx2.Client:
-        return httpx2.Client(transport=httpx2.MockTransport(self._respond))
 
     def _respond(self, request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.content)
@@ -108,7 +106,7 @@ def knowledge_app(root: Path, provider: Provider, entries: Sequence[ApiKey] = EN
         document.write_text(f"---\ntitle: Pool\nservice: {service}\ntype: {doc_type}\n---\n{text}\n")
     index_corpus(root / "knowledge", root / "index", FakeEmbeddings(model=NomicEmbeddings(ExplicitSettings()).model))
     explicit = ExplicitSettings(api_keys=tuple(entries), knowledge_dir=str(root / "index"), **settings)
-    return create_app(explicit, llm_http_client=provider.client())
+    return create_app(explicit, llm_http_client=provider.client)
 
 
 def ask(application: FastAPI, key: str, body: Any = None, **fields: Any) -> httpx2.Response:
