@@ -1,5 +1,7 @@
 """Контракт API: коды ответов, описанные в OpenAPI."""
 
+from typing import Any
+
 import pytest
 from apps import app
 
@@ -70,6 +72,17 @@ def test_answer_of_knowledge_base_is_documented_without_reasoning() -> None:
         "citations",
         "insufficient_evidence",
     }
+
+
+def knowledge_question() -> dict[str, Any]:
+    schema: dict[str, Any] = app.openapi()["components"]["schemas"]["KnowledgeQuestion"]
+    return schema
+
+
+def test_limits_of_question_are_documented() -> None:
+    question = knowledge_question()["properties"]["question"]
+
+    assert (question.get("minLength"), question.get("maxLength")) == (1, 1000)
 
 
 def test_refusal_of_knowledge_base_is_documented() -> None:

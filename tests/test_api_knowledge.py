@@ -36,6 +36,12 @@ def result(response: httpx2.Response) -> tuple[int, str, str | None]:
     return response.status_code, response.text, response.headers.get("content-type")
 
 
+def invalid(response: httpx2.Response) -> tuple[int, list[list[str]]]:
+    """Код и поля, на которые указывают ошибки проверки."""
+    detail = response.json().get("detail")
+    return response.status_code, [error["loc"] for error in detail] if isinstance(detail, list) else []
+
+
 DENIED = (403, '{"detail":"service is not allowed"}', "application/json")
 REFUSED = (401, '{"detail":"invalid API key"}', "application/json")
 NOTHING_FOUND = {"answer": "No documents match the question.", "citations": [], "insufficient_evidence": True}
@@ -221,5 +227,13 @@ def test_nothing_found_of_the_type_is_not_searched_wider(application: FastAPI, p
 def test_unknown_doc_type_is_an_error_of_the_client(application: FastAPI, provider: Provider) -> None:
     response = ask(application, "acme-all", doc_type="postmortem")
 
-    assert (response.status_code, [error["loc"] for error in response.json()["detail"]]) == (422, [["body", "doc_type"]])
+    assert invalid(response) == (422, [["body", "doc_type"]])
+    assert provider.calls == []
+
+
+@pytest.mark.parametrize("question", ["", "я" * 1001], ids=["empty", "1001-characters"])
+def test_question_outside_the_limits_is_an_error_of_the_client(
+    application: FastAPI, provider: Provider, question: str
+) -> None:
+    assert invalid(ask(application, "acme-all", question=question)) == (422, [["body", "question"]])
     assert provider.calls == []
