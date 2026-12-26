@@ -22,7 +22,7 @@ graph TD
 
 | Слой | Модули | Ответственность |
 | --- | --- | --- |
-| Вход | `src/triage/main.py` | маршруты, запись ключа запроса (`get_api_key`, без ключа — `401`) и его тенант (`get_tenant`), доступ ключа к базе знаний (`get_knowledge_access`), коды ответов (`403`, `404`, `409`, `422` от pydantic через свой обработчик); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
+| Вход | `src/triage/main.py` | маршруты, запись ключа запроса (`get_api_key`, без ключа — `401`) и его тенант (`get_tenant`), доступ ключа к базе знаний (`get_knowledge_access`), коды ответов (`403`, `404`, `409`, `422` от pydantic через свой обработчик, `503` у базы знаний); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
 | Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama), `LLMAnswerer` (`llm/answerer.py`, ответ базы знаний с цитатами; `ChatModel` получает готовым, как `LLMTriager`), `NomicEmbeddings` (`llm/embeddings.py`, эмбеддинги базы знаний — свой адрес, без ключа); база знаний (`retrieval/`): чтение и нарезка корпуса, индекс SQLite на тенанта, поиск `SqliteHybridRetriever` (`retriever.py`); поиск записи по API-ключу (`auth.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
 | Приложение | `src/triage/application/` | `IncidentService` (`service.py`): сценарии `create`, `create_stream`, `get`, `list`, `resolve`; `KnowledgeService` (`knowledge.py`): `ask` — доступ, поиск, ответ модели, повторная проверка цитат; `create_app` собирает его, если хотя бы у одного ключа есть `services` |
 | Домен | `src/triage/domain/` | сущности и DTO (`models.py`), вопрос к базе знаний, найденные чанки, ответ и правило цитат (`knowledge.py`), события хода триажа (`events.py`), правила переходов (`lifecycle.py`), реестр владельцев (`owners.py`), порты (`ports.py`), ошибки (`errors.py`) |
@@ -54,7 +54,7 @@ graph TD
 - `RetrieverPort` — `retrieve(query)`: до `top_k` чанков тенанта, лучшие первыми. Адаптер `SqliteHybridRetriever`: два
   канала, векторы и слова (FTS5), сливает RRF. Метка файла (тенант, модель, формат) сверяется на каждом запросе и до
   обращения к провайдеру эмбеддингов; оба канала читают одно соединение. При старте `create_app` открывает индексы и сверяет метки
-  тенантов, у чьих ключей есть `services`: негоден — сервис не стартует. Индексы собирает
+  тенантов, у чьих ключей есть `services`: негоден — сервис не стартует, а испортился после старта — `503` или `500` на запросе (ниже). Индексы собирает
   `make index` (`scripts/build_index`) — отдельный процесс с настройками сервиса.
 - `EmbeddingPort` — векторы документов и вопроса; `model` — модель вместе с префиксом документа. Адаптер —
   `NomicEmbeddings`; в тестах — `FakeEmbeddings`.
@@ -113,6 +113,20 @@ graph TD
 отменяется, инцидент завершает fallback. Всё синхронное: генератор
 перебирает и закрывает пул потоков, а не event loop. Баг посреди потока —
 ответ без `done`, трассировка в логе сервера.
+
+## Путь запроса `POST /knowledge/ask`
+
+1. Лимит тела, разбор JSON и ключ — как у `POST /incidents`.
+2. `get_knowledge_access`: у ключа нет `services` → `403`, до проверки полей.
+3. Тело — как `KnowledgeQuestion`; ошибка, в том числе лишнее поле, → `422`.
+4. `KnowledgeService.ask`: `service` вне области ключа → тот же `403`, поиска нет.
+5. Поиск: метка индекса, эмбеддинг вопроса, два канала. Ничего не нашлось — `200` с
+   `insufficient_evidence`, модель не вызывается.
+6. Ответ модели с цитатами, их проверка — `200 GroundedAnswer`.
+
+Спросить не удалось (`ModelError`, `KnowledgeUnavailableError`) → `503` и одна запись `WARNING` с классом и
+текстом ошибки; эвристического ответа, в отличие от триажа, нет. Другие исключения (испорченный индекс,
+`UngroundedAnswerError`) — `500`.
 
 ## Ограничения текущего состояния
 

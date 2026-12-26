@@ -301,7 +301,7 @@ def ask_knowledge(
 ) -> GroundedAnswer:
     try:
         return knowledge.ask(access.tenant, access.services, payload.question, payload.service, payload.doc_type)
-    except ModelError as error:
+    except (ModelError, KnowledgeUnavailableError) as error:
         logger.warning("knowledge base cannot answer: %s: %s", type(error).__name__, error)
         raise HTTPException(status_code=503, detail="knowledge base is unavailable") from error
 

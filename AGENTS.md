@@ -167,7 +167,8 @@ Security rules (the threat model explains why):
   on `get_tenant` and `get_knowledge_access`, which only take the tenant from the entry.
   Every repository read takes the tenant (`Tenant` is a `NewType`: `mypy` catches a missing one).
 - LLM tools are read-only, take no addresses or free-form paths, and come only from the allowlist in
-  `llm/tools.py`; they read only the current incident's tenant. Never log incident text, model answers, tool arguments or tool output.
+  `llm/tools.py`; they read only the current incident's tenant. Never log incident text, model answers, tool arguments or tool output,
+  knowledge base questions or documents.
 - `make check` and CI never call a real model. After changing the prompt or a tool description run the
   service against Ollama by hand: tests do not check their meaning.
 - Never suppress a security finding (`# noqa: S…`, `# nosec`, `--ignore-vuln`, a gitleaks allowlist)
