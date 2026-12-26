@@ -11,7 +11,8 @@ Week 2: layers (domain / application / infrastructure) with ports for the AI tri
 and the incident repository. Week 3: LLM triager (cloud or Ollama) with structured outputs,
 read-only tools and an SSE endpoint; heuristics are the default and the fallback.
 Before week 4 (spec 05): API keys — every incident request belongs to the tenant that owns the key;
-`/health` and the API docs stay open.
+`/health` and the API docs stay open. Spec 06: knowledge base — `POST /knowledge/ask`, hybrid search over runbooks
+and postmortems, answers with citations checked by code.
 
 ## Codebase context
 
@@ -53,8 +54,9 @@ Module roles come from module docstrings.
 [`docs/adr/`](docs/adr/0001-architecture-and-ai-boundary.md) — ADRs. ADR-0001: layers, the AI port
 (`Triager`) and boundary checks. [ADR-0002](docs/adr/0002-llm-adapter.md): the LLM adapter, the port as
 a stream, two-phase tool calling, breaker, fallback. [ADR-0003](docs/adr/0003-api-keys.md): API keys,
-the tenant from the key, JWT later. Read before changing layers, ports,
-`import-linter` contracts, the LLM adapter or authentication;
+the tenant and the services from the key, JWT later. [ADR-0004](docs/adr/0004-knowledge-base.md): the knowledge base,
+one SQLite file per tenant, citations, no breaker for embeddings. Read before changing layers, ports,
+`import-linter` contracts, the LLM adapter, retrieval or authentication;
 a decision that contradicts an ADR needs a new ADR.
 
 ### Security
