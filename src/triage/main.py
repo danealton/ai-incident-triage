@@ -2,8 +2,9 @@
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
+from functools import cache
 from pathlib import Path
 from typing import Annotated, Any, NamedTuple
 
@@ -74,8 +75,10 @@ def create_app(
     )
     # Один на сервис и адаптер: инструмент модели ищет прошлые инциденты там, куда их пишет сервис.
     repository = InMemoryIncidentRepository()
+    # Один на триаж и ответ — у них общий breaker; собирается, только если нужен: окружение SDK проверяет конструктор.
+    chat = cache(lambda: ChatModel(settings, llm_http_client))
     triager = (
-        LLMTriager(ChatModel(settings, llm_http_client), repository)
+        LLMTriager(chat(), repository)
         # cosmic-ray: `==` для члена Enum равносилен `is`; `>=` — StrEnum сравнивает строки, а
         # при двух значениях "heuristic" < "llm" выбор тот же. Pragma скрывает и неэквивалентного
         # мутанта `is not` у mutmut: его ловят test_llm_setting_hands_triage_to_model и
@@ -89,7 +92,7 @@ def create_app(
         triager,
         HeuristicTriager(),
     )
-    app.state.knowledge = _knowledge_service(settings, llm_http_client)
+    app.state.knowledge = _knowledge_service(settings, chat, llm_http_client)
     app.exception_handler(RequestValidationError)(reject_invalid_request)
     app.exception_handler(ServiceNotAllowedError)(refuse_service)
     app.include_router(router)
@@ -98,6 +101,7 @@ def create_app(
 
 def _knowledge_service(
     settings: Settings,
+    chat: Callable[[], ChatModel],
     http_client: httpx2.Client | None,  # pragma: no mutate — аннотация не вычисляется (PEP 649)
 ) -> KnowledgeService | None:  # pragma: no mutate — см. выше
     """База знаний нужна ключам с `services`, без них — `None`. Без индекса сервис не стартует, а не отказывает на первом вопросе."""
@@ -109,7 +113,7 @@ def _knowledge_service(
     retriever = SqliteHybridRetriever(Path(settings.knowledge_dir), NomicEmbeddings(settings, http_client))
     for tenant in tenants:
         retriever.check(tenant)
-    return KnowledgeService(retriever, LLMAnswerer(ChatModel(settings, http_client)))
+    return KnowledgeService(retriever, LLMAnswerer(chat()))
 
 
 def app_from_env() -> FastAPI:

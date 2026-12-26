@@ -42,7 +42,7 @@ Module roles come from module docstrings.
 | `src/triage/domain/ports.py` | Ports: `Triager` (AI), `IncidentRepository`, `EmbeddingPort`, `RetrieverPort`, `AnswererPort` | Domain contracts |
 | `src/triage/infrastructure/memory.py` | In-memory `IncidentRepository` adapter | Persistence |
 | `src/triage/infrastructure/heuristic.py` | Rule-based `Triager` adapter, also the fallback | Adapter |
-| `src/triage/infrastructure/llm/chat.py` | `ChatModel`: model calls, one retry, circuit breaker, log records | Adapter |
+| `src/triage/infrastructure/llm/chat.py` | `ChatModel`: model calls, one retry, circuit breaker, log records; one per app, shared by triage and the knowledge base | Adapter |
 | `src/triage/infrastructure/llm/client.py` | `LLMTriager`: tool rounds, answer by schema, triage result | Adapter |
 | `src/triage/infrastructure/llm/answerer.py` | `LLMAnswerer`: knowledge base answer with citations | Adapter |
 | `src/triage/infrastructure/llm/tools.py` | Tool allowlist, argument validation, output truncation | Adapter |

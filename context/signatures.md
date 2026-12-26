@@ -603,12 +603,12 @@
 
 ### Классы
 
-- **`class KnowledgeAccess(NamedTuple)`** (L170) — Чьи документы и каких сервисов открыты ключу.
+- **`class KnowledgeAccess(NamedTuple)`** (L174) — Чьи документы и каких сервисов открыты ключу.
   - `tenant: Tenant`
   - `services: ServiceScope`
-- **`class ErrorMessage(BaseModel)`** (L188) — Тело ошибки с одним сообщением: `{"detail": "..."}`.
+- **`class ErrorMessage(BaseModel)`** (L192) — Тело ошибки с одним сообщением: `{"detail": "..."}`.
   - `detail: str`
-- **`class KnowledgeQuestion(BaseModel)`** (L194)
+- **`class KnowledgeQuestion(BaseModel)`** (L198)
   - `model_config = ConfigDict(extra='forbid')`
   - `question: Question`
   - `service: ServiceName | None = None`
@@ -618,20 +618,20 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L63 |
-| `app_from_env` | `app_from_env() -> FastAPI` | — | L115 |
-| `get_service` | `get_service(request: Request) -> IncidentService` | — | L138 |
-| `get_api_key` | `get_api_key(request: Request, key: BearerKey) -> ApiKey` | — | L149 |
-| `get_tenant` | `get_tenant(entry: InjectedApiKey) -> Tenant` | — | L163 |
-| `get_knowledge_access` | `get_knowledge_access(entry: InjectedApiKey) -> KnowledgeAccess` | — | L177 |
-| `get_knowledge` | `get_knowledge(request: Request) -> KnowledgeService` | — | L182 |
-| `refuse_service` | `refuse_service(request: Request, error: ServiceNotAllowedError) -> JSONResponse` | — | L232 |
-| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L237 |
-| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L243 |
-| `create_incident` | `create_incident(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=UNAUTHORIZED \| BAD_BODY)` | L248 |
-| `open_stream` | `open_stream(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L252 |
-| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=UNAUTHORIZED \| BAD_BODY)` | L261 |
-| `list_incidents` | `list_incidents(tenant: InjectedTenant, service: InjectedService) -> list[Incident]` | `@router.get('/incidents', responses=UNAUTHORIZED)` | L267 |
-| `get_incident` | `get_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=UNAUTHORIZED \| NOT_FOUND)` | L272 |
-| `resolve_incident` | `resolve_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**UNAUTHORIZED, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L287 |
-| `ask_knowledge` | `ask_knowledge(payload: KnowledgeQuestion, access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)], knowledge: Annotated[KnowledgeService, Depends(get_knowledge)]) -> GroundedAnswer` | `@router.post('/knowledge/ask', responses=UNAUTHORIZED \| FORBIDDEN \| BAD_BODY \| UNAVAILABLE)` | L297 |
+| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L64 |
+| `app_from_env` | `app_from_env() -> FastAPI` | — | L119 |
+| `get_service` | `get_service(request: Request) -> IncidentService` | — | L142 |
+| `get_api_key` | `get_api_key(request: Request, key: BearerKey) -> ApiKey` | — | L153 |
+| `get_tenant` | `get_tenant(entry: InjectedApiKey) -> Tenant` | — | L167 |
+| `get_knowledge_access` | `get_knowledge_access(entry: InjectedApiKey) -> KnowledgeAccess` | — | L181 |
+| `get_knowledge` | `get_knowledge(request: Request) -> KnowledgeService` | — | L186 |
+| `refuse_service` | `refuse_service(request: Request, error: ServiceNotAllowedError) -> JSONResponse` | — | L236 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L241 |
+| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L247 |
+| `create_incident` | `create_incident(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=UNAUTHORIZED \| BAD_BODY)` | L252 |
+| `open_stream` | `open_stream(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L256 |
+| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=UNAUTHORIZED \| BAD_BODY)` | L265 |
+| `list_incidents` | `list_incidents(tenant: InjectedTenant, service: InjectedService) -> list[Incident]` | `@router.get('/incidents', responses=UNAUTHORIZED)` | L271 |
+| `get_incident` | `get_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=UNAUTHORIZED \| NOT_FOUND)` | L276 |
+| `resolve_incident` | `resolve_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**UNAUTHORIZED, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L291 |
+| `ask_knowledge` | `ask_knowledge(payload: KnowledgeQuestion, access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)], knowledge: Annotated[KnowledgeService, Depends(get_knowledge)]) -> GroundedAnswer` | `@router.post('/knowledge/ask', responses=UNAUTHORIZED \| FORBIDDEN \| BAD_BODY \| UNAVAILABLE)` | L301 |
