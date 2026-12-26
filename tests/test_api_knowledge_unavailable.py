@@ -3,6 +3,7 @@
 import json
 import logging
 import shutil
+import sqlite3
 from collections.abc import Callable
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from knowledge_app import (
     CORPUS,
     NO_EVIDENCE,
     Provider,
+    ask,
     knowledge_app,
     vector_response,
 )
@@ -28,6 +30,10 @@ from llm_fakes import (
     status_response,
     stopped,
 )
+
+from triage.domain.errors import ModelError, UngroundedAnswerError
+from triage.infrastructure.heuristic import HeuristicTriager
+from triage.main import get_knowledge
 
 UNAVAILABLE = (503, '{"detail":"knowledge base is unavailable"}', {"content-type": "application/json", "content-length": "42"})
 QUESTION = "zebra-question: why do orders fail?"
@@ -155,3 +161,54 @@ def test_index_lost_after_start_is_unavailable_with_reason_in_the_log(
     shutil.rmtree(index)
     shutil.copytree(tmp_path / "copy", index)
     assert asked(application).status_code == 200
+
+
+def test_nothing_is_logged_without_failure(
+    application: FastAPI, caplog: pytest.LogCaptureFixture, capfd: pytest.CaptureFixture[str]
+) -> None:
+    caplog.set_level(1, logger="triage")
+    answered = asked(application)
+    codes = [
+        ask(application, key, question=question, service=service).status_code
+        for key, question, service in (("acme-db", QUESTION, "mail"), ("acme-none", QUESTION, None), (KEY, "", None))
+    ]
+
+    assert (answered.status_code, codes, warnings(caplog)) == (200, [403, 403, 422], [])
+    secrets = (QUESTION, KEY, "reasoning-marker", str(NO_EVIDENCE["answer"]), *(text for _, _, text in CORPUS.values()))
+    assert leaked_parts(secrets, "", caplog, capfd) == []
+
+
+@pytest.mark.parametrize("content", [b"not a database" * 100, b""], ids=["garbage", "no-tables"])
+def test_broken_index_is_not_hidden(
+    tmp_path: Path, application: FastAPI, caplog: pytest.LogCaptureFixture, content: bytes
+) -> None:
+    (tmp_path / "index" / "acme.sqlite").write_bytes(content)
+
+    with pytest.raises(sqlite3.DatabaseError):
+        ask(application, KEY)
+    assert (asked(application).status_code, warnings(caplog)) == (500, [])
+
+
+@pytest.mark.parametrize("bug", [UngroundedAnswerError, RuntimeError, ValueError, OSError, LookupError, TypeError])
+def test_bug_is_not_hidden(application: FastAPI, caplog: pytest.LogCaptureFixture, bug: type[Exception]) -> None:
+    class Broken:
+        def ask(self, *_args: object) -> None:
+            raise bug
+
+    application.dependency_overrides[get_knowledge] = Broken
+
+    assert (asked(application).status_code, warnings(caplog)) == (500, [])
+
+
+def test_model_failure_outside_the_knowledge_base_is_not_unavailable(
+    application: FastAPI, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def fail(*_args: object) -> None:
+        raise ModelError("bug in fallback")
+
+    monkeypatch.setattr(HeuristicTriager, "stream", fail)
+    client = TestClient(application, raise_server_exceptions=False)
+    incident = {"title": "Login fails", "description": "401"}
+    response = client.post("/incidents", json=incident, headers={"Authorization": f"Bearer {KEY}"})
+
+    assert (response.status_code, [each for each in warnings(caplog) if each[0] == "triage.main"]) == (500, [])
