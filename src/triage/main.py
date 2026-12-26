@@ -22,6 +22,7 @@ from triage.domain.errors import (
     IncidentNotFoundError,
     InvalidTransitionError,
     KnowledgeUnavailableError,
+    ModelError,
     ServiceNotAllowedError,
 )
 from triage.domain.events import (
@@ -56,6 +57,7 @@ LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 MAX_BODY_BYTES = 128 * 1024
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -222,6 +224,9 @@ BAD_BODY: dict[int | str, dict[str, Any]] = {  # pragma: no mutate — см. в�
 FORBIDDEN: dict[int | str, dict[str, Any]] = {  # pragma: no mutate — см. выше
     403: {"model": ErrorMessage, "description": "The key does not open this service"}
 }
+UNAVAILABLE: dict[int | str, dict[str, Any]] = {  # pragma: no mutate — см. выше
+    503: {"model": ErrorMessage, "description": "The knowledge base cannot answer now"}
+}
 
 
 def refuse_service(request: Request, error: ServiceNotAllowedError) -> JSONResponse:
@@ -288,13 +293,17 @@ def resolve_incident(incident_id: str, tenant: InjectedTenant, service: Injected
         raise HTTPException(status_code=409, detail=str(error)) from error
 
 
-@router.post("/knowledge/ask", responses=UNAUTHORIZED | FORBIDDEN | BAD_BODY)
+@router.post("/knowledge/ask", responses=UNAUTHORIZED | FORBIDDEN | BAD_BODY | UNAVAILABLE)
 def ask_knowledge(
     payload: KnowledgeQuestion,
     access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)],
     knowledge: Annotated[KnowledgeService, Depends(get_knowledge)],
 ) -> GroundedAnswer:
-    return knowledge.ask(access.tenant, access.services, payload.question, payload.service, payload.doc_type)
+    try:
+        return knowledge.ask(access.tenant, access.services, payload.question, payload.service, payload.doc_type)
+    except ModelError as error:
+        logger.warning("knowledge base cannot answer: %s: %s", type(error).__name__, error)
+        raise HTTPException(status_code=503, detail="knowledge base is unavailable") from error
 
 
 def _sse(event: ServiceEvent) -> ServerSentEvent:
