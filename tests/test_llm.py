@@ -30,12 +30,13 @@ from llm_fakes import (
     TrickleStream,
     answer_response,
     broken_frame_response,
+    chunks_response,
     status_response,
     streamed,
 )
 from pydantic import AnyHttpUrl, Secret
 
-from triage.domain.errors import TriagerError
+from triage.domain.errors import ModelError
 from triage.domain.models import (
     Category,
     Incident,
@@ -44,12 +45,13 @@ from triage.domain.models import (
     TriageResult,
     TriagerKind,
 )
-from triage.infrastructure.llm.client import FOREIGN_SDK_ENV, LLMTriager
+from triage.infrastructure.llm.client import LLMTriager
 from triage.infrastructure.llm.errors import (
     LLMConfigError,
     LLMContractError,
     LLMUnavailableError,
 )
+from triage.infrastructure.llm.sdk import FOREIGN_SDK_ENV
 
 INCIDENT = Incident(
     id="inc-7f3a9c",
@@ -278,9 +280,17 @@ CHAIN_FAILURES: list[Failure] = [503, 401, httpx2.ConnectError, httpx2.ReadTimeo
 # Ответ модели не по схеме — без поля `confidence`: `input` ошибки — весь ответ, с `reasoning` (у неверного значения
 # поля `input` — только оно).
 OFF_SCHEMA = json.dumps({key: value for key, value in MODEL_ANSWER.items() if key != "confidence"})
-# Исключения, которые вылетели бы без перехвата адаптером: в `pytest.raises` — для красноты на сравнении, а не на
-# исключении; класс ошибки сверяет тест цепочки.
-UNCAUGHT = (TriagerError, openai.APIError, json.JSONDecodeError, UnicodeDecodeError, pydantic.ValidationError)
+# Исключения, которые вылетели бы без перехвата адаптером (кадр чужой формы — `AttributeError` / `TypeError`):
+# в `pytest.raises` — для красноты на сравнении, а не на исключении; класс ошибки сверяет тест цепочки.
+UNCAUGHT = (
+    ModelError,
+    openai.APIError,
+    json.JSONDecodeError,
+    UnicodeDecodeError,
+    pydantic.ValidationError,
+    AttributeError,
+    TypeError,
+)
 ANSWER = streamed(json.dumps(MODEL_ANSWER))
 
 
@@ -299,6 +309,12 @@ ADAPTER_FAILURES = [
     pytest.param(replayed(lambda: broken_frame_response(ANSWER[:2])), LLMContractError, id="broken-frame"),
     pytest.param(
         replayed(lambda: broken_frame_response(ANSWER[:2], INVALID_UTF8_FRAME)), LLMContractError, id="invalid-utf8"
+    ),
+    # Кадр чужой формы (спека 06, раздел 5): в `__context__` была бы ValidationError со значением кадра.
+    pytest.param(
+        replayed(lambda: chunks_response([*ANSWER[:2], {"choices": [{"index": 0, "delta": MODEL_ANSWER["reasoning"]}]}])),
+        LLMContractError,
+        id="foreign-frame",
     ),
     # Validation retry (цикл 4b): ответ не по схеме, затем снова не по схеме, отказ провайдера или битый кадр —
     # в `__context__` ошибки попытки 2 была бы ValidationError с ответом модели.
@@ -322,7 +338,7 @@ ADAPTER_FAILURES = [
 # цепочка (`__context__`) донесла бы их до трекера.
 @pytest.mark.parametrize(("client", "error_class"), ADAPTER_FAILURES)
 def test_adapter_error_carries_neither_body_answer_nor_chained_exception(
-    client: Callable[[], httpx2.Client], error_class: type[TriagerError], no_retry_sleep: None
+    client: Callable[[], httpx2.Client], error_class: type[ModelError], no_retry_sleep: None
 ) -> None:
     triager = llm_triager(http_client=client())
 
@@ -338,7 +354,7 @@ def test_adapter_error_carries_neither_body_answer_nor_chained_exception(
 # Ни одна ошибка адаптера не держит исключение SDK в атрибутах: трекер ошибок пишет и их.
 @pytest.mark.parametrize(("client", "error_class"), ADAPTER_FAILURES)
 def test_adapter_error_keeps_no_exception_in_attributes(
-    client: Callable[[], httpx2.Client], error_class: type[TriagerError], no_retry_sleep: None
+    client: Callable[[], httpx2.Client], error_class: type[ModelError], no_retry_sleep: None
 ) -> None:
     with pytest.raises(UNCAUGHT) as caught:
         result_of(llm_triager(http_client=client()), INCIDENT)

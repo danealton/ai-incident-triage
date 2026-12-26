@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 # Чей инцидент. Отдельный тип, а не `str`: перестановку тенанта и `id` в аргументах ловит mypy.
 Tenant = NewType("Tenant", str)
+TENANT_PATTERN = r"^[a-z0-9-]{1,50}$"
 
 
 # Порядок объявления — шкала тяжести: по нему сравнивает оценки LLM-адаптер (`RANK` в `llm/schemas.py`).

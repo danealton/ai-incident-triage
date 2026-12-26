@@ -46,8 +46,6 @@ class ModuleFacts:
 class PackageFacts:
     name: str
     group: str
-    constraint: str
-    version: str
 
 
 @dataclass(frozen=True)

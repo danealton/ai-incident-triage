@@ -1,3 +1,6 @@
+import json
+from pathlib import Path
+
 import pytest
 
 from context_gen.cli import main, run
@@ -80,6 +83,62 @@ class TestRun:
         assert run(root, check=False) == (1, [problem])
         # устаревших нет: строкой выше run сгенерировал документы
         assert run(root, check=True) == (1, [problem])
+
+
+def project(packages: dict[str, list[str]], locked: dict[str, str]) -> dict[str, str]:
+    """`pyproject.toml` с группами пакетов (`runtime` — `dependencies`) и `uv.lock` с версиями."""
+    groups = "".join(f"{group} = {json.dumps(items)}\n" for group, items in packages.items() if group != "runtime")
+    pyproject = f"[project]\ndependencies = {json.dumps(packages.get('runtime', []))}\n[dependency-groups]\n{groups}"
+    lock = "".join(f'[[package]]\nname = "{name}"\nversion = "{version}"\n' for name, version in locked.items())
+    return {"pyproject.toml": pyproject, "uv.lock": lock}
+
+
+def write(root: Path, files: dict[str, str]) -> None:
+    for relative, text in files.items():
+        (root / relative).write_text(text)
+
+
+LOCKED = {"fastapi": "0.165.2", "ruff": "0.17.6"}
+PROJECT = project({"runtime": ["fastapi>=0.165"], "dev": ["ruff>=0.17"]}, LOCKED)
+STALE = (1, ["context/dependencies.md устарел — запустите make docs"])
+
+
+class TestPackages:
+    # Dependabot поднимает ограничение и версию в `pyproject.toml` и `uv.lock`, а `context/` не перегенерирует:
+    # его PR не должен падать на `docs-check`.
+    @pytest.mark.parametrize(
+        "bumped",
+        [
+            project({"runtime": ["fastapi>=0.166"], "dev": ["ruff>=0.17"]}, {**LOCKED, "fastapi": "0.166.0"}),
+            project({"runtime": ["fastapi>=0.165"], "dev": ["ruff>=0.18"]}, {**LOCKED, "ruff": "0.18.0"}),
+        ],
+        ids=["runtime", "dev"],
+    )
+    def test_check_ignores_bumped_constraint_and_locked_version(
+        self, make_repo: RepoFactory, bumped: dict[str, str]
+    ) -> None:
+        root = make_repo({**HAND_WRITTEN, **STORE, **PROJECT})
+        run(root, check=False)
+        write(root, bumped)
+
+        assert run(root, check=True) == (0, [])
+
+    # Состав пакетов и их группы — по-прежнему часть документа.
+    @pytest.mark.parametrize(
+        "changed",
+        [
+            project({"runtime": ["fastapi>=0.165", "pydantic>=2"], "dev": ["ruff>=0.17"]}, LOCKED),
+            project({"runtime": ["fastapi>=0.165"]}, LOCKED),
+            project({"dev": ["fastapi>=0.165", "ruff>=0.17"]}, LOCKED),
+        ],
+        ids=["added", "removed", "moved-to-dev"],
+    )
+    def test_check_reports_changed_packages(self, make_repo: RepoFactory, changed: dict[str, str]) -> None:
+        root = make_repo({**HAND_WRITTEN, **STORE, **PROJECT})
+        run(root, check=False)
+        write(root, changed)
+
+        assert run(root, check=True) == STALE
 
 
 class TestMain:

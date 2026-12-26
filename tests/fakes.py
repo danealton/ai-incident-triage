@@ -1,9 +1,13 @@
 """Fake-адаптеры доменных портов для тестов."""
 
+import hashlib
 from collections.abc import Generator, Sequence
+from copy import deepcopy
+from threading import Barrier
 
-from triage.domain.errors import TriagerError
+from triage.domain.errors import ModelError
 from triage.domain.events import TriageEvent
+from triage.domain.knowledge import GroundedAnswer, RetrievedChunk, SearchQuery
 from triage.domain.models import Category, Incident, Tenant, TriageResult, TriagerKind
 from triage.domain.ports import Triager
 
@@ -40,7 +44,7 @@ class FakeTriager:
         )
 
 
-class ModelDown(TriagerError):
+class ModelDown(ModelError):
     """Отказ модели, как его бросит LLM-адаптер: таймаут, 5xx, нарушение контракта."""
 
 
@@ -70,3 +74,87 @@ def events_of(triager: Triager, incident: Incident) -> tuple[list[TriageEvent], 
 
     events = list(whole())
     return events, results[0]
+
+
+class FakeEmbeddings:
+    """Вектор зависит от модели и текста; `requests` — тексты каждого вызова, `vectors` — ответ вместо вычисленного.
+
+    `marks` задаёт вектор документа по слову в его тексте, `query_vector` — вектор вопроса; `questions` — вопросы по порядку,
+    `meeting` — встреча одновременных вопросов.
+    """
+
+    def __init__(self, model: str = "fake-embed/doc", dimension: int = 3) -> None:
+        self.model = model
+        self.dimension = dimension
+        self.requests: list[list[str]] = []
+        self.vectors: list[list[float]] | None = None
+        self.marks: dict[str, list[float]] = {}
+        self.query_vector: list[float] = [1.0, 0.0]
+        self.questions: list[str] = []
+        self.meeting: Barrier | None = None
+
+    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        self.requests.append(list(texts))
+        return [self.vector(text) for text in texts] if self.vectors is None else self.vectors
+
+    def vector(self, text: str) -> list[float]:
+        """Не нормирован: норму обязана привести индексация."""
+        for mark, vector in self.marks.items():
+            if mark in text.split():
+                return vector
+        digest = hashlib.sha256(f"{self.model}\n{text}".encode()).digest()
+        return [float(byte + 1) for byte in digest[: self.dimension]]
+
+    def embed_query(self, text: str) -> list[float]:
+        self.questions.append(text)
+        if self.meeting:
+            self.meeting.wait(5)
+        return self.query_vector
+
+
+class FailingEmbeddings(FakeEmbeddings):
+    """Отвечает на первые `answers` запросов документов, затем бросает заданное исключение; на вопрос — сразу."""
+
+    def __init__(self, error: Exception, answers: int = 0) -> None:
+        super().__init__()
+        self._error = error
+        self._answers = answers
+
+    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        if len(self.requests) == self._answers:
+            raise self._error
+        return super().embed_documents(texts)
+
+    def embed_query(self, text: str) -> list[float]:
+        self.questions.append(text)
+        raise self._error
+
+
+class FakeRetriever:
+    """Отдаёт `chunks` или бросает `error`; `queries` — запросы по порядку."""
+
+    def __init__(self, chunks: list[RetrievedChunk], error: Exception | None = None) -> None:
+        self.queries: list[SearchQuery] = []
+        self._chunks = chunks
+        self._error = error
+
+    def retrieve(self, query: SearchQuery) -> list[RetrievedChunk]:
+        self.queries.append(query)
+        if self._error:
+            raise self._error
+        return deepcopy(self._chunks)
+
+
+class FakeAnswerer:
+    """Отдаёт готовый ответ или бросает `error`; `asked` — вопросы с фрагментами по порядку."""
+
+    def __init__(self, answer: GroundedAnswer, error: Exception | None = None) -> None:
+        self.asked: list[tuple[str, list[RetrievedChunk]]] = []
+        self._answer = answer
+        self._error = error
+
+    def answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer:
+        self.asked.append((question, list(chunks)))
+        if self._error:
+            raise self._error
+        return deepcopy(self._answer)

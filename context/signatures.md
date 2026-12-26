@@ -12,6 +12,23 @@
 
 ## `triage.application` — [src/triage/application/__init__.py](../src/triage/application/__init__.py)
 
+## `triage.application.knowledge` — [src/triage/application/knowledge.py](../src/triage/application/knowledge.py)
+
+### Объекты модуля
+
+- `NOTHING_FOUND = 'No documents match the question.'`
+
+### Классы
+
+- **`class KnowledgeService`** (L19) — Отвечает на вопрос по документам тенанта из области ключа.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `KnowledgeService.__init__` | `__init__(self, retriever: RetrieverPort, answerer: AnswererPort) -> None` | — | L22 |
+| `KnowledgeService.ask` | `ask(self, tenant: Tenant, allowed: ServiceScope \| None, question: str, service: str \| None=None, doc_type: DocType \| None=None) -> GroundedAnswer` | — | L26 |
+
 ## `triage.application.service` — [src/triage/application/service.py](../src/triage/application/service.py)
 
 ### Объекты модуля
@@ -42,7 +59,10 @@
 - **`class InvalidTransitionError(Exception)`** (L4) — Переход запрещён из текущего статуса; инцидент остаётся как был.
 - **`class IncidentNotFoundError(Exception)`** (L8) — Инцидента с таким id у тенанта нет; чужой — тоже «нет»: ошибка не выдаёт, что он есть.
 - **`class TriageMismatchError(Exception)`** (L12) — Результат триажа относится к другому инциденту (LLM05); инцидент остаётся как был.
-- **`class TriagerError(Exception)`** (L16) — Триажёр не дал результата (модель недоступна, ответ нарушил контракт); база для fallback.
+- **`class ModelError(Exception)`** (L16) — Модель не дала результата (недоступна, ответ нарушил контракт); у триажа — база для fallback.
+- **`class KnowledgeUnavailableError(Exception)`** (L20) — Индекса тенанта нет, он не подходит или не задан каталог: чинить индекс (обычно `make index`) или настройку, а не модель.
+- **`class ServiceNotAllowedError(Exception)`** (L24) — Ключу не открыт этот сервис или вся база знаний; какой из случаев и какой сервис — в ошибке не видно.
+- **`class UngroundedAnswerError(Exception)`** (L28) — Порт вернул ответ с нарушением правила цитат. Не `ModelError`: повтор уже был у адаптера, это его баг.
 
 ## `triage.domain.events` — [src/triage/domain/events.py](../src/triage/domain/events.py)
 
@@ -60,6 +80,55 @@
 - **`class Created(BaseModel)`** (L33) — Инцидент создан и оценён; последнее событие.
   - `incident: Incident`
 
+## `triage.domain.knowledge` — [src/triage/domain/knowledge.py](../src/triage/domain/knowledge.py)
+
+### Объекты модуля
+
+- `SERVICE_NAME = re.compile('[a-z0-9-]{1,50}')`
+- `SHARED = 'shared'`
+- `ALL_SERVICES = AllServices.ALL`
+- `ServiceName = …`
+- `Question = Annotated[str, Field(min_length=1, max_length=1000)]`
+
+### Классы
+
+- **`class DocType(StrEnum)`** (L14)
+  - `RUNBOOK = 'runbook'`
+  - `INCIDENT = 'incident'`
+- **`class AllServices(Enum)`** (L25)
+  - `ALL = '*'`
+- **`class SearchQuery(BaseModel)`** (L77) — Умолчания у `services` нет: забытое значение не превращается в «все».
+  - `tenant: Tenant`
+  - `services: ServiceScope`
+  - `text: Question`
+  - `doc_type: DocType | None = None`
+  - `top_k: int = Field(default=5, ge=1, le=10)`
+- **`class ChunkMetadata(BaseModel)`** (L87)
+  - `title: str`
+  - `section: str`
+  - `service: str`
+  - `doc_type: DocType`
+- **`class RetrievedChunk(BaseModel)`** (L94)
+  - `chunk_id: str`
+  - `doc_id: str`
+  - `content: str`
+  - `score: float`
+  - `metadata: ChunkMetadata`
+- **`class Citation(BaseModel)`** (L102)
+  - `chunk_id: str`
+  - `quote: str`
+- **`class GroundedAnswer(BaseModel)`** (L107)
+  - `answer: str`
+  - `citations: list[Citation]`
+  - `insufficient_evidence: bool`
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `search_scope` | `search_scope(allowed: ServiceScope \| None, requested: str \| None) -> ServiceScope` | — | L56 |
+| `citation_errors` | `citation_errors(answer: GroundedAnswer, chunks: Sequence[RetrievedChunk]) -> list[str]` | — | L113 |
+
 ## `triage.domain.lifecycle` — [src/triage/domain/lifecycle.py](../src/triage/domain/lifecycle.py)
 
 ### Функции и методы
@@ -75,29 +144,30 @@
 ### Объекты модуля
 
 - `Tenant = NewType('Tenant', str)`
+- `TENANT_PATTERN = '^[a-z0-9-]{1,50}$'`
 
 ### Классы
 
-- **`class Severity(StrEnum)`** (L14)
+- **`class Severity(StrEnum)`** (L15)
   - `LOW = 'low'`
   - `MEDIUM = 'medium'`
   - `HIGH = 'high'`
   - `CRITICAL = 'critical'`
-- **`class IncidentIn(BaseModel)`** (L21)
+- **`class IncidentIn(BaseModel)`** (L22)
   - `title: str = Field(min_length=1, max_length=200)`
   - `description: str = Field(min_length=1, max_length=10000)`
   - `source: str = Field(default='manual', max_length=100)`
   - `severity: Severity = Severity.MEDIUM`
-- **`class Category(StrEnum)`** (L28)
+- **`class Category(StrEnum)`** (L29)
   - `AUTH = 'auth'`
   - `DATABASE = 'database'`
   - `API = 'api'`
   - `INFRASTRUCTURE = 'infrastructure'`
   - `OTHER = 'other'`
-- **`class TriagerKind(StrEnum)`** (L36)
+- **`class TriagerKind(StrEnum)`** (L37)
   - `LLM = 'llm'`
   - `HEURISTIC = 'heuristic'`
-- **`class TriageResult(BaseModel)`** (L41)
+- **`class TriageResult(BaseModel)`** (L42)
   - `incident_id: str`
   - `category: Category`
   - `severity: Severity`
@@ -106,12 +176,12 @@
   - `assignee: str | None`
   - `confidence: float = Field(ge=0, le=1)`
   - `triager: TriagerKind`
-- **`class IncidentStatus(StrEnum)`** (L54)
+- **`class IncidentStatus(StrEnum)`** (L55)
   - `NEW = 'new'`
   - `TRIAGING = 'triaging'`
   - `TRIAGED = 'triaged'`
   - `RESOLVED = 'resolved'`
-- **`class Incident(IncidentIn)`** (L61)
+- **`class Incident(IncidentIn)`** (L62)
   - `id: str`
   - `tenant: Tenant`
   - `status: IncidentStatus = IncidentStatus.NEW`
@@ -128,17 +198,25 @@
 
 ### Классы
 
-- **`class Triager(Protocol)`** (L10) — Оценивает категорию, серьёзность и действия; адаптеры — эвристики и LLM.
-- **`class IncidentRepository(Protocol)`** (L17) — Хранение инцидентов без правил жизненного цикла; чужих инцидентов для тенанта нет.
+- **`class Triager(Protocol)`** (L11) — Оценивает категорию, серьёзность и действия; адаптеры — эвристики и LLM.
+- **`class IncidentRepository(Protocol)`** (L18) — Хранение инцидентов без правил жизненного цикла; чужих инцидентов для тенанта нет.
+- **`class EmbeddingPort(Protocol)`** (L31) — Векторы текстов базы знаний.
+- **`class RetrieverPort(Protocol)`** (L45) — Поиск по базе знаний тенанта.
+- **`class AnswererPort(Protocol)`** (L52) — Ответ на вопрос по найденным фрагментам.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `Triager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L13 |
-| `IncidentRepository.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L20 |
-| `IncidentRepository.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L23 |
-| `IncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L26 |
+| `Triager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L14 |
+| `IncidentRepository.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L21 |
+| `IncidentRepository.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L24 |
+| `IncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L27 |
+| `EmbeddingPort.model` | `model(self) -> str` | `@property` | L35 |
+| `EmbeddingPort.embed_documents` | `embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]` | — | L38 |
+| `EmbeddingPort.embed_query` | `embed_query(self, text: str) -> Sequence[float]` | — | L41 |
+| `RetrieverPort.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L48 |
+| `AnswererPort.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L55 |
 
 ## `triage.infrastructure` — [src/triage/infrastructure/__init__.py](../src/triage/infrastructure/__init__.py)
 
@@ -146,36 +224,39 @@
 
 ### Классы
 
-- **`class ApiKey(BaseModel)`** (L12) — Запись о ключе: сам ключ сервис не хранит, только его SHA-256.
-  - `tenant: Annotated[Tenant, StringConstraints(pattern='^[a-z0-9-]{1,50}$')]`
+- **`class ApiKey(BaseModel)`** (L19) — Запись о ключе: сам ключ сервис не хранит, только его SHA-256.
+  - `tenant: Annotated[Tenant, StringConstraints(pattern=TENANT_PATTERN)]`
   - `hash: Annotated[str, StringConstraints(pattern='^[0-9a-f]{64}$')] = Field(repr=False)`
-- **`class ApiKeys`** (L25) — Сравнивается хеш случайного ключа, а не сам ключ: постоянное время сравнения не нужно.
+  - `services: ServiceScope | None = None`
+- **`class ApiKeys`** (L58) — Сравнивается хеш случайного ключа, а не сам ключ: постоянное время сравнения не нужно.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `key_hash` | `key_hash(key: str) -> str` | — | L20 |
-| `ApiKeys.__init__` | `__init__(self, entries: Sequence[ApiKey]) -> None` | — | L28 |
-| `ApiKeys.tenant_of` | `tenant_of(self, key: str) -> Tenant \| None` | — | L31 |
+| `key_hash` | `key_hash(key: str) -> str` | — | L53 |
+| `ApiKeys.__init__` | `__init__(self, entries: Sequence[ApiKey]) -> None` | — | L61 |
+| `ApiKeys.entry_of` | `entry_of(self, key: str) -> ApiKey \| None` | — | L64 |
 
 ## `triage.infrastructure.config` — [src/triage/infrastructure/config.py](../src/triage/infrastructure/config.py)
 
 ### Классы
 
-- **`class Settings(BaseSettings)`** (L37)
+- **`class Settings(BaseSettings)`** (L62)
   - `model_config = …`
   - `app_name: str = 'ai-incident-triage'`
   - `env: str = 'dev'`
   - `log_level: Literal['debug', 'info', 'warning', 'error'] = 'info'`
   - `triager: TriagerKind = TriagerKind.HEURISTIC`
   - `llm_base_url: Annotated[AnyHttpUrl, AfterValidator(_without_credentials), AfterValidator(_without_query)] = AnyHttpUrl('http://localhost:11434/v1')`
+  - `embedding_base_url: Annotated[AnyHttpUrl, AfterValidator(_without_embedding_credentials), AfterValidator(_without_query)] = AnyHttpUrl('http://localhost:11434/v1')`
+  - `knowledge_dir: str | None = Field(default=None, min_length=1)`
   - `llm_model: str = Field(default='qwen3:8b', min_length=1)`
   - `llm_timeout_seconds: float = Field(default=60, gt=0, allow_inf_nan=False)`
   - `llm_max_tokens: int = Field(default=1000, ge=1, le=8192)`
   - `llm_reasoning_effort: Literal['none', 'low', 'medium', 'high'] | None = None`
   - `llm_api_key: Secret[Annotated[str, StringConstraints(pattern='^[!-~]+$')]] | None = None`
-  - `api_keys: tuple[ApiKey, ...] = ()`
+  - `api_keys: Annotated[tuple[ApiKey, ...], NoDecode, BeforeValidator(_entries)] = ()`
 
 ## `triage.infrastructure.heuristic` — [src/triage/infrastructure/heuristic.py](../src/triage/infrastructure/heuristic.py)
 
@@ -194,6 +275,25 @@
 | `HeuristicTriager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L21 |
 
 ## `triage.infrastructure.llm` — [src/triage/infrastructure/llm/__init__.py](../src/triage/infrastructure/llm/__init__.py)
+
+## `triage.infrastructure.llm.answerer` — [src/triage/infrastructure/llm/answerer.py](../src/triage/infrastructure/llm/answerer.py)
+
+### Объекты модуля
+
+- `RESPONSE_FORMAT: ResponseFormatJSONSchema = …`
+- `WHOLE = '(?!(?<=\\w)\\w)'`
+- `SAME_MARKS = str.maketrans("'", '"')`
+
+### Классы
+
+- **`class LLMAnswerer`** (L32) — Адаптер порта `AnswererPort` на модели; `chat` — готовый, breaker — в нём.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `LLMAnswerer.__init__` | `__init__(self, chat: ChatModel) -> None` | — | L35 |
+| `LLMAnswerer.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L38 |
 
 ## `triage.infrastructure.llm.breaker` — [src/triage/infrastructure/llm/breaker.py](../src/triage/infrastructure/llm/breaker.py)
 
@@ -215,50 +315,89 @@
 | `CircuitBreaker.succeeded` | `succeeded(self) -> None` | — | L33 |
 | `CircuitBreaker.failed` | `failed(self) -> None` | — | L38 |
 
-## `triage.infrastructure.llm.client` — [src/triage/infrastructure/llm/client.py](../src/triage/infrastructure/llm/client.py)
+## `triage.infrastructure.llm.chat` — [src/triage/infrastructure/llm/chat.py](../src/triage/infrastructure/llm/chat.py)
 
 ### Объекты модуля
 
-- `NO_KEY = 'not-set'`
-- `CONNECT_TIMEOUT_SECONDS = 5`
-- `MAX_RETRIES = 2`
-- `FOREIGN_SDK_ENV = ('OPENAI_CUSTOM_HEADERS', 'OPENAI_ORG_ID', 'OPENAI_PROJECT_ID')`
 - `CIRCUIT_OPEN = 'circuit open'`
+- `BROKEN_FRAME = 'broken stream frame'`
+- `FOREIGN_FRAME = 'foreign stream frame'`
+- `CANCELLED = 'cancelled'`
 - `REFUSAL = 'refusal'`
 - `STOPPED: dict[str | None, str] = …`
-- `BROKEN_FRAME = 'broken stream frame'`
 - `INVALID_ANSWER = 'invalid answer'`
-- `CANCELLED = 'cancelled'`
 - `ATTEMPTS = (1, 2)`
-- `ROUNDS = (1, 2, 3)`
 - `UTF_16 = 'utf-16'`
-- `RESPONSE_FORMAT: ResponseFormatJSONSchema = …`
 - `logger = logging.getLogger('triage.llm')`
 
 ### Классы
 
-- **`class Reply(NamedTuple)`** (L78) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
+- **`class Reply(NamedTuple)`** (L101) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
   - `content: str`
   - `refusal: str`
   - `finish_reason: str | None`
-  - `usage: CompletionUsage | None`
+  - `usage: _Usage | None`
   - `tool_calls: list[ChatCompletionMessageFunctionToolCallParam]`
-- **`class LLMTriager`** (L88) — Адаптер порта `Triager` на модели; `http_client` и `clock` — швы для тестов.
+- **`class Rejected(NamedTuple)`** (L111) — Ответ по схеме, но негодный: `feedback` — текст ошибок для модели.
+  - `feedback: str`
+- **`class ChatModel`** (L117) — Вызовы модели, breaker — один на экземпляр; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMTriager.__init__` | `__init__(self, settings: Settings, repository: IncidentRepository, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L91 |
-| `LLMTriager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L120 |
+| `ChatModel.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L123 |
+| `ChatModel.admit` | `admit(self, subject: str) -> None` | — | L138 |
+| `ChatModel.answer` | `answer(self, subject: str, messages: list[ChatCompletionMessageParam], response_format: ResponseFormatJSONSchema, parse: Callable[[str], Parsed], accept: Callable[[Parsed], Result \| Rejected]) -> Generator[Delta, None, Result]` | — | L144 |
+| `ChatModel.request` | `request(self, subject: str, messages: list[ChatCompletionMessageParam], step: str, *, tools: list[ChatCompletionFunctionToolParam] \| openai.Omit=openai.omit, response_format: ResponseFormatJSONSchema \| openai.Omit=openai.omit) -> Generator[Delta, None, Reply]` | — | L183 |
+
+## `triage.infrastructure.llm.client` — [src/triage/infrastructure/llm/client.py](../src/triage/infrastructure/llm/client.py)
+
+### Объекты модуля
+
+- `ROUNDS = (1, 2, 3)`
+- `RESPONSE_FORMAT: ResponseFormatJSONSchema = …`
+
+### Классы
+
+- **`class LLMTriager`** (L31) — Адаптер порта `Triager` на модели; `chat` — готовый, breaker — в нём.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `LLMTriager.__init__` | `__init__(self, chat: ChatModel, repository: IncidentRepository) -> None` | — | L34 |
+| `LLMTriager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L38 |
+
+## `triage.infrastructure.llm.embeddings` — [src/triage/infrastructure/llm/embeddings.py](../src/triage/infrastructure/llm/embeddings.py)
+
+### Объекты модуля
+
+- `MODEL = 'nomic-embed-text'`
+- `DOCUMENT_PREFIX = 'search_document: '`
+- `QUERY_PREFIX = 'search_query: '`
+- `QUESTION_TIMEOUT_SECONDS = 15`
+
+### Классы
+
+- **`class NomicEmbeddings`** (L34) — Адаптер `EmbeddingPort`; вызовы — без ключа, `http_client` — шов для тестов.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `NomicEmbeddings.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None) -> None` | — | L37 |
+| `NomicEmbeddings.model` | `model(self) -> str` | `@property` | L50 |
+| `NomicEmbeddings.embed_documents` | `embed_documents(self, texts: Sequence[str]) -> list[list[float]]` | — | L53 |
+| `NomicEmbeddings.embed_query` | `embed_query(self, text: str) -> list[float]` | — | L56 |
 
 ## `triage.infrastructure.llm.errors` — [src/triage/infrastructure/llm/errors.py](../src/triage/infrastructure/llm/errors.py)
 
 ### Классы
 
 - **`class LLMConfigError(Exception)`** (L7) — Окружение меняет запрос SDK в обход `Settings`: адаптер не собирается.
-- **`class LLMUnavailableError(TriagerError)`** (L11) — Провайдер не ответил (`openai.APIError`): сеть, таймаут, HTTP-статус (после ретраев SDK, где они положены), обрыв или событие ошибки в стриме; без тела ответа.
-- **`class LLMContractError(TriagerError)`** (L15) — Ответ провайдера нарушает контракт: отказ модели, `finish_reason` `length` / `content_filter`, кадр стрима не декодируется, ответ не по схеме и после validation retry; без текста ответа.
+- **`class LLMUnavailableError(ModelError)`** (L11) — Провайдер не ответил (`openai.APIError`): сеть, таймаут, HTTP-статус (после ретраев SDK, где они положены), обрыв или событие ошибки в стриме; без тела ответа.
+- **`class LLMContractError(ModelError)`** (L15) — Ответ провайдера нарушает контракт: отказ модели, `finish_reason` `length` / `content_filter`, кадр стрима не декодируется или чужой формы, ответ не по схеме и после validation retry, векторы чужой формы или с чужими номерами; без текста ответа.
 
 ## `triage.infrastructure.llm.prompt` — [src/triage/infrastructure/llm/prompt.py](../src/triage/infrastructure/llm/prompt.py)
 
@@ -267,12 +406,14 @@
 - `INCIDENT_FIELDS = {'title', 'description', 'source', 'severity'}`
 - `ESCAPED_LT = '\\u003c'`
 - `SYSTEM_PROMPT = …`
+- `ANSWER_PROMPT = …`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `incident_message` | `incident_message(incident: Incident) -> str` | — | L28 |
+| `incident_message` | `incident_message(incident: Incident) -> str` | — | L32 |
+| `question_message` | `question_message(question: str, chunks: Sequence[RetrievedChunk]) -> str` | — | L56 |
 
 ## `triage.infrastructure.llm.schemas` — [src/triage/infrastructure/llm/schemas.py](../src/triage/infrastructure/llm/schemas.py)
 
@@ -290,7 +431,17 @@
   - `summary: str = Field(min_length=1, max_length=200)`
   - `suggested_actions: list[Annotated[str, Field(min_length=1, max_length=200)]] = Field(min_length=1, max_length=5)`
   - `confidence: float = Field(ge=0, le=1)`
-- **`class ToolArguments(BaseModel)`** (L39)
+- **`class LLMCitation(BaseModel)`** (L39)
+  - `model_config = ConfigDict(extra='forbid')`
+  - `chunk_id: str`
+  - `quote: str = Field(max_length=300)`
+- **`class LLMAnswer(BaseModel)`** (L46)
+  - `model_config = ConfigDict(extra='forbid')`
+  - `reasoning: str = Field(min_length=1, max_length=600)`
+  - `answer: str = Field(min_length=1, max_length=1000)`
+  - `citations: list[LLMCitation] = Field(max_length=5)`
+  - `insufficient_evidence: bool`
+- **`class ToolArguments(BaseModel)`** (L57)
   - `model_config = ConfigDict(extra='forbid')`
   - `category: Category`
 
@@ -299,6 +450,22 @@
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `LLMTriage.not_below_declared` | `not_below_declared(cls, severity: Severity, info: ValidationInfo) -> Severity` | `@field_validator('severity')`, `@classmethod` | L29 |
+
+## `triage.infrastructure.llm.sdk` — [src/triage/infrastructure/llm/sdk.py](../src/triage/infrastructure/llm/sdk.py)
+
+### Объекты модуля
+
+- `NO_KEY = 'not-set'`
+- `CONNECT_TIMEOUT_SECONDS = 5`
+- `MAX_RETRIES = 2`
+- `FOREIGN_SDK_ENV = ('OPENAI_CUSTOM_HEADERS', 'OPENAI_ORG_ID', 'OPENAI_PROJECT_ID')`
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `sdk_client` | `sdk_client(base_url: AnyHttpUrl, key: Secret[str] \| None, timeout_seconds: float, http_client: httpx2.Client \| None) -> openai.OpenAI` | — | L22 |
+| `unavailable` | `unavailable(error: openai.APIError) -> LLMUnavailableError` | — | L40 |
 
 ## `triage.infrastructure.llm.tools` — [src/triage/infrastructure/llm/tools.py](../src/triage/infrastructure/llm/tools.py)
 
@@ -339,6 +506,83 @@
 | `InMemoryIncidentRepository.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L19 |
 | `InMemoryIncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L22 |
 
+## `triage.infrastructure.retrieval` — [src/triage/infrastructure/retrieval/__init__.py](../src/triage/infrastructure/retrieval/__init__.py)
+
+## `triage.infrastructure.retrieval.chunking` — [src/triage/infrastructure/retrieval/chunking.py](../src/triage/infrastructure/retrieval/chunking.py)
+
+### Классы
+
+- **`class CorpusError(ValueError)`** (L17) — Корпус неверен. Чанкер даёт только причину, путь в корпусе добавляет `read_corpus`.
+- **`class Chunk(NamedTuple)`** (L21)
+  - `chunk_id: str`
+  - `doc_id: str`
+  - `title: str`
+  - `section: str`
+  - `service: str`
+  - `doc_type: DocType`
+  - `content: str`
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `chunk_document` | `chunk_document(doc_id: str, text: str) -> list[Chunk]` | — | L31 |
+
+## `triage.infrastructure.retrieval.corpus` — [src/triage/infrastructure/retrieval/corpus.py](../src/triage/infrastructure/retrieval/corpus.py)
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `read_corpus` | `read_corpus(corpus: Path) -> dict[Tenant, list[Chunk]]` | — | L14 |
+
+## `triage.infrastructure.retrieval.database` — [src/triage/infrastructure/retrieval/database.py](../src/triage/infrastructure/retrieval/database.py)
+
+### Объекты модуля
+
+- `FORMAT = 1`
+- `LABEL = 'SELECT tenant, model, format FROM meta'`
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `open_index` | `open_index(path: Path) -> closing[sqlite3.Connection]` | — | L11 |
+
+## `triage.infrastructure.retrieval.fusion` — [src/triage/infrastructure/retrieval/fusion.py](../src/triage/infrastructure/retrieval/fusion.py)
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `rrf` | `rrf(rankings: Sequence[Sequence[str]]) -> list[tuple[str, float]]` | — | L8 |
+
+## `triage.infrastructure.retrieval.index` — [src/triage/infrastructure/retrieval/index.py](../src/triage/infrastructure/retrieval/index.py)
+
+### Классы
+
+- **`class IndexingError(ValueError)`** (L35) — Индекс не построен. В тексте — тенант или файл и причина, без текста документов.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `index_corpus` | `index_corpus(corpus: Path, index_dir: Path, embeddings: EmbeddingPort) -> None` | — | L39 |
+
+## `triage.infrastructure.retrieval.retriever` — [src/triage/infrastructure/retrieval/retriever.py](../src/triage/infrastructure/retrieval/retriever.py)
+
+### Классы
+
+- **`class SqliteHybridRetriever`** (L41)
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `SqliteHybridRetriever.__init__` | `__init__(self, index_dir: Path, embeddings: EmbeddingPort) -> None` | — | L42 |
+| `SqliteHybridRetriever.check` | `check(self, tenant: Tenant) -> None` | — | L46 |
+| `SqliteHybridRetriever.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L53 |
+
 ## `triage.main` — [src/triage/main.py](../src/triage/main.py)
 
 ### Объекты модуля
@@ -346,31 +590,48 @@
 - `LOG_FORMAT = '%(asctime)s %(levelname)s %(name)s %(message)s'`
 - `MAX_BODY_BYTES = 128 * 1024`
 - `router = APIRouter()`
+- `logger = logging.getLogger(__name__)`
 - `InjectedService = Annotated[IncidentService, Depends(get_service)]`
 - `BearerKey = …`
+- `InjectedApiKey = Annotated[ApiKey, Depends(get_api_key)]`
 - `InjectedTenant = Annotated[Tenant, Depends(get_tenant)]`
 - `NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {'model': ErrorMessage, 'description': 'Incident not found'}}`
 - `UNAUTHORIZED: dict[int | str, dict[str, Any]] = …`
 - `BAD_BODY: dict[int | str, dict[str, Any]] = …`
+- `FORBIDDEN: dict[int | str, dict[str, Any]] = …`
+- `UNAVAILABLE: dict[int | str, dict[str, Any]] = …`
 
 ### Классы
 
-- **`class ErrorMessage(BaseModel)`** (L124) — Тело ошибки `HTTPException`: `{"detail": "..."}`.
+- **`class KnowledgeAccess(NamedTuple)`** (L174) — Чьи документы и каких сервисов открыты ключу.
+  - `tenant: Tenant`
+  - `services: ServiceScope`
+- **`class ErrorMessage(BaseModel)`** (L192) — Тело ошибки с одним сообщением: `{"detail": "..."}`.
   - `detail: str`
+- **`class KnowledgeQuestion(BaseModel)`** (L198)
+  - `model_config = ConfigDict(extra='forbid')`
+  - `question: Question`
+  - `service: ServiceName | None = None`
+  - `doc_type: DocType | None = None`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L42 |
-| `app_from_env` | `app_from_env() -> FastAPI` | — | L76 |
-| `get_service` | `get_service(request: Request) -> IncidentService` | — | L99 |
-| `get_tenant` | `get_tenant(request: Request, key: BearerKey) -> Tenant` | — | L110 |
-| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L151 |
-| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L157 |
-| `create_incident` | `create_incident(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=UNAUTHORIZED \| BAD_BODY)` | L162 |
-| `open_stream` | `open_stream(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L166 |
-| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=UNAUTHORIZED \| BAD_BODY)` | L175 |
-| `list_incidents` | `list_incidents(tenant: InjectedTenant, service: InjectedService) -> list[Incident]` | `@router.get('/incidents', responses=UNAUTHORIZED)` | L181 |
-| `get_incident` | `get_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=UNAUTHORIZED \| NOT_FOUND)` | L186 |
-| `resolve_incident` | `resolve_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**UNAUTHORIZED, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L201 |
+| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L64 |
+| `app_from_env` | `app_from_env() -> FastAPI` | — | L119 |
+| `get_service` | `get_service(request: Request) -> IncidentService` | — | L142 |
+| `get_api_key` | `get_api_key(request: Request, key: BearerKey) -> ApiKey` | — | L153 |
+| `get_tenant` | `get_tenant(entry: InjectedApiKey) -> Tenant` | — | L167 |
+| `get_knowledge_access` | `get_knowledge_access(entry: InjectedApiKey) -> KnowledgeAccess` | — | L181 |
+| `get_knowledge` | `get_knowledge(request: Request) -> KnowledgeService` | — | L186 |
+| `refuse_service` | `refuse_service(request: Request, error: ServiceNotAllowedError) -> JSONResponse` | — | L236 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L241 |
+| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L247 |
+| `create_incident` | `create_incident(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=UNAUTHORIZED \| BAD_BODY)` | L252 |
+| `open_stream` | `open_stream(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L256 |
+| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=UNAUTHORIZED \| BAD_BODY)` | L265 |
+| `list_incidents` | `list_incidents(tenant: InjectedTenant, service: InjectedService) -> list[Incident]` | `@router.get('/incidents', responses=UNAUTHORIZED)` | L271 |
+| `get_incident` | `get_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=UNAUTHORIZED \| NOT_FOUND)` | L276 |
+| `resolve_incident` | `resolve_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**UNAUTHORIZED, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L291 |
+| `ask_knowledge` | `ask_knowledge(payload: KnowledgeQuestion, access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)], knowledge: Annotated[KnowledgeService, Depends(get_knowledge)]) -> GroundedAnswer` | `@router.post('/knowledge/ask', responses=UNAUTHORIZED \| FORBIDDEN \| BAD_BODY \| UNAVAILABLE)` | L301 |

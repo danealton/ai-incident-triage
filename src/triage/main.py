@@ -1,10 +1,12 @@
-"""Точка входа: FastAPI-приложение, эндпоинты инцидентов и сборка зависимостей."""
+"""Точка входа: FastAPI-приложение, эндпоинты инцидентов и базы знаний, сборка зависимостей."""
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
-from typing import Annotated, Any
+from functools import cache
+from pathlib import Path
+from typing import Annotated, Any, NamedTuple
 
 import httpx2
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
@@ -13,10 +15,17 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
+from triage.application.knowledge import KnowledgeService
 from triage.application.service import IncidentService
-from triage.domain.errors import IncidentNotFoundError, InvalidTransitionError
+from triage.domain.errors import (
+    IncidentNotFoundError,
+    InvalidTransitionError,
+    KnowledgeUnavailableError,
+    ModelError,
+    ServiceNotAllowedError,
+)
 from triage.domain.events import (
     Delta,
     Fallback,
@@ -24,12 +33,24 @@ from triage.domain.events import (
     ToolFinished,
     ToolStarted,
 )
+from triage.domain.knowledge import (
+    DocType,
+    GroundedAnswer,
+    Question,
+    ServiceName,
+    ServiceScope,
+    search_scope,
+)
 from triage.domain.models import Incident, IncidentIn, Tenant, TriagerKind
-from triage.infrastructure.auth import ApiKeys
+from triage.infrastructure.auth import ApiKey, ApiKeys
 from triage.infrastructure.config import Settings
 from triage.infrastructure.heuristic import HeuristicTriager
+from triage.infrastructure.llm.answerer import LLMAnswerer
+from triage.infrastructure.llm.chat import ChatModel
 from triage.infrastructure.llm.client import LLMTriager
+from triage.infrastructure.llm.embeddings import NomicEmbeddings
 from triage.infrastructure.memory import InMemoryIncidentRepository
+from triage.infrastructure.retrieval.retriever import SqliteHybridRetriever
 
 # Формат записей логгера `triage` в stderr; uvicorn печатает свои строки сам.
 LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
@@ -37,6 +58,7 @@ LOG_FORMAT = "%(asctime)s %(levelname)s %(name)s %(message)s"
 MAX_BODY_BYTES = 128 * 1024
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -53,8 +75,10 @@ def create_app(
     )
     # Один на сервис и адаптер: инструмент модели ищет прошлые инциденты там, куда их пишет сервис.
     repository = InMemoryIncidentRepository()
+    # Один на триаж и ответ — у них общий breaker; собирается, только если нужен: окружение SDK проверяет конструктор.
+    chat = cache(lambda: ChatModel(settings, llm_http_client))
     triager = (
-        LLMTriager(settings, repository, llm_http_client)
+        LLMTriager(chat(), repository)
         # cosmic-ray: `==` для члена Enum равносилен `is`; `>=` — StrEnum сравнивает строки, а
         # при двух значениях "heuristic" < "llm" выбор тот же. Pragma скрывает и неэквивалентного
         # мутанта `is not` у mutmut: его ловят test_llm_setting_hands_triage_to_model и
@@ -68,9 +92,28 @@ def create_app(
         triager,
         HeuristicTriager(),
     )
+    app.state.knowledge = _knowledge_service(settings, chat, llm_http_client)
     app.exception_handler(RequestValidationError)(reject_invalid_request)
+    app.exception_handler(ServiceNotAllowedError)(refuse_service)
     app.include_router(router)
     return app
+
+
+def _knowledge_service(
+    settings: Settings,
+    chat: Callable[[], ChatModel],
+    http_client: httpx2.Client | None,  # pragma: no mutate — аннотация не вычисляется (PEP 649)
+) -> KnowledgeService | None:  # pragma: no mutate — см. выше
+    """База знаний нужна ключам с `services`, без них — `None`. Без индекса сервис не стартует, а не отказывает на первом вопросе."""
+    tenants = [entry.tenant for entry in settings.api_keys if entry.services is not None]
+    if not tenants:
+        return None
+    if settings.knowledge_dir is None:
+        raise KnowledgeUnavailableError("TRIAGE_KNOWLEDGE_DIR is not set, but an API key has services")
+    retriever = SqliteHybridRetriever(Path(settings.knowledge_dir), NomicEmbeddings(settings, http_client))
+    for tenant in tenants:
+        retriever.check(tenant)
+    return KnowledgeService(retriever, LLMAnswerer(chat()))
 
 
 def app_from_env() -> FastAPI:
@@ -107,24 +150,58 @@ InjectedService = Annotated[IncidentService, Depends(get_service)]
 BearerKey = Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))]
 
 
-def get_tenant(request: Request, key: BearerKey) -> Tenant:
-    """Единственное место, где HTTP узнаёт тенанта (ADR-0003)."""
+def get_api_key(request: Request, key: BearerKey) -> ApiKey:
+    """Единственное место, где HTTP узнаёт ключ, а с ним — тенанта (ADR-0003)."""
     api_keys: ApiKeys = request.app.state.api_keys
-    tenant = api_keys.tenant_of(key.credentials) if key else None
-    if tenant is None:
+    entry = api_keys.entry_of(key.credentials) if key else None
+    if entry is None:
         # Регистр имени заголовка не важен: мутанты имени эквивалентны. Значение проверяет test_api_auth.
         headers = {"WWW-Authenticate": "Bearer"}  # pragma: no mutate — см. выше
         raise HTTPException(status_code=401, detail="invalid API key", headers=headers)
-    return tenant
+    return entry
+
+
+InjectedApiKey = Annotated[ApiKey, Depends(get_api_key)]
+
+
+def get_tenant(entry: InjectedApiKey) -> Tenant:
+    return entry.tenant
 
 
 InjectedTenant = Annotated[Tenant, Depends(get_tenant)]
 
 
+class KnowledgeAccess(NamedTuple):
+    """Чьи документы и каких сервисов открыты ключу."""
+
+    tenant: Tenant
+    services: ServiceScope
+
+
+def get_knowledge_access(entry: InjectedApiKey) -> KnowledgeAccess:
+    """Ключу без базы знаний — отказ до проверки полей тела."""
+    return KnowledgeAccess(entry.tenant, search_scope(entry.services, None))
+
+
+def get_knowledge(request: Request) -> KnowledgeService:
+    """`None` в состоянии приложения — только когда базы знаний нет ни у одного ключа: каждому уже отказал `get_knowledge_access`."""
+    knowledge: KnowledgeService = request.app.state.knowledge
+    return knowledge
+
+
 class ErrorMessage(BaseModel):
-    """Тело ошибки `HTTPException`: `{"detail": "..."}`."""
+    """Тело ошибки с одним сообщением: `{"detail": "..."}`."""
 
     detail: str
+
+
+class KnowledgeQuestion(BaseModel):
+    # Не как в `IncidentIn`: отброшенная опечатка в `service` молча расширила бы поиск.
+    model_config = ConfigDict(extra="forbid")
+
+    question: Question
+    service: ServiceName | None = None
+    doc_type: DocType | None = None
 
 
 # Коды ответов в OpenAPI — контракт: tests/test_api_contract.py, фаззер — tests/test_api_fuzz.py.
@@ -146,6 +223,19 @@ BAD_BODY: dict[int | str, dict[str, Any]] = {  # pragma: no mutate — см. в�
     },
     413: {"description": "Request body larger than 128 KiB"},
 }
+
+
+FORBIDDEN: dict[int | str, dict[str, Any]] = {  # pragma: no mutate — см. выше
+    403: {"model": ErrorMessage, "description": "The key does not open this service"}
+}
+UNAVAILABLE: dict[int | str, dict[str, Any]] = {  # pragma: no mutate — см. выше
+    503: {"model": ErrorMessage, "description": "The knowledge base cannot answer now"}
+}
+
+
+def refuse_service(request: Request, error: ServiceNotAllowedError) -> JSONResponse:
+    """Правило доступа — `search_scope`; отказ один на все случаи."""
+    return JSONResponse(status_code=403, content={"detail": str(error)})
 
 
 def reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse:
@@ -205,6 +295,19 @@ def resolve_incident(incident_id: str, tenant: InjectedTenant, service: Injected
         raise HTTPException(status_code=404, detail="incident not found") from error
     except InvalidTransitionError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/knowledge/ask", responses=UNAUTHORIZED | FORBIDDEN | BAD_BODY | UNAVAILABLE)
+def ask_knowledge(
+    payload: KnowledgeQuestion,
+    access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)],
+    knowledge: Annotated[KnowledgeService, Depends(get_knowledge)],
+) -> GroundedAnswer:
+    try:
+        return knowledge.ask(access.tenant, access.services, payload.question, payload.service, payload.doc_type)
+    except (ModelError, KnowledgeUnavailableError) as error:
+        logger.warning("knowledge base cannot answer: %s: %s", type(error).__name__, error)
+        raise HTTPException(status_code=503, detail="knowledge base is unavailable") from error
 
 
 def _sse(event: ServiceEvent) -> ServerSentEvent:

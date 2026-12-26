@@ -12,11 +12,6 @@ PROJECT_FILES = {
         'dev = ["ruff>=0.17", "httpx2"]\n'
         'test = [{include-group = "dev"}, "pytest>=9"]\n'
     ),
-    "uv.lock": (
-        '[[package]]\nname = "fastapi"\nversion = "0.165.2"\n'
-        '[[package]]\nname = "pydantic-settings"\nversion = "2.16.3"\n'
-        '[[package]]\nname = "ruff"\n'
-    ),
     "Makefile": "lint:\n\tuv run ruff check src\n",
     "src/triage/config.py": "from pydantic_settings import BaseSettings\n",
     "src/triage/main.py": "import uuid\nfrom fastapi import FastAPI\n",
@@ -219,20 +214,24 @@ class TestSymbols:
 
 
 class TestPyproject:
-    def test_reads_packages_with_locked_versions(self, make_repo: RepoFactory) -> None:
+    def test_reads_packages_with_groups(self, make_repo: RepoFactory) -> None:
         root = make_repo(PROJECT_FILES)
 
         assert extract_project(root).packages == (
-            PackageFacts(
-                name="fastapi", group="runtime", constraint=">=0.165.0", version="0.165.2"
-            ),
-            PackageFacts(
-                name="pydantic-settings", group="runtime", constraint=">=2.16", version="2.16.3"
-            ),
-            PackageFacts(name="ruff", group="dev", constraint=">=0.17", version="—"),
-            PackageFacts(name="httpx2", group="dev", constraint="—", version="—"),
-            PackageFacts(name="pytest", group="test", constraint=">=9", version="—"),
+            PackageFacts(name="fastapi", group="runtime"),
+            PackageFacts(name="pydantic-settings", group="runtime"),
+            PackageFacts(name="ruff", group="dev"),
+            PackageFacts(name="httpx2", group="dev"),
+            PackageFacts(name="pytest", group="test"),
         )
+
+    # Генератор uv.lock не читает: битый файл ловит uv (и `uv export --locked` в make audit), а не make docs.
+    def test_ignores_broken_uv_lock(self, make_repo: RepoFactory) -> None:
+        root = make_repo({**PROJECT_FILES, "uv.lock": "[[package\n"})
+
+        assert [p.name for p in extract_project(root).packages] == [
+            "fastapi", "pydantic-settings", "ruff", "httpx2", "pytest"
+        ]
 
     def test_maps_packages_to_importing_files(self, make_repo: RepoFactory) -> None:
         facts = extract_project(make_repo(PROJECT_FILES))
