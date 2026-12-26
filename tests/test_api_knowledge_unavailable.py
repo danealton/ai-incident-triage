@@ -2,6 +2,7 @@
 
 import json
 import logging
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 
@@ -118,3 +119,39 @@ def test_answers_again_when_the_model_is_back(application: FastAPI, provider: Pr
     setattr(provider, part, working)
 
     assert (first, asked(application).status_code) == (503, 200)
+
+
+def closed_by_permissions(index: Path) -> None:
+    (index / "acme.sqlite").chmod(0)
+
+
+INDEX_FAILURES = [
+    pytest.param(lambda index: (index / "acme.sqlite").unlink(), "acme.sqlite: index is not available", id="missing"),
+    pytest.param(closed_by_permissions, "acme.sqlite: index is not available", id="no-permission"),
+    pytest.param(lambda index: shutil.copy(index / "globex.sqlite", index / "acme.sqlite"), "acme.sqlite: index does not match", id="other-tenant"),
+]
+
+
+@pytest.mark.parametrize(("spoil", "logged"), INDEX_FAILURES)
+def test_index_lost_after_start_is_unavailable_with_reason_in_the_log(
+    tmp_path: Path,
+    application: FastAPI,
+    provider: Provider,
+    caplog: pytest.LogCaptureFixture,
+    capfd: pytest.CaptureFixture[str],
+    spoil: Callable[[Path], object],
+    logged: str,
+) -> None:
+    caplog.set_level(1, logger="triage")
+    index = tmp_path / "index"
+    shutil.copytree(index, tmp_path / "copy")
+    spoil(index)
+
+    response = asked(application)
+
+    assert (result(response), warnings(caplog)) == (UNAVAILABLE, reason(f"KnowledgeUnavailableError: {logged}"))
+    assert provider.kinds() == []
+    assert leaked_parts((QUESTION, KEY, tmp_path.name), response.text, caplog, capfd) == []
+    shutil.rmtree(index)
+    shutil.copytree(tmp_path / "copy", index)
+    assert asked(application).status_code == 200
