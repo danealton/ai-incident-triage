@@ -31,7 +31,13 @@ from triage.domain.events import (
     ToolFinished,
     ToolStarted,
 )
-from triage.domain.knowledge import DocType, GroundedAnswer, ServiceScope, search_scope
+from triage.domain.knowledge import (
+    DocType,
+    GroundedAnswer,
+    Question,
+    ServiceScope,
+    search_scope,
+)
 from triage.domain.models import Incident, IncidentIn, Tenant, TriagerKind
 from triage.infrastructure.auth import ApiKey, ApiKeys
 from triage.infrastructure.config import Settings
@@ -183,7 +189,7 @@ class ErrorMessage(BaseModel):
 
 
 class KnowledgeQuestion(BaseModel):
-    question: str
+    question: Question
     service: str | None = None
     doc_type: DocType | None = None
 

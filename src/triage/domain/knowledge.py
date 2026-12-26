@@ -62,12 +62,16 @@ def search_scope(
     raise ServiceNotAllowedError("service is not allowed")
 
 
+# Пределы — одни у запроса извне и у поиска: вопрос, принятый HTTP, поиск не отвергнет.
+Question = Annotated[str, Field(min_length=1, max_length=1000)]
+
+
 class SearchQuery(BaseModel):
     """Умолчания у `services` нет: забытое значение не превращается в «все»."""
 
     tenant: Tenant
     services: ServiceScope
-    text: str = Field(min_length=1, max_length=1000)
+    text: Question
     doc_type: DocType | None = None
     top_k: int = Field(default=5, ge=1, le=10)
 
