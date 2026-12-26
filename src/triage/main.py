@@ -14,7 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.sse import EventSourceResponse, ServerSentEvent
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
 from triage.application.knowledge import KnowledgeService
 from triage.application.service import IncidentService
@@ -190,6 +190,9 @@ class ErrorMessage(BaseModel):
 
 
 class KnowledgeQuestion(BaseModel):
+    # Не как в `IncidentIn`: отброшенная опечатка в `service` молча расширила бы поиск.
+    model_config = ConfigDict(extra="forbid")
+
     question: Question
     service: ServiceName | None = None
     doc_type: DocType | None = None
