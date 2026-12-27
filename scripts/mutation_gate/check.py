@@ -29,7 +29,9 @@ class Job(NamedTuple):
 
 
 def read(session: Path) -> list[Job]:
-    with closing(sqlite3.connect(session)) as connection:
+    # mode=ro: обычный connect создал бы пустую базу на месте отсутствующей.
+    uri = f"{session.absolute().as_uri()}?mode=ro"
+    with closing(sqlite3.connect(uri, uri=True)) as connection:  # pragma: no mutate — в этой сборке SQLite URI включён и без флага
         return [Job(*row) for row in connection.execute(QUERY)]
 
 
