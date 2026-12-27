@@ -34,6 +34,10 @@ class Job(NamedTuple):
     def killed(self) -> bool:
         return (self.worker, self.tests) == ("NORMAL", "KILLED") and self.last_line in KILLED_BY_TESTS
 
+    @property
+    def skipped_by_pragma(self) -> bool:
+        return self.worker == "SKIPPED" and self.tests is None
+
 
 def read(session: Path) -> list[Job]:
     # mode=ro: обычный connect создал бы пустую базу на месте отсутствующей.
@@ -48,7 +52,7 @@ def problems(jobs: list[Job]) -> list[str]:
     return [
         f"{job.module}:{job.line} {job.operator} #{job.occurrence}: {job.worker}, {job.tests}, {job.last_line!r}"
         for job in jobs
-        if not job.killed
+        if not (job.killed or job.skipped_by_pragma)
     ]
 
 
@@ -59,5 +63,6 @@ def main(argv: list[str]) -> int:
         print(problem, file=sys.stderr)
     if found:
         return 1
-    print(f"cosmic-ray: убито {len(jobs)}, пропущено по pragma 0")
+    killed = sum(job.killed for job in jobs)
+    print(f"cosmic-ray: убито {killed}, пропущено по pragma {len(jobs) - killed}")
     return 0
