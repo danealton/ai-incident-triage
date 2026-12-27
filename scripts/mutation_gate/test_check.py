@@ -212,6 +212,13 @@ def test_skip_by_pragma_is_no_problem(session: Session) -> None:
     assert found(session((at(1), BY_PRAGMA), (at(2), FAILED_TEST))) == []
 
 
+@pytest.mark.parametrize("reason", ["Filtered git", "Filtered operator", "something new", ""])
+def test_skip_for_another_reason_is_a_problem(session: Session, reason: str) -> None:
+    path = session((at(1), FAILED_TEST), (at(2), WorkResult(WorkerOutcome.SKIPPED, reason)))
+
+    assert found(path) == [f"src/a.py:2 core/AddNot #0: SKIPPED, None, {reason!r}"]
+
+
 def test_missing_session_is_not_created(directory: Path) -> None:
     path = directory / "session.sqlite"
 
