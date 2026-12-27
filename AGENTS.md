@@ -80,18 +80,20 @@ Read it before writing the spec for a new week; remove an item in the PR that do
 
 - `make check` — fast gate: lint (incl. `ruff` `S` security rules) + typecheck + layer boundaries + tests under coverage (incl. Hypothesis properties) + docs-check. **Must pass before every commit**
   (the only exception is a TDD red commit, see Git workflow).
-- `make check-full` — `make check` + dependency audit + secrets scan of git history + mutation testing
-  (~9 min). **Must pass before every push to a PR**;
-  CI runs it on every PR and push to `main` (`.github/workflows/check.yml`).
+- `make check-push` — `make check` + dependency audit + secrets scan of git history. **Must pass before every push**:
+  the `pre-push` hook runs it; CI runs it on every push to `main`.
+- `make check-full` — `make check-push` + mutation testing, about an hour. CI runs it on every PR (`.github/workflows/check.yml`);
+  its job `check` is a required status check on `main`, and the branch must be up to date. Locally it is optional.
 - `make boundaries` — `lint-imports`: layer contracts from `pyproject.toml`. Layers `main` → `infrastructure` →
   `application` → `domain`, exhaustive: every new module in `triage` must belong to a layer. Domain and
   application never import web frameworks, LLM SDKs, HTTP clients or DB libraries (list in `pyproject.toml`).
 - `make lint` / `make typecheck` / `make test` / `make docs-check` / `make dev` — individual steps.
 - `make cov` — tests under coverage (branches); fails below 100% for `src/triage`, `scripts/context_gen`,
-  `scripts/commit_msg`, `scripts/audit_ignore`, `scripts/api_key` and `scripts/build_index`.
-- `make mutants` — mutation testing (`mutmut`, plus `cosmic-ray` for endpoints and model fields); fails on any surviving mutant.
-  Stop Ollama first (also before a push: `make check-full` runs it): some mutants call the default
-  `localhost:11434`, and a live model turns a fast refusal into a timeout.
+  `scripts/commit_msg`, `scripts/audit_ignore`, `scripts/api_key`, `scripts/build_index` and `scripts/mutation_gate`.
+- `make mutants` — mutation testing (`mutmut`, plus `cosmic-ray` for endpoints and model fields); fails on any surviving mutant
+  and on any `cosmic-ray` mutant that was not really tested: no result, a timeout, a dead worker, a broken test command (`scripts/mutation_gate`).
+  Stop Ollama first: some mutants call the default `localhost:11434`, and a live model turns a fast refusal into a timeout.
+  A mutant that loops forever: bound the loop, or `# pragma: no mutate` with a reason.
 - `make audit` — `pip-audit` over `uv.lock` (needs network); exceptions come from
   `.pip-audit-ignore` (`scripts/audit_ignore`). `make secrets` — `gitleaks` over the whole
   git history (`brew install gitleaks`).
@@ -143,7 +145,7 @@ Practices:
 - Git hooks (`make install` sets `core.hooksPath=.githooks`) enforce the gates: `commit-msg` checks
   the message format, scans staged changes with `gitleaks`, then runs `make check` (only lint +
   typecheck for a commit whose subject has «(красный)»), `pre-push` runs
-  `make check-full`. Never bypass them with `--no-verify`.
+  `make check-push`. Never bypass them with `--no-verify`.
 - TDD red → green: a red commit may contain only new failing tests plus the
   signature stubs they import (lint and typecheck stay green); the next commit
   must make them pass. PRs are squash-merged, so `main` never sees a red commit.

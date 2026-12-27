@@ -6,7 +6,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import NamedTuple
 
-# Код возврата pytest дописывает test-command из cosmic-ray.toml: 1 — упал тест, 4 — мутант не импортируется.
+# Код возврата pytest дописывает test-command из cosmic-ray.toml: 1 — упал тест или сбор, 4 — ошибка импорта в conftest.
 # Метки нет у таймаута и у сбоя uv, другой код — у сбоя самого запуска: cosmic-ray и их считает убитыми.
 KILLED_BY_TESTS = {"pytest exit 1", "pytest exit 4"}
 # LEFT JOIN: задание без результата или без описания мутации — тоже проблема, а не пустое место.

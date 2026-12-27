@@ -2,12 +2,12 @@
 # и поля моделей на уровне класса. Запуск — make mutants.
 [cosmic-ray]
 module-path = ["src/triage/main.py", "src/triage/domain/models.py", "src/triage/domain/knowledge.py", "src/triage/infrastructure/llm/schemas.py", "src/triage/infrastructure/llm/embeddings.py", "src/triage/infrastructure/config.py", "src/triage/infrastructure/auth.py"]
-# Набор без мутанта идёт 25–40 с. Таймаут — не «убит»: его отвергает scripts/mutation_gate.
+# Набор без мутанта идёт 25–38 с. Таймаут — не «убит»: его отвергает scripts/mutation_gate.
 timeout = 120.0
 excluded-modules = []
 # Без чтения и записи .pyc: мутант той же длины в ту же секунду иначе
 # подхватил бы устаревший байткод и «выжил». Фаззер Schemathesis — вне мутаций,
-# как и в mutmut (pyproject.toml); test_make_api_key и test_make_index — тоже: подпроцессы
+# как и в mutmut (pyproject.toml); test_make_api_key, test_make_index и test_make_mutants — тоже: подпроцессы
 # медленные, тот же код проверяют scripts/api_key/test_issue.py и scripts/build_index/test_build.py.
 # Последняя строка вывода — код возврата pytest, его читает scripts/mutation_gate: сам cosmic-ray код не хранит.
 # Она внутри uv run: сбой uv тоже даёт код 1, но без этой строки.
