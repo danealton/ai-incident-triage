@@ -142,3 +142,15 @@ def test_problems_are_sorted_by_place(session: Session) -> None:
     path = session(*((place, SURVIVED) for place in reversed(places)))
 
     assert [line.split(": ")[0] for line in found(path)] == [f"{module}:{line} {operator} #{number}" for module, line, operator, number in places]
+
+
+def test_mutant_without_result_is_a_problem(session: Session) -> None:
+    assert found(session((at(1), FAILED_TEST), (at(2), None))) == ["src/a.py:2 core/AddNot #0: None, None, ''"]
+
+
+def test_job_without_mutation_is_a_problem(session: Session) -> None:
+    path = session((at(1), FAILED_TEST))
+    with use_db(path) as db:
+        db.add_work_item(WorkItem(job_id="empty", mutations=()))
+
+    assert found(path) == ["None:None None #None: None, None, ''"]
