@@ -105,7 +105,7 @@ def test_main_fails_on_empty_session_by_relative_path(
     assert (code, captured.out, captured.err) == (1, "", "ни один мутант не убит\n")
 
 
-@pytest.mark.parametrize(("killed", "skipped"), [(1, 0), (3, 0)])
+@pytest.mark.parametrize(("killed", "skipped"), [(1, 0), (3, 1), (2, 5)])
 def test_main_prints_counts(session: Session, capsys: pytest.CaptureFixture[str], killed: int, skipped: int) -> None:
     results = [BY_PRAGMA] * skipped + [FAILED_IMPORT] + [FAILED_TEST] * (killed - 1)
     path = session(*((at(line), result) for line, result in enumerate(results)))
@@ -206,6 +206,10 @@ def test_only_normal_worker_counts_even_with_exit_code_of_failed_tests(session: 
     path = session((at(1), FAILED_TEST), (at(2), WorkResult(worker, "pytest exit 1\n", KILLED)))
 
     assert found(path) == [f"src/a.py:2 core/AddNot #0: {worker.name}, KILLED, 'pytest exit 1'"]
+
+
+def test_skip_by_pragma_is_no_problem(session: Session) -> None:
+    assert found(session((at(1), BY_PRAGMA), (at(2), FAILED_TEST))) == []
 
 
 def test_missing_session_is_not_created(directory: Path) -> None:
