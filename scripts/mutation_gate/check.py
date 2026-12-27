@@ -9,6 +9,7 @@ from typing import NamedTuple
 QUERY = """
     SELECT module_path, start_pos_row, operator_name, occurrence, worker_outcome, test_outcome, output
     FROM work_items JOIN mutation_specs USING (job_id) JOIN work_results USING (job_id)
+    ORDER BY module_path, start_pos_row, operator_name, occurrence
 """
 
 
