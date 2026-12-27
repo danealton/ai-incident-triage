@@ -1,6 +1,7 @@
 """База — настоящая, из `cosmic_ray`: смена схемы или исходов при обновлении пакета роняет тесты."""
 
 import runpy
+import shlex
 import sqlite3
 import sys
 import tempfile
@@ -9,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from cosmic_ray.testing import run_tests  # type: ignore[import-untyped]
 from cosmic_ray.work_db import WorkDB, use_db  # type: ignore[import-untyped]
 from cosmic_ray.work_item import (  # type: ignore[import-untyped]
     MutationSpec,
@@ -172,6 +174,26 @@ def test_empty_session_is_a_problem(session: Session) -> None:
     assert found(session()) == NOTHING_KILLED
 
 
+@pytest.mark.parametrize(
+    ("output", "last_line"),
+    [
+        *((f"FAILED tests/test_a.py::test_a\npytest exit {code}\n", f"pytest exit {code}") for code in (0, 2, 3, 5, 6, 14, 41, 127, 130, 137, 139)),
+        ("FAILED tests/test_a.py::test_a\n", "FAILED tests/test_a.py::test_a"),
+        ("pytest exit 1\nKilled\n", "Killed"),
+        ("not pytest exit 1\n", "not pytest exit 1"),
+        ("pytest exit 1 \n", "pytest exit 1 "),
+        ("pytest exit 1\n\n", ""),
+        ("timeout", "timeout"),
+        ("", ""),
+        (None, ""),
+    ],
+)
+def test_killed_without_exit_code_of_failed_tests_is_a_problem(session: Session, output: str | None, last_line: str) -> None:
+    assert found(session((at(1), FAILED_TEST), (at(2), WorkResult(NORMAL, output, KILLED)))) == [
+        f"src/a.py:2 core/AddNot #0: NORMAL, KILLED, {last_line!r}"
+    ]
+
+
 def test_missing_session_is_not_created(directory: Path) -> None:
     path = directory / "session.sqlite"
 
@@ -179,3 +201,11 @@ def test_missing_session_is_not_created(directory: Path) -> None:
         read(path)
 
     assert not path.exists()
+
+
+def test_real_timeout_is_a_problem(session: Session) -> None:
+    tests, output = run_tests(f"{shlex.quote(sys.executable)} -c 'import time; time.sleep(60)'", 0.2)
+
+    assert found(session((at(1), FAILED_TEST), (at(2), WorkResult(NORMAL, output, tests)))) == [
+        "src/a.py:2 core/AddNot #0: NORMAL, KILLED, 'timeout'"
+    ]
