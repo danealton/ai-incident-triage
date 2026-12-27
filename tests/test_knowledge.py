@@ -23,6 +23,11 @@ from triage.domain.knowledge import (
 VALID: dict[str, Any] = {"tenant": ACME, "services": frozenset({"db"}), "text": "pool exhausted"}
 
 
+def query(**fields: Any) -> SearchQuery:
+    """`VALID` с заменой полей."""
+    return SearchQuery(**{**VALID, **fields})
+
+
 def rejected(**fields: Any) -> set[Any]:
     """Поля, на которые указала проверка: первая часть `loc` каждой ошибки."""
     with pytest.raises(ValidationError) as caught:
@@ -54,7 +59,7 @@ def test_required_field_has_no_default(field: str) -> None:
 
 @pytest.mark.parametrize(("field", "value"), [("text", "x"), ("text", "я" * 1000), ("top_k", 1), ("top_k", 10)])
 def test_value_at_the_limit_is_accepted(field: str, value: object) -> None:
-    assert getattr(SearchQuery(**VALID | {field: value}), field) == value
+    assert getattr(query(**{field: value}), field) == value
 
 
 @pytest.mark.parametrize(
@@ -71,7 +76,7 @@ def test_value_outside_the_limit_is_rejected(field: str, value: object) -> None:
     ids=["one", "several", "50-characters", "all"],
 )
 def test_scope_is_a_set_of_names_or_all_services(services: object) -> None:
-    assert SearchQuery(**VALID | {"services": services}).services == services
+    assert query(services=services).services == services
 
 
 @pytest.mark.parametrize(
@@ -100,7 +105,7 @@ def test_scope_with_another_value_is_rejected(services: object) -> None:
 
 def test_scope_error_gives_the_reason() -> None:
     with pytest.raises(ValidationError) as caught:
-        SearchQuery(**VALID | {"services": frozenset({"Db"})})
+        query(services=frozenset({"Db"}))
     assert "Value error, invalid service" in [error["msg"] for error in caught.value.errors()]
 
 
@@ -125,7 +130,7 @@ def test_requested_service_only_narrows_the_scope(allowed: ServiceScope, request
     found = search_scope(allowed, requested)
 
     # Область — для запроса поиска: он принимает её как есть.
-    assert (found, SearchQuery(**VALID | {"services": found}).services) == (scope, scope)
+    assert (found, query(services=found).services) == (scope, scope)
 
 
 @pytest.mark.parametrize(
