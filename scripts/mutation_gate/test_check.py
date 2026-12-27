@@ -1,6 +1,7 @@
 """База — настоящая, из `cosmic_ray`: смена схемы или исходов при обновлении пакета роняет тесты."""
 
 import runpy
+import sqlite3
 import sys
 import tempfile
 from collections.abc import Callable, Iterator
@@ -104,3 +105,26 @@ def test_main_prints_counts(session: Session, capsys: pytest.CaptureFixture[str]
 def run_module(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
     monkeypatch.setattr(sys, "argv", ["mutation_gate", str(path)])
     runpy.run_module("mutation_gate", run_name="__main__")
+
+
+@pytest.mark.parametrize(
+    ("result", "code", "out", "err"),
+    [
+        (SURVIVED, 1, "", "src/a.py:1 core/AddNot #0: NORMAL, SURVIVED, 'pytest exit 0'\n"),
+        (FAILED_TEST, 0, "cosmic-ray: убито 1, пропущено по pragma 0\n", ""),
+    ],
+    ids=["problem", "clean"],
+)
+def test_module_exits_with_code_of_main(
+    session: Session, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], result: Any, code: int, out: str, err: str
+) -> None:
+    with pytest.raises(SystemExit) as caught:
+        run_module(monkeypatch, session((at(1), result)))
+
+    captured = capsys.readouterr()
+    assert (caught.value.code, captured.out, captured.err) == (code, out, err)
+
+
+def test_module_does_not_hide_missing_session(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with pytest.raises(sqlite3.OperationalError):
+        run_module(monkeypatch, directory / "session.sqlite")
