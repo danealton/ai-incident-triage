@@ -1,4 +1,4 @@
-.PHONY: install check check-full lint typecheck boundaries test cov mutants audit secrets nightly docs docs-check dev api-key index
+.PHONY: install check check-push check-full lint typecheck boundaries test cov mutants audit secrets nightly docs docs-check dev api-key index
 
 install:
 	uv sync
@@ -70,10 +70,14 @@ docs:
 docs-check:
 	PYTHONPATH=scripts uv run python -m context_gen --check
 
-# Быстрый гейт — перед каждым коммитом; аудит, секреты по истории и мутации — в check-full перед PR и в CI.
+# Быстрый гейт — перед каждым коммитом.
 check: lint typecheck boundaries cov docs-check
 
-check-full: check audit secrets mutants
+# Перед пушем (хук pre-push) и в CI на main.
+check-push: check audit secrets
+
+# Полный гейт, с мутациями, — в CI на каждый PR; локально — по желанию.
+check-full: check-push mutants
 
 dev:
 	uv run uvicorn --factory triage.main:app_from_env --reload
