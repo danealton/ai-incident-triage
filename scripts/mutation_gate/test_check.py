@@ -170,3 +170,12 @@ def test_job_without_mutation_is_a_problem(session: Session) -> None:
 
 def test_empty_session_is_a_problem(session: Session) -> None:
     assert found(session()) == NOTHING_KILLED
+
+
+def test_missing_session_is_not_created(directory: Path) -> None:
+    path = directory / "session.sqlite"
+
+    with pytest.raises(sqlite3.OperationalError):
+        read(path)
+
+    assert not path.exists()
