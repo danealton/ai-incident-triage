@@ -1,0 +1,76 @@
+"""База — настоящая, из `cosmic_ray`: смена схемы или исходов при обновлении пакета роняет тесты."""
+
+import runpy
+import sys
+import tempfile
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from cosmic_ray.work_db import WorkDB, use_db  # type: ignore[import-untyped]
+from cosmic_ray.work_item import (  # type: ignore[import-untyped]
+    MutationSpec,
+    WorkerOutcome,
+    WorkItem,
+    WorkResult,
+)
+from cosmic_ray.work_item import (
+    TestOutcome as Outcome,  # иначе pytest примет его за класс тестов
+)
+
+from mutation_gate.check import problems, read
+
+NORMAL, KILLED = WorkerOutcome.NORMAL, Outcome.KILLED
+FAILED_TEST = WorkResult(NORMAL, "FAILED tests/test_a.py::test_a\npytest exit 1\n", KILLED)
+FAILED_IMPORT = WorkResult(NORMAL, "pytest exit 4\n", KILLED)
+SURVIVED = WorkResult(NORMAL, "2 passed\npytest exit 0\n", Outcome.SURVIVED)
+BY_PRAGMA = WorkResult(WorkerOutcome.SKIPPED)
+NOTHING_KILLED = ["ни один мутант не убит"]
+
+# Задание — место мутанта и результат; None — результата нет.
+Place = tuple[str, int, str, int]
+Session = Callable[..., Path]
+
+
+@pytest.fixture
+def directory() -> Iterator[Path]:
+    # Не tmp_path: под форками mutmut он даёт suspicious (см. context_gen/conftest.py).
+    with tempfile.TemporaryDirectory() as name:
+        yield Path(name)
+
+
+@pytest.fixture
+def session(directory: Path) -> Session:
+    def write(*jobs: tuple[Place, Any]) -> Path:
+        path = directory / "session.sqlite"
+        with use_db(path, WorkDB.Mode.create) as db:
+            for number, ((module, line, operator, occurrence), result) in enumerate(jobs):
+                spec = MutationSpec(module, operator, occurrence, (line, 4), (line + 1, 9))
+                db.add_work_item(WorkItem(job_id=f"job-{number}", mutations=(spec,)))
+                if result is not None:
+                    db.set_result(f"job-{number}", result)
+        return path
+
+    return write
+
+
+def at(line: int, module: str = "src/a.py", operator: str = "core/AddNot", occurrence: int = 0) -> Place:
+    return module, line, operator, occurrence
+
+
+def found(path: Path) -> list[str]:
+    return problems(read(path))
+
+
+def test_mutants_killed_by_tests_are_no_problem(session: Session) -> None:
+    assert found(session((at(1), FAILED_TEST), (at(2), FAILED_IMPORT))) == []
+
+
+ABNORMAL = WorkResult(WorkerOutcome.ABNORMAL, "Connect call failed")
+TIMEOUT = WorkResult(NORMAL, "timeout", KILLED)
+
+
+def run_module(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
+    monkeypatch.setattr(sys, "argv", ["mutation_gate", str(path)])
+    runpy.run_module("mutation_gate", run_name="__main__")
