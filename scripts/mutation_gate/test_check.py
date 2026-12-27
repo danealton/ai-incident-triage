@@ -194,6 +194,13 @@ def test_killed_without_exit_code_of_failed_tests_is_a_problem(session: Session,
     ]
 
 
+@pytest.mark.parametrize("tests", [Outcome.INCOMPETENT, Outcome.SURVIVED, None])
+def test_only_killed_counts_even_with_exit_code_of_failed_tests(session: Session, tests: Any) -> None:
+    path = session((at(1), FAILED_TEST), (at(2), WorkResult(NORMAL, "pytest exit 1\n", tests)))
+
+    assert found(path) == [f"src/a.py:2 core/AddNot #0: NORMAL, {tests and tests.name}, 'pytest exit 1'"]
+
+
 def test_missing_session_is_not_created(directory: Path) -> None:
     path = directory / "session.sqlite"
 
