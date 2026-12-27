@@ -201,6 +201,13 @@ def test_only_killed_counts_even_with_exit_code_of_failed_tests(session: Session
     assert found(path) == [f"src/a.py:2 core/AddNot #0: NORMAL, {tests and tests.name}, 'pytest exit 1'"]
 
 
+@pytest.mark.parametrize("worker", [outcome for outcome in WorkerOutcome if outcome is not NORMAL])
+def test_only_normal_worker_counts_even_with_exit_code_of_failed_tests(session: Session, worker: Any) -> None:
+    path = session((at(1), FAILED_TEST), (at(2), WorkResult(worker, "pytest exit 1\n", KILLED)))
+
+    assert found(path) == [f"src/a.py:2 core/AddNot #0: {worker.name}, KILLED, 'pytest exit 1'"]
+
+
 def test_missing_session_is_not_created(directory: Path) -> None:
     path = directory / "session.sqlite"
 
