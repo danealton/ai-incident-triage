@@ -30,6 +30,10 @@ class Job(NamedTuple):
     def last_line(self) -> str:
         return ((self.output or "").splitlines() or [""])[-1]
 
+    @property
+    def killed(self) -> bool:
+        return self.tests == "KILLED" and self.last_line in KILLED_BY_TESTS
+
 
 def read(session: Path) -> list[Job]:
     # mode=ro: обычный connect создал бы пустую базу на месте отсутствующей.
@@ -44,7 +48,7 @@ def problems(jobs: list[Job]) -> list[str]:
     return [
         f"{job.module}:{job.line} {job.operator} #{job.occurrence}: {job.worker}, {job.tests}, {job.last_line!r}"
         for job in jobs
-        if job.tests == "SURVIVED" or job.worker is None or (job.tests == "KILLED" and job.last_line not in KILLED_BY_TESTS)
+        if not job.killed
     ]
 
 
