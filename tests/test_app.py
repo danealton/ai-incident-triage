@@ -115,7 +115,7 @@ def test_falls_back_to_heuristics_when_model_is_unavailable(
 
 
 def test_falls_back_to_heuristics_when_model_refuses(caplog: pytest.LogCaptureFixture) -> None:
-    # Ошибка контракта — тоже TriagerError: проводка fallback та же, что у отказа провайдера.
+    # Ошибка контракта — тоже ModelError: проводка fallback та же, что у отказа провайдера.
     llm = ReplayLLM(chunks_response(refused()))
     client = client_of(create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client()))
 
@@ -130,7 +130,7 @@ def test_falls_back_to_heuristics_when_model_refuses(caplog: pytest.LogCaptureFi
 
 
 def test_falls_back_to_heuristics_on_broken_stream_frame(caplog: pytest.LogCaptureFixture) -> None:
-    # Битый кадр — LLMContractError, то есть TriagerError: fallback вместо 500 (цикл 4a2).
+    # Битый кадр — LLMContractError, то есть ModelError: fallback вместо 500 (цикл 4a2).
     llm = ReplayLLM(broken_frame_response())
     app = create_app(ExplicitSettings(triager=TriagerKind.LLM), llm_http_client=llm.client())
     client = client_of(app, raise_server_exceptions=False)

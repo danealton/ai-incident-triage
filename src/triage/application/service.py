@@ -5,7 +5,7 @@ import uuid
 from collections.abc import Generator
 
 from triage.domain import lifecycle
-from triage.domain.errors import IncidentNotFoundError, TriagerError
+from triage.domain.errors import IncidentNotFoundError, ModelError
 from triage.domain.events import Created, Fallback, ServiceEvent
 from triage.domain.models import Incident, IncidentIn, Tenant, TriageResult
 from triage.domain.ports import IncidentRepository, Triager
@@ -46,7 +46,7 @@ class IncidentService:
         """Оценка триажёра, при его отказе — запасного."""
         try:
             return (yield from self._triager.stream(started))
-        except TriagerError as error:
+        except ModelError as error:
             # Только класс ошибки: текст может нести ответ модели (LLM02).
             reason = type(error).__name__
         logger.warning("triager failed, using fallback: %s", reason)

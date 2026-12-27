@@ -13,6 +13,7 @@ from triage.domain.models import Tenant
 from triage.domain.ports import IncidentRepository
 from triage.infrastructure.auth import ApiKey
 from triage.infrastructure.config import Settings
+from triage.infrastructure.llm.chat import ChatModel
 from triage.infrastructure.llm.client import LLMTriager
 from triage.infrastructure.memory import InMemoryIncidentRepository
 from triage.main import create_app
@@ -23,7 +24,7 @@ TEST_KEY = "Test_Client-Key1".ljust(43, "t")
 TEST_TENANT = Tenant("test-tenant")
 TEST_ENTRY = ApiKey(tenant=TEST_TENANT, hash=hashlib.sha256(TEST_KEY.encode()).hexdigest())
 # То же для `TRIAGE_API_KEYS` в окружении и `.env`.
-TEST_API_KEYS = f"[{TEST_ENTRY.model_dump_json()}]"
+TEST_API_KEYS = f"[{TEST_ENTRY.model_dump_json(exclude_none=True)}]"
 AUTH = {"Authorization": f"Bearer {TEST_KEY}"}
 
 
@@ -53,7 +54,7 @@ def llm_triager(
 ) -> LLMTriager:
     """LLM-адаптер на фейке транспорта; сборка — в одном месте, настройки — умолчания `Settings`, история инцидентов пустая."""
     history = InMemoryIncidentRepository() if repository is None else repository
-    return LLMTriager(settings or ExplicitSettings(), history, http_client=http_client, clock=clock)
+    return LLMTriager(ChatModel(settings or ExplicitSettings(), http_client, clock), history)
 
 
 def client_of(app: FastAPI, *, raise_server_exceptions: bool = True) -> TestClient:

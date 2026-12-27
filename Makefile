@@ -1,4 +1,4 @@
-.PHONY: install check check-full lint typecheck boundaries test cov mutants audit secrets nightly docs docs-check dev api-key
+.PHONY: install check check-full lint typecheck boundaries test cov mutants audit secrets nightly docs docs-check dev api-key index
 
 install:
 	uv sync
@@ -80,3 +80,7 @@ TENANT ?= dev
 api-key: export TENANT := $(TENANT)
 api-key:
 	@PYTHONPATH=scripts uv run python -m api_key "$$TENANT"
+
+# Индексы базы знаний: корпус knowledge/ → TRIAGE_KNOWLEDGE_DIR. Нужны .env и сервер эмбеддингов.
+index:
+	@PYTHONPATH=scripts uv run python -m build_index

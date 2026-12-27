@@ -18,7 +18,7 @@ def main(argv: list[str]) -> int:
     except ValueError:
         print(USAGE, file=sys.stderr)
         return 1
-    record = entry.model_dump_json()
+    record = entry.model_dump_json(exclude_none=True)
     print(f"Ключ для {entry.tenant} — передать клиенту, повторно его не показать:\n{key}\n")
     print(f"Ключи уже есть — добавить запись в список TRIAGE_API_KEYS:\n{record}\n")
     print(f"Ключей ещё нет — строка для .env (вторая такая строка молча заменит первую):\nTRIAGE_API_KEYS=[{record}]")

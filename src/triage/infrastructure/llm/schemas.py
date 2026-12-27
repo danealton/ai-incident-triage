@@ -1,4 +1,4 @@
-"""Wire-DTO модели: ответ `LLMTriage` — то, что она обязана вернуть, и аргументы инструментов."""
+"""Wire-DTO модели: ответы `LLMTriage` и `LLMAnswer` — то, что она обязана вернуть, и аргументы инструментов."""
 
 from typing import Annotated, cast
 
@@ -32,6 +32,24 @@ class LLMTriage(BaseModel):
         if RANK[severity] < RANK[declared]:
             raise ValueError(f"severity must not be below the declared {declared}")
         return severity
+
+
+# Ответ базы знаний. Цитата — своя модель, а не доменная: лишнее поле и внутри неё — ошибка.
+# Комментарии, а не docstring — как у `LLMTriage`.
+class LLMCitation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    chunk_id: str
+    quote: str = Field(max_length=300)
+
+
+class LLMAnswer(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reasoning: str = Field(min_length=1, max_length=600)
+    answer: str = Field(min_length=1, max_length=1000)
+    citations: list[LLMCitation] = Field(max_length=5)
+    insufficient_evidence: bool
 
 
 # Аргументы инструментов: категория из перечисления, а не адрес или путь (спека 04, раздел 4.1).

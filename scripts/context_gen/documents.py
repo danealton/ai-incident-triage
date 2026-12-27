@@ -181,16 +181,13 @@ def _packages_section(facts: ProjectFacts) -> list[str]:
         "",
         "## Сторонние пакеты",
         "",
-        "Из `pyproject.toml`; версии — из `uv.lock`.",
+        "Из `pyproject.toml`; ограничения и версии — там же и в `uv.lock`.",
         "",
-        "| Пакет | Группа | Ограничение | Версия | Где используется |",
-        "| :--- | :--- | :--- | :--- | :--- |",
+        "| Пакет | Группа | Где используется |",
+        "| :--- | :--- | :--- |",
     ]
     for package in facts.packages:
-        lines.append(
-            f"| `{package.name}` | {package.group} | `{_escape_cell(package.constraint)}` "
-            f"| {package.version} | {_package_usage(facts, package.name)} |"
-        )
+        lines.append(f"| `{package.name}` | {package.group} | {_package_usage(facts, package.name)} |")
     return lines
 
 

@@ -27,6 +27,9 @@ def fields(message: str) -> tuple[str, dict[str, str]]:
     pairs = PAIR.findall(record["pairs"])
     keys = tuple(key for key, _ in pairs)
     expected = KEYS.get((kind, dict(pairs).get("phase")))
+    if expected and keys[:1] == ("chunk_ids",) and "round" not in expected:
+        # Вызов для базы знаний (спека 06, раздел 8): те же поля, но вместо инцидента — фрагменты; инструментов нет.
+        expected = ("chunk_ids", *expected[1:])
     if keys != expected:
         raise AssertionError(f"keys of {kind!r}: {keys} != closed list {expected}")
     return kind, dict(pairs)

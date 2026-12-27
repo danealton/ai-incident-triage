@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from api_key.issue import main
-from triage.infrastructure.auth import ApiKeys, key_hash
+from triage.infrastructure.auth import ApiKey, ApiKeys, key_hash
 from triage.infrastructure.config import Settings
 
 # Вид `secrets.token_urlsafe(32)`.
@@ -53,9 +53,9 @@ def loaded_keys(directory: Path, text: str) -> ApiKeys:
 def test_printed_env_line_lets_the_key_in(
     tenant: str, directory: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    key, _, variable = issued(tenant, capsys)
+    key, record, variable = issued(tenant, capsys)
 
-    assert loaded_keys(directory, variable).tenant_of(key) == tenant
+    assert loaded_keys(directory, variable).entry_of(key) == ApiKey.model_validate(record)
 
 
 def test_printed_record_extends_existing_list(directory: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -64,7 +64,7 @@ def test_printed_record_extends_existing_list(directory: Path, capsys: pytest.Ca
 
     keys = loaded_keys(directory, VARIABLE + json.dumps([first, second]))
 
-    assert (keys.tenant_of(first_key), keys.tenant_of(second_key)) == ("acme", "globex")
+    assert [keys.entry_of(first_key), keys.entry_of(second_key)] == [ApiKey.model_validate(first), ApiKey.model_validate(second)]
 
 
 def test_each_run_issues_new_key(capsys: pytest.CaptureFixture[str]) -> None:

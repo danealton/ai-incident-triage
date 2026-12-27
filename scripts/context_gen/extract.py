@@ -1,4 +1,4 @@
-"""Сбор фактов о проекте: исходники, pyproject.toml, uv.lock, Makefile."""
+"""Сбор фактов о проекте: исходники, pyproject.toml, Makefile."""
 
 import ast
 import re
@@ -29,7 +29,7 @@ def extract_project(root: Path) -> ProjectFacts:
     return ProjectFacts(
         modules=_modules(root, root / PACKAGE_DIR, source_root=root / SOURCE_ROOT),
         tests=_modules(root, root / TESTS_DIR, source_root=root),
-        packages=_packages(root, project, pyproject.get("dependency-groups", {})),
+        packages=_packages(project, pyproject.get("dependency-groups", {})),
         makefile_tools=makefile_tools,
         requires_python=project.get("requires-python", "—"),
         package_dir=PACKAGE_DIR,
@@ -139,13 +139,7 @@ def _dotted_name(relative: Path) -> str:
     return ".".join(parts)
 
 
-def _packages(
-    root: Path, project: dict[str, Any], dependency_groups: dict[str, list[Any]]
-) -> tuple[PackageFacts, ...]:
-    locked_versions = {
-        package["name"]: package.get("version", "—")
-        for package in _toml(root / "uv.lock").get("package", [])  # pragma: no mutate — смена регистра имени неотличима на ФС macOS
-    }
+def _packages(project: dict[str, Any], dependency_groups: dict[str, list[Any]]) -> tuple[PackageFacts, ...]:
     groups = [("runtime", project.get("dependencies", [])), *dependency_groups.items()]
     packages = []
     for group, requirements in groups:
@@ -155,15 +149,7 @@ def _packages(
             name_match = REQUIREMENT_NAME.match(requirement)
             if name_match is None:
                 raise ValueError(f"не удалось выделить имя пакета: {requirement}")
-            name = name_match.group()
-            packages.append(
-                PackageFacts(
-                    name=name,
-                    group=group,
-                    constraint=requirement[name_match.end() :].strip() or "—",
-                    version=locked_versions.get(name, "—"),
-                )
-            )
+            packages.append(PackageFacts(name=name_match.group(), group=group))
     return tuple(packages)
 
 

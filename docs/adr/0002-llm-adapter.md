@@ -1,6 +1,7 @@
 # ADR-0002: LLM-адаптер
 
-- **Status:** Accepted
+- **Status:** Accepted; breaker стал общим с базой знаний, кадр чужой формы, кроме редких (бэклог),
+  больше не даёт `500` — [ADR-0004](0004-knowledge-base.md), спека 06
 - **Date:** 2026-12-19, спека — [04-llm-api-integration.md](../specs/04-llm-api-integration.md)
 
 ## Context

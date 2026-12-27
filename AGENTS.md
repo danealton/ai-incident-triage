@@ -11,7 +11,8 @@ Week 2: layers (domain / application / infrastructure) with ports for the AI tri
 and the incident repository. Week 3: LLM triager (cloud or Ollama) with structured outputs,
 read-only tools and an SSE endpoint; heuristics are the default and the fallback.
 Before week 4 (spec 05): API keys — every incident request belongs to the tenant that owns the key;
-`/health` and the API docs stay open.
+`/health` and the API docs stay open. Spec 06: knowledge base — `POST /knowledge/ask`, hybrid search over runbooks
+and postmortems, answers with citations checked by code.
 
 ## Codebase context
 
@@ -36,22 +37,26 @@ Module roles come from module docstrings.
 | --- | --- | --- |
 | `src/triage/main.py` | HTTP layer: FastAPI app and routes | Entrypoint |
 | `src/triage/application/service.py` | `IncidentService`: create with triage, get, list, resolve | Use cases |
+| `src/triage/application/knowledge.py` | `KnowledgeService`: access, search, answer, citation check | Use cases |
 | `src/triage/domain/models.py` | Domain entities and DTOs (pydantic) | Core hub |
 | `src/triage/domain/lifecycle.py` | Lifecycle transitions `new → triaging → triaged → resolved` | Domain logic |
-| `src/triage/domain/ports.py` | Ports: `Triager` (AI), `IncidentRepository` | Domain contracts |
+| `src/triage/domain/ports.py` | Ports: `Triager` (AI), `IncidentRepository`, `EmbeddingPort`, `RetrieverPort`, `AnswererPort` | Domain contracts |
 | `src/triage/infrastructure/memory.py` | In-memory `IncidentRepository` adapter | Persistence |
 | `src/triage/infrastructure/heuristic.py` | Rule-based `Triager` adapter, also the fallback | Adapter |
-| `src/triage/infrastructure/llm/client.py` | `LLMTriager`: model calls, tool rounds, validation retry, log records | Adapter |
+| `src/triage/infrastructure/llm/chat.py` | `ChatModel`: model calls, one retry, circuit breaker, log records; one per app, shared by triage and the knowledge base | Adapter |
+| `src/triage/infrastructure/llm/client.py` | `LLMTriager`: tool rounds, answer by schema, triage result | Adapter |
+| `src/triage/infrastructure/llm/answerer.py` | `LLMAnswerer`: knowledge base answer with citations | Adapter |
 | `src/triage/infrastructure/llm/tools.py` | Tool allowlist, argument validation, output truncation | Adapter |
-| `src/triage/infrastructure/auth.py` | `ApiKeys`: API key → tenant, no FastAPI | Adapter |
+| `src/triage/infrastructure/auth.py` | `ApiKeys`: API key → its entry (tenant, services), no FastAPI | Adapter |
 
 ### Architecture decisions
 
 [`docs/adr/`](docs/adr/0001-architecture-and-ai-boundary.md) — ADRs. ADR-0001: layers, the AI port
 (`Triager`) and boundary checks. [ADR-0002](docs/adr/0002-llm-adapter.md): the LLM adapter, the port as
 a stream, two-phase tool calling, breaker, fallback. [ADR-0003](docs/adr/0003-api-keys.md): API keys,
-the tenant from the key, JWT later. Read before changing layers, ports,
-`import-linter` contracts, the LLM adapter or authentication;
+the tenant and the services from the key, JWT later. [ADR-0004](docs/adr/0004-knowledge-base.md): the knowledge base,
+one SQLite file per tenant, citations, no breaker for embeddings. Read before changing layers, ports,
+`import-linter` contracts, the LLM adapter, retrieval or authentication;
 a decision that contradicts an ADR needs a new ADR.
 
 ### Security
@@ -83,7 +88,7 @@ Read it before writing the spec for a new week; remove an item in the PR that do
   application never import web frameworks, LLM SDKs, HTTP clients or DB libraries (list in `pyproject.toml`).
 - `make lint` / `make typecheck` / `make test` / `make docs-check` / `make dev` — individual steps.
 - `make cov` — tests under coverage (branches); fails below 100% for `src/triage`, `scripts/context_gen`,
-  `scripts/commit_msg`, `scripts/audit_ignore` and `scripts/api_key`.
+  `scripts/commit_msg`, `scripts/audit_ignore`, `scripts/api_key` and `scripts/build_index`.
 - `make mutants` — mutation testing (`mutmut`, plus `cosmic-ray` for endpoints and model fields); fails on any surviving mutant.
   Stop Ollama first (also before a push: `make check-full` runs it): some mutants call the default
   `localhost:11434`, and a live model turns a fast refusal into a timeout.
@@ -96,6 +101,8 @@ Read it before writing the spec for a new week; remove an item in the PR that do
 - `make docs` — regenerate `context/` after code changes.
 - `make api-key TENANT=…` — print a new client key and its `TRIAGE_API_KEYS` entry (`scripts/api_key`);
   it never edits `.env`.
+- `make index` — build knowledge base indexes from `knowledge/` into `TRIAGE_KNOWLEDGE_DIR` (`scripts/build_index`);
+  needs `.env` and Ollama with `nomic-embed-text`. No gate depends on it.
 - Prefer `rtk`-wrapped commands to save tokens: `rtk pytest`, `rtk mypy`, `rtk git`, `rtk gh`.
 
 ## Behaviour rules
@@ -151,17 +158,19 @@ Security rules (the threat model explains why):
 - New packages only after a check against slopsquatting: exact name on PyPI, author and
   repository, release age, downloads — and the human's consent. Install with `uv add` only.
 - Never read, print or commit `.env` / `.env.*` (`.env.example` is fine); never hardcode secrets —
-  config goes through `Settings`, keys as `Secret` (one exception: `llm/client.py` reads
+  config goes through `Settings`, keys as `Secret` (one exception: `llm/sdk.py` reads
   `OPENAI_*` only to refuse foreign SDK config, see [conventions.md](context/conventions.md)).
   `.claude/settings.json` denies `Read`/`Edit` of these files; this is one layer, not a
   boundary — shell commands bypass it (the `rtk` hook rewrites `cat`, `grep -r` never names
   the file), so the rule above still applies.
 - No `shell=True`, `eval`/`exec`, `pickle`, `yaml.load` without `SafeLoader`.
-- The tenant comes only from `main.get_tenant` (the API key), never named by the client — body, other
-  headers, query or cookie; no test can enumerate those names, so this rests on that one function.
+- The tenant comes only from the entry found by `main.get_api_key` (the API key), never named by the client — body, other
+  headers, query or cookie; no test can enumerate those names, so this rests on that function and
+  on `get_tenant` and `get_knowledge_access`, which only take the tenant from the entry.
   Every repository read takes the tenant (`Tenant` is a `NewType`: `mypy` catches a missing one).
 - LLM tools are read-only, take no addresses or free-form paths, and come only from the allowlist in
-  `llm/tools.py`; they read only the current incident's tenant. Never log incident text, model answers, tool arguments or tool output.
+  `llm/tools.py`; they read only the current incident's tenant. Never log incident text, model answers, tool arguments or tool output,
+  knowledge base questions or documents.
 - `make check` and CI never call a real model. After changing the prompt or a tool description run the
   service against Ollama by hand: tests do not check their meaning.
 - Never suppress a security finding (`# noqa: S…`, `# nosec`, `--ignore-vuln`, a gitleaks allowlist)
