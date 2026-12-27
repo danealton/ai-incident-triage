@@ -6,11 +6,13 @@ import sqlite3
 import sys
 import tempfile
 from collections.abc import Callable, Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
 import pytest
 from cosmic_ray.testing import run_tests  # type: ignore[import-untyped]
+from cosmic_ray.tools.filters.pragma_no_mutate import PragmaNoMutateFilter  # type: ignore[import-untyped]
 from cosmic_ray.work_db import WorkDB, use_db  # type: ignore[import-untyped]
 from cosmic_ray.work_item import (  # type: ignore[import-untyped]
     MutationSpec,
@@ -91,6 +93,39 @@ def test_main_fails_on_problem(session: Session, capsys: pytest.CaptureFixture[s
 
 ABNORMAL = WorkResult(WorkerOutcome.ABNORMAL, "Connect call failed")
 TIMEOUT = WorkResult(NORMAL, "timeout", KILLED)
+
+
+@pytest.mark.parametrize(
+    ("result", "problem"),
+    [
+        (None, "None, None, ''"),
+        (TIMEOUT, "NORMAL, KILLED, 'timeout'"),
+        (ABNORMAL, "ABNORMAL, None, 'Connect call failed'"),
+        (WorkResult(WorkerOutcome.SKIPPED, "Filtered git"), "SKIPPED, None, 'Filtered git'"),
+    ],
+    ids=["no-result", "timeout", "abnormal", "filtered"],
+)
+def test_main_fails_on_each_kind_of_problem(session: Session, capsys: pytest.CaptureFixture[str], result: Any, problem: str) -> None:
+    code = main([str(session((at(1), FAILED_TEST), (at(2), result)))])
+
+    captured = capsys.readouterr()
+    assert (code, captured.out, captured.err) == (1, "", f"src/a.py:2 core/AddNot #0: {problem}\n")
+
+
+def test_main_prints_problems_of_all_kinds_by_place(session: Session, capsys: pytest.CaptureFixture[str]) -> None:
+    path = session((at(5), None), (at(4), FAILED_TEST), (at(3), TIMEOUT), (at(2), SURVIVED), (at(1), ABNORMAL))
+
+    code = main([str(path)])
+
+    assert (code, capsys.readouterr().err.splitlines()) == (
+        1,
+        [
+            "src/a.py:1 core/AddNot #0: ABNORMAL, None, 'Connect call failed'",
+            "src/a.py:2 core/AddNot #0: NORMAL, SURVIVED, 'pytest exit 0'",
+            "src/a.py:3 core/AddNot #0: NORMAL, KILLED, 'timeout'",
+            "src/a.py:5 core/AddNot #0: None, None, ''",
+        ],
+    )
 
 
 def test_main_fails_on_empty_session_by_relative_path(
@@ -208,6 +243,16 @@ def test_only_normal_worker_counts_even_with_exit_code_of_failed_tests(session: 
     assert found(path) == [f"src/a.py:2 core/AddNot #0: {worker.name}, KILLED, 'pytest exit 1'"]
 
 
+@pytest.mark.parametrize(("worker", "tests"), [("CRASHED", "KILLED"), (None, "KILLED"), ("NORMAL", "CRASHED")])
+def test_unknown_outcome_is_a_problem(session: Session, worker: str | None, tests: str) -> None:
+    path = session((at(1), FAILED_TEST), (at(2), FAILED_TEST))
+    # Нынешний WorkDB таких не запишет: это исходы, которых в cosmic-ray ещё нет.
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute("UPDATE work_results SET worker_outcome = ?, test_outcome = ? WHERE job_id = 'job-1'", (worker, tests))
+
+    assert found(path) == [f"src/a.py:2 core/AddNot #0: {worker}, {tests}, 'pytest exit 1'"]
+
+
 def test_skip_by_pragma_is_no_problem(session: Session) -> None:
     assert found(session((at(1), BY_PRAGMA), (at(2), FAILED_TEST))) == []
 
@@ -223,6 +268,10 @@ def test_session_with_everything_skipped_is_a_problem(session: Session) -> None:
     assert found(session((at(1), BY_PRAGMA), (at(2), BY_PRAGMA))) == NOTHING_KILLED
 
 
+def test_nothing_killed_is_not_added_to_other_problems(session: Session) -> None:
+    assert found(session((at(1), BY_PRAGMA), (at(2), SURVIVED))) == ["src/a.py:2 core/AddNot #0: NORMAL, SURVIVED, 'pytest exit 0'"]
+
+
 def test_missing_session_is_not_created(directory: Path) -> None:
     path = directory / "session.sqlite"
 
@@ -232,9 +281,28 @@ def test_missing_session_is_not_created(directory: Path) -> None:
     assert not path.exists()
 
 
+def test_file_of_another_format_is_an_error(directory: Path) -> None:
+    path = directory / "session.sqlite"
+    path.write_text("not a database, but long enough to have a header " * 10)
+
+    with pytest.raises(sqlite3.DatabaseError):
+        read(path)
+
+
 def test_real_timeout_is_a_problem(session: Session) -> None:
     tests, output = run_tests(f"{shlex.quote(sys.executable)} -c 'import time; time.sleep(60)'", 0.2)
 
     assert found(session((at(1), FAILED_TEST), (at(2), WorkResult(NORMAL, output, tests)))) == [
         "src/a.py:2 core/AddNot #0: NORMAL, KILLED, 'timeout'"
     ]
+
+
+def test_real_pragma_filter_gives_allowed_skip(session: Session, directory: Path) -> None:
+    module = directory / "a.py"
+    module.write_text("w = 0\nx = 1  # pragma: no mutate\ny = 2\nz = 3\n")
+    # Мутация занимает строку из at() и следующую; фильтр смотрит на последнюю.
+    path = session((at(1, str(module)), None), (at(3, str(module)), None))
+    with use_db(path) as db:
+        PragmaNoMutateFilter().filter(db, None)
+
+    assert found(path) == [f"{module}:3 core/AddNot #0: None, None, ''"]
