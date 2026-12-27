@@ -1,6 +1,7 @@
 """Сверка исходов в базе cosmic-ray: всё, что не убито тестами и не пропущено по pragma, — проблема; запуск — make mutants."""
 
 import sqlite3
+import sys
 from contextlib import closing
 from pathlib import Path
 from typing import NamedTuple
@@ -39,4 +40,6 @@ def problems(jobs: list[Job]) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    raise NotImplementedError
+    for problem in problems(read(Path(argv[0]))):
+        print(problem, file=sys.stderr)
+    return 1
