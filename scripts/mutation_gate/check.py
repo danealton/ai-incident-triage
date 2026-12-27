@@ -48,13 +48,14 @@ def read(session: Path) -> list[Job]:
 
 
 def problems(jobs: list[Job]) -> list[str]:
-    if not jobs:
-        return ["ни один мутант не убит"]
-    return [
+    found = [
         f"{job.module}:{job.line} {job.operator} #{job.occurrence}: {job.worker}, {job.tests}, {job.last_line!r}"
         for job in jobs
         if not (job.killed or job.skipped_by_pragma)
     ]
+    if not found and not any(job.killed for job in jobs):
+        return ["ни один мутант не убит"]
+    return found
 
 
 def main(argv: list[str]) -> int:
