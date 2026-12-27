@@ -90,6 +90,17 @@ ABNORMAL = WorkResult(WorkerOutcome.ABNORMAL, "Connect call failed")
 TIMEOUT = WorkResult(NORMAL, "timeout", KILLED)
 
 
+@pytest.mark.parametrize(("killed", "skipped"), [(1, 0), (3, 0)])
+def test_main_prints_counts(session: Session, capsys: pytest.CaptureFixture[str], killed: int, skipped: int) -> None:
+    results = [BY_PRAGMA] * skipped + [FAILED_IMPORT] + [FAILED_TEST] * (killed - 1)
+    path = session(*((at(line), result) for line, result in enumerate(results)))
+
+    code = main([str(path)])
+
+    captured = capsys.readouterr()
+    assert (code, captured.out, captured.err) == (0, f"cosmic-ray: убито {killed}, пропущено по pragma {skipped}\n", "")
+
+
 def run_module(monkeypatch: pytest.MonkeyPatch, path: Path) -> None:
     monkeypatch.setattr(sys, "argv", ["mutation_gate", str(path)])
     runpy.run_module("mutation_gate", run_name="__main__")
