@@ -27,20 +27,24 @@ cov:
 mutants:
 	rm -rf mutants scripts/mutants
 	uv run mutmut run
-	@survivors=$$(uv run mutmut results); test -z "$$survivors" || { echo "$$survivors"; exit 1; }
+	@survivors=$$(uv run mutmut results) && test -z "$$survivors" || { echo "$$survivors"; exit 1; }
 	cd scripts && uv run mutmut run
-	@survivors=$$(cd scripts && uv run mutmut results); test -z "$$survivors" || { echo "$$survivors"; exit 1; }
+	@survivors=$$(cd scripts && uv run mutmut results) && test -z "$$survivors" || { echo "$$survivors"; exit 1; }
 	@# cosmic-ray пишет мутантов прямо в src/: контрольные суммы ловят невосстановленный файл.
 	@# Сверка — в trap той же строки, что и exec: срабатывает и при его падении, и при Ctrl+C.
 	@find src -name '*.py' -exec shasum {} + > mutants/src.sha
 	uv run cosmic-ray init cosmic-ray.toml mutants/cosmic-ray.sqlite
 	uv run cr-filter-pragma mutants/cosmic-ray.sqlite
+	@# Набор, красный и без мутанта, «убил» бы всех: прогон без мутанта — до и после.
+	uv run cosmic-ray baseline cosmic-ray.toml
 	trap 'shasum -c --quiet mutants/src.sha || { echo "cosmic-ray не восстановил src/: git diff src/" >&2; exit 1; }' EXIT; \
 	trap 'exit 130' INT TERM; \
 	uv run cosmic-ray exec cosmic-ray.toml mutants/cosmic-ray.sqlite
-	@# Не cr-rate --fail-over 0: порог 0 там ложен и проверка не срабатывает.
-	@uv run cr-report mutants/cosmic-ray.sqlite | grep -q "^surviving mutants: 0 " \
-		|| { uv run cr-report --surviving-only --show-diff mutants/cosmic-ray.sqlite; exit 1; }
+	uv run cosmic-ray baseline cosmic-ray.toml
+	@# Не cr-report и не cr-rate: они считают убитым всё, что не выжило, — и непроверенное тоже.
+	@PYTHONPATH=scripts uv run python -m mutation_gate mutants/cosmic-ray.sqlite \
+		|| { uv run cr-report --surviving-only --show-diff mutants/cosmic-ray.sqlite; \
+		echo "cosmic-ray: проверены не все мутанты или есть выжившие — список выше" >&2; exit 1; }
 
 # Уязвимости зависимостей из uv.lock (с хешами); ходит в сеть — не на коммит.
 audit:
