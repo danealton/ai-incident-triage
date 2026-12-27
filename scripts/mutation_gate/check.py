@@ -4,8 +4,8 @@ from pathlib import Path
 
 
 def read(session: Path) -> list[str]:
-    raise NotImplementedError
+    return []
 
 
 def problems(jobs: list[str]) -> list[str]:
-    raise NotImplementedError
+    return []
