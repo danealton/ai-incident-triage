@@ -36,7 +36,8 @@ class Job(NamedTuple):
 
     @property
     def skipped_by_pragma(self) -> bool:
-        return self.worker == "SKIPPED" and self.tests is None
+        # Остальные фильтры cosmic-ray пишут в output свою причину.
+        return self.worker == "SKIPPED" and self.output is None
 
 
 def read(session: Path) -> list[Job]:
