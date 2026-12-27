@@ -40,6 +40,11 @@ def problems(jobs: list[Job]) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    for problem in problems(read(Path(argv[0]))):
+    jobs = read(Path(argv[0]))
+    found = problems(jobs)
+    for problem in found:
         print(problem, file=sys.stderr)
-    return 1
+    if found:
+        return 1
+    print(f"cosmic-ray: убито {len(jobs)}, пропущено по pragma 0")
+    return 0
