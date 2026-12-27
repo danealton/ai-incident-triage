@@ -6,9 +6,10 @@ from contextlib import closing
 from pathlib import Path
 from typing import NamedTuple
 
+# LEFT JOIN: задание без результата или без описания мутации — тоже проблема, а не пустое место.
 QUERY = """
     SELECT module_path, start_pos_row, operator_name, occurrence, worker_outcome, test_outcome, output
-    FROM work_items JOIN mutation_specs USING (job_id) JOIN work_results USING (job_id)
+    FROM work_items LEFT JOIN mutation_specs USING (job_id) LEFT JOIN work_results USING (job_id)
     ORDER BY module_path, start_pos_row, operator_name, occurrence
 """
 
@@ -36,7 +37,7 @@ def problems(jobs: list[Job]) -> list[str]:
     return [
         f"{job.module}:{job.line} {job.operator} #{job.occurrence}: {job.worker}, {job.tests}, {job.last_line!r}"
         for job in jobs
-        if job.tests == "SURVIVED"
+        if job.tests == "SURVIVED" or job.worker is None
     ]
 
 
