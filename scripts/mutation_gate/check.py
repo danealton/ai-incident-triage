@@ -6,6 +6,9 @@ from contextlib import closing
 from pathlib import Path
 from typing import NamedTuple
 
+# Код возврата pytest дописывает test-command из cosmic-ray.toml: 1 — упал тест, 4 — мутант не импортируется.
+# Метки нет у таймаута и у сбоя uv, другой код — у сбоя самого запуска: cosmic-ray и их считает убитыми.
+KILLED_BY_TESTS = {"pytest exit 1", "pytest exit 4"}
 # LEFT JOIN: задание без результата или без описания мутации — тоже проблема, а не пустое место.
 QUERY = """
     SELECT module_path, start_pos_row, operator_name, occurrence, worker_outcome, test_outcome, output
@@ -41,7 +44,7 @@ def problems(jobs: list[Job]) -> list[str]:
     return [
         f"{job.module}:{job.line} {job.operator} #{job.occurrence}: {job.worker}, {job.tests}, {job.last_line!r}"
         for job in jobs
-        if job.tests == "SURVIVED" or job.worker is None
+        if job.tests == "SURVIVED" or job.worker is None or (job.tests == "KILLED" and job.last_line not in KILLED_BY_TESTS)
     ]
 
 
