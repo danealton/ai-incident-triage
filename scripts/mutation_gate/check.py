@@ -32,7 +32,7 @@ class Job(NamedTuple):
 
     @property
     def killed(self) -> bool:
-        return self.tests == "KILLED" and self.last_line in KILLED_BY_TESTS
+        return (self.worker, self.tests) == ("NORMAL", "KILLED") and self.last_line in KILLED_BY_TESTS
 
 
 def read(session: Path) -> list[Job]:
