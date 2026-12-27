@@ -128,3 +128,17 @@ def test_module_exits_with_code_of_main(
 def test_module_does_not_hide_missing_session(directory: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(sqlite3.OperationalError):
         run_module(monkeypatch, directory / "session.sqlite")
+
+
+def test_problems_are_sorted_by_place(session: Session) -> None:
+    places = [
+        at(1, "src/a.py", "core/AddNot", 2),
+        at(1, "src/a.py", "core/AddNot", 10),
+        at(1, "src/a.py", "core/NumberReplacer", 0),
+        at(9, "src/a.py", "core/AddNot", 0),
+        at(10, "src/a.py", "core/AddNot", 0),
+        at(1, "src/b.py", "core/AddNot", 0),
+    ]
+    path = session(*((place, SURVIVED) for place in reversed(places)))
+
+    assert [line.split(": ")[0] for line in found(path)] == [f"{module}:{line} {operator} #{number}" for module, line, operator, number in places]
