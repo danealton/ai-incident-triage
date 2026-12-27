@@ -219,6 +219,10 @@ def test_skip_for_another_reason_is_a_problem(session: Session, reason: str) -> 
     assert found(path) == [f"src/a.py:2 core/AddNot #0: SKIPPED, None, {reason!r}"]
 
 
+def test_session_with_everything_skipped_is_a_problem(session: Session) -> None:
+    assert found(session((at(1), BY_PRAGMA), (at(2), BY_PRAGMA))) == NOTHING_KILLED
+
+
 def test_missing_session_is_not_created(directory: Path) -> None:
     path = directory / "session.sqlite"
 
