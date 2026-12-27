@@ -67,6 +67,12 @@ def test_mutants_killed_by_tests_are_no_problem(session: Session) -> None:
     assert found(session((at(1), FAILED_TEST), (at(2), FAILED_IMPORT))) == []
 
 
+def test_survivor_is_reported_with_its_place(session: Session) -> None:
+    path = session((at(1), FAILED_TEST), (at(7, "src/b.py", "core/NumberReplacer", 3), SURVIVED), (at(9), FAILED_TEST))
+
+    assert found(path) == ["src/b.py:7 core/NumberReplacer #3: NORMAL, SURVIVED, 'pytest exit 0'"]
+
+
 ABNORMAL = WorkResult(WorkerOutcome.ABNORMAL, "Connect call failed")
 TIMEOUT = WorkResult(NORMAL, "timeout", KILLED)
 
