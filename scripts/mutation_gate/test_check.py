@@ -19,7 +19,7 @@ from cosmic_ray.work_item import (
     TestOutcome as Outcome,  # иначе pytest примет его за класс тестов
 )
 
-from mutation_gate.check import problems, read
+from mutation_gate.check import main, problems, read
 
 NORMAL, KILLED = WorkerOutcome.NORMAL, Outcome.KILLED
 FAILED_TEST = WorkResult(NORMAL, "FAILED tests/test_a.py::test_a\npytest exit 1\n", KILLED)
@@ -71,6 +71,19 @@ def test_survivor_is_reported_with_its_place(session: Session) -> None:
     path = session((at(1), FAILED_TEST), (at(7, "src/b.py", "core/NumberReplacer", 3), SURVIVED), (at(9), FAILED_TEST))
 
     assert found(path) == ["src/b.py:7 core/NumberReplacer #3: NORMAL, SURVIVED, 'pytest exit 0'"]
+
+
+def test_main_fails_on_problem(session: Session, capsys: pytest.CaptureFixture[str]) -> None:
+    path = session((at(1), FAILED_TEST), (at(9), SURVIVED), (at(10), SURVIVED))
+
+    code = main([str(path)])
+
+    captured = capsys.readouterr()
+    assert (code, captured.out, captured.err) == (
+        1,
+        "",
+        "src/a.py:9 core/AddNot #0: NORMAL, SURVIVED, 'pytest exit 0'\nsrc/a.py:10 core/AddNot #0: NORMAL, SURVIVED, 'pytest exit 0'\n",
+    )
 
 
 ABNORMAL = WorkResult(WorkerOutcome.ABNORMAL, "Connect call failed")

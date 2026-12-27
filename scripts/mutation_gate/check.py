@@ -36,3 +36,7 @@ def problems(jobs: list[Job]) -> list[str]:
         for job in jobs
         if job.tests == "SURVIVED"
     ]
+
+
+def main(argv: list[str]) -> int:
+    raise NotImplementedError
