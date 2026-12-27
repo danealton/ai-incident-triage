@@ -91,6 +91,18 @@ ABNORMAL = WorkResult(WorkerOutcome.ABNORMAL, "Connect call failed")
 TIMEOUT = WorkResult(NORMAL, "timeout", KILLED)
 
 
+def test_main_fails_on_empty_session_by_relative_path(
+    session: Session, directory: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    session()
+    monkeypatch.chdir(directory)
+
+    code = main(["session.sqlite"])
+
+    captured = capsys.readouterr()
+    assert (code, captured.out, captured.err) == (1, "", "ни один мутант не убит\n")
+
+
 @pytest.mark.parametrize(("killed", "skipped"), [(1, 0), (3, 0)])
 def test_main_prints_counts(session: Session, capsys: pytest.CaptureFixture[str], killed: int, skipped: int) -> None:
     results = [BY_PRAGMA] * skipped + [FAILED_IMPORT] + [FAILED_TEST] * (killed - 1)
@@ -154,3 +166,7 @@ def test_job_without_mutation_is_a_problem(session: Session) -> None:
         db.add_work_item(WorkItem(job_id="empty", mutations=()))
 
     assert found(path) == ["None:None None #None: None, None, ''"]
+
+
+def test_empty_session_is_a_problem(session: Session) -> None:
+    assert found(session()) == NOTHING_KILLED
