@@ -329,6 +329,65 @@ def test_failed_calls_of_any_step_do_not_stop_run_before_destructive_call() -> N
     ]
 
 
+# Второй предел больше умолчания; там же все вызовы неудачны.
+@pytest.mark.parametrize(("limit", "failing"), [(1, set()), (8, {"look", "find"})])
+def test_run_stops_at_step_limit(limit: int, failing: set[str]) -> None:
+    queries = [f"query {number}" for number in range(limit)]
+    # Дальше предела — готовый ответ: без предохранителя запуск закончился бы им.
+    steps = [
+        calling(
+            "Looking.",
+            70,
+            look(f"look-{query}", query),
+            find(f"find-{query}", query),
+            ToolCall(id=f"grep-{query}", name="grep", arguments={"query": query}),
+        )
+        for query in queries
+    ]
+    llm = FakeAgentModel(*steps, final(ANSWER, 301))
+    tools = FakeTools(LOOK, FIND)
+    tools.failing = failing
+
+    result = AgentRunner(llm, tools, max_steps=limit).run(INSTRUCTIONS, GOAL)
+
+    # Вызовы последнего шага исполнены и записаны.
+    assert result == AgentResult(
+        stop_reason=StopReason.MAX_STEPS_REACHED,
+        answer=None,
+        step_count=limit,
+        total_tokens=70 * limit,
+        tool_calls=[
+            ToolRecord(name=name, arguments={"query": query}, ok=name != "grep" and not failing)
+            for query in queries
+            for name in ("look", "find", "grep")
+        ],
+    )
+    assert tools.executed == [(name, {"query": query}) for query in queries for name in ("look", "find")]
+    # Последний запрос — как все: те же инструменты, история без добавок.
+    requests = [(len(messages), specs) for messages, specs in llm.requests]
+    assert requests == [(2 + 4 * number, [LOOK, FIND]) for number in range(limit)]
+
+
+def test_step_limit_is_six_by_default() -> None:
+    steps = [calling("", 70, look(f"call-{number}", f"query {number}")) for number in range(6)]
+    llm = FakeAgentModel(*steps, final(ANSWER, 301))
+
+    result = AgentRunner(llm, FakeTools(LOOK)).run(INSTRUCTIONS, GOAL)
+
+    assert (result.stop_reason, result.step_count) == (StopReason.MAX_STEPS_REACHED, 6)
+
+
+def test_step_limit_is_the_same_for_every_run() -> None:
+    steps = [calling("", 70, look(f"call-{number}", f"query {number}")) for number in range(4)]
+    # Два готовых ответа: без предела каждый запуск закончился бы своим.
+    llm = FakeAgentModel(*steps, final(ANSWER, 301), final(ANSWER, 301))
+    runner = AgentRunner(llm, FakeTools(LOOK), max_steps=2)
+
+    results = [runner.run(INSTRUCTIONS, GOAL) for _ in range(2)]
+
+    assert [(result.stop_reason, result.step_count) for result in results] == [(StopReason.MAX_STEPS_REACHED, 2)] * 2
+
+
 def test_tool_spec_must_say_whether_it_is_destructive() -> None:
     with pytest.raises(ValidationError) as caught:
         ToolSpec.model_validate({"name": "look", "description": "Find documents.", "parameters": {}})

@@ -16,14 +16,14 @@
 
 ### Классы
 
-- **`class AgentRunner`** (L20) — Ведёт запуск агента через порты модели и инструментов.
+- **`class AgentRunner`** (L20) — Ведёт запуск агента через порты модели и инструментов; `max_steps` — предел ответов модели, от 1.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `AgentRunner.__init__` | `__init__(self, llm: LLMPort, tools: ToolExecutorPort) -> None` | — | L23 |
-| `AgentRunner.run` | `run(self, instructions: str, goal: str) -> AgentResult` | — | L27 |
+| `AgentRunner.__init__` | `__init__(self, llm: LLMPort, tools: ToolExecutorPort, max_steps: int=6) -> None` | — | L23 |
+| `AgentRunner.run` | `run(self, instructions: str, goal: str) -> AgentResult` | — | L28 |
 
 ## `triage.application.knowledge` — [src/triage/application/knowledge.py](../src/triage/application/knowledge.py)
 
@@ -97,18 +97,19 @@
   - `total_tokens: int`
 - **`class StopReason(StrEnum)`** (L70)
   - `COMPLETED = 'completed'`
+  - `MAX_STEPS_REACHED = 'max_steps_reached'`
   - `AWAITING_APPROVAL = 'awaiting_approval'`
-- **`class ToolRecord(BaseModel)`** (L75) — Вызов в итоге запуска, без вывода; `ok` — инструмент исполнен и не вернул ошибку.
+- **`class ToolRecord(BaseModel)`** (L76) — Вызов в итоге запуска, без вывода; `ok` — инструмент исполнен и не вернул ошибку.
   - `name: str`
   - `arguments: dict[str, Any]`
   - `ok: bool`
-- **`class AgentState(BaseModel)`** (L83) — Ход одного запуска; `messages` — всё после задания.
+- **`class AgentState(BaseModel)`** (L84) — Ход одного запуска; `messages` — всё после задания.
   - `goal: str`
   - `messages: list[AgentMessage] = []`
   - `step_count: int = 0`
   - `total_tokens: int = 0`
   - `tool_calls: list[ToolRecord] = []`
-- **`class AgentResult(BaseModel)`** (L93) — Итог запуска; `step_count` — ответы модели.
+- **`class AgentResult(BaseModel)`** (L94) — Итог запуска; `step_count` — ответы модели.
   - `stop_reason: StopReason`
   - `answer: str | None`
   - `step_count: int`
