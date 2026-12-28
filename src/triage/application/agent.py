@@ -1,6 +1,6 @@
 """Агент: цикл запросов к модели с инструментами."""
 
-from triage.domain.agent import AgentResult, StopReason
+from triage.domain.agent import AgentResult, StopReason, SystemMessage, UserMessage
 from triage.domain.ports import LLMPort, ToolExecutorPort
 
 
@@ -13,4 +13,12 @@ class AgentRunner:
 
     def run(self, instructions: str, goal: str) -> AgentResult:
         """`instructions` — доверенные указания, `goal` — задание с недоверенным текстом: это разные сообщения."""
-        return AgentResult(stop_reason=StopReason.COMPLETED, answer="", step_count=0, total_tokens=0)
+        reply = self._llm.generate(
+            [SystemMessage(content=instructions), UserMessage(content=goal)], self._tools.list_tools()
+        )
+        return AgentResult(
+            stop_reason=StopReason.COMPLETED,
+            answer=reply.content,
+            step_count=1,
+            total_tokens=reply.total_tokens,
+        )

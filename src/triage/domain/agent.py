@@ -35,7 +35,7 @@ class UserMessage(BaseModel):
     content: str
 
 
-type AgentMessage = SystemMessage | UserMessage
+type AgentMessage = SystemMessage | UserMessage  # pragma: no mutate — до первого чтения псевдоним не вычисляется
 
 
 class LLMReply(BaseModel):
