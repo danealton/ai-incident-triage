@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from cosmic_ray.work_db import WorkDB, use_db  # type: ignore[import-untyped]
 from cosmic_ray.work_item import MutationSpec, WorkerOutcome, WorkItem, WorkResult  # type: ignore[import-untyped]
+from mutation_gate.check import main as gate
 
 from mutation_part.split import main, split
 
@@ -50,6 +51,18 @@ def pending(path: Path) -> list[Key]:
     """Что прогонит `cosmic-ray exec`. Список, а не множество: повтор тоже виден."""
     with use_db(path) as db:
         return places(db.pending_work_items)
+
+
+def dump(path: Path) -> list[str]:
+    with closing(sqlite3.connect(path)) as connection:
+        return list(connection.iterdump())
+
+
+def part(path: Path, keys: list[Key], index: int, total: int) -> list[Key]:
+    path.unlink(missing_ok=True)
+    write(path, keys)
+    split(path, index, total)
+    return pending(path)
 
 
 @pytest.mark.parametrize(
@@ -115,3 +128,52 @@ def test_module_splits_session_from_command_line(path: Path, monkeypatch: pytest
         runpy.run_module("mutation_part", run_name="__main__")
 
     assert (caught.value.code, pending(path)) == (0, [A2, A_NUMBER])
+
+
+# Дальше — защитные: зелёные с первого запуска, силу доказывает протокол красноты.
+
+
+@pytest.mark.parametrize("total", [1, 2, 3, 5, 7])
+def test_parts_together_give_the_whole_list_once(path: Path, total: int) -> None:
+    parts = [part(path, SHUFFLED, index, total) for index in range(total)]
+
+    sizes = [len(own) for own in parts]
+    assert (sorted(key for own in parts for key in own), max(sizes) - min(sizes) <= 1) == (ORDER, True)
+
+
+# Чужих двое, строк пять: четыре остаются перед вторым удалением.
+@pytest.mark.parametrize(
+    "trigger",
+    [
+        "BEFORE DELETE ON mutation_specs WHEN (SELECT count(*) FROM mutation_specs) = 4",
+        "BEFORE DELETE ON work_items WHEN (SELECT count(*) FROM work_items) = 4",
+    ],
+    ids=["mutation_specs", "work_items"],
+)
+def test_failed_split_leaves_session_as_it_was(path: Path, trigger: str) -> None:
+    write(path, SHUFFLED)
+    with closing(sqlite3.connect(path)) as connection, connection:
+        connection.execute(f"CREATE TRIGGER fail {trigger} BEGIN SELECT RAISE(ABORT, 'stop'); END")
+    before = dump(path)
+
+    with pytest.raises(sqlite3.IntegrityError, match="stop"):
+        split(path, 0, 2)
+
+    assert dump(path) == before
+
+
+def test_single_part_changes_nothing(path: Path) -> None:
+    write(path, SHUFFLED, done=(A2,))
+    before = dump(path)
+
+    split(path, 0, 1)
+
+    assert dump(path) == before
+
+
+def test_part_out_of_range_fails_the_gate(path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    write(path, SHUFFLED, done=(A2,))
+
+    split(path, 2, 2)
+
+    assert (gate([str(path)]), capsys.readouterr().err) == (1, "ни один мутант не убит\n")
