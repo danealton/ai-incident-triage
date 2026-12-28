@@ -1,7 +1,9 @@
 """База — настоящая, из `cosmic_ray`: смена схемы при обновлении пакета роняет тесты."""
 
+import sqlite3
 import tempfile
 from collections.abc import Iterable, Iterator
+from contextlib import closing
 from pathlib import Path
 from typing import Any
 
@@ -58,3 +60,14 @@ def test_part_keeps_every_nth_mutant_by_place(path: Path, index: int, total: int
     split(path, index, total)
 
     assert pending(path) == own
+
+
+def test_mutants_of_other_parts_leave_no_rows(path: Path) -> None:
+    # Описание без задания не видят ни exec, ни mutation_gate.
+    write(path, SHUFFLED)
+
+    split(path, 1, 2)
+
+    with closing(sqlite3.connect(path)) as connection:
+        jobs = [sorted(connection.execute(query)) for query in ("SELECT job_id FROM work_items", "SELECT job_id FROM mutation_specs")]
+    assert jobs == [[("job-2",), ("job-4",)]] * 2
