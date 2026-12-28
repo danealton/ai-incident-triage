@@ -37,6 +37,8 @@ mutmut:
 	@survivors=$$(cd scripts && uv run mutmut results) && test -z "$$survivors" || { echo "$$survivors"; exit 1; }
 
 cosmic-ray:
+	rm -rf mutants
+	mkdir -p mutants
 	@# cosmic-ray пишет мутантов прямо в src/: контрольные суммы ловят невосстановленный файл.
 	@# Сверка — в trap той же строки, что и exec: срабатывает и при его падении, и при Ctrl+C.
 	@find src -name '*.py' -exec shasum {} + > mutants/src.sha
