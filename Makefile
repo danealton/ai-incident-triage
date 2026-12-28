@@ -1,4 +1,4 @@
-.PHONY: install check check-push check-full lint typecheck boundaries test cov mutants audit secrets nightly docs docs-check dev api-key index
+.PHONY: install check check-push check-full lint typecheck boundaries test cov mutants mutmut cosmic-ray audit secrets nightly docs docs-check dev api-key index
 
 install:
 	uv sync
@@ -22,19 +22,37 @@ cov:
 	uv run coverage run -m pytest
 	uv run coverage report
 
+# Все мутации. Вызовы по порядку, а не зависимости: с make -j cosmic-ray менял бы src/, пока его копирует mutmut.
+# Часть задана явно: make mutants PARTS=8 передал бы её дальше и проверил бы только долю.
+mutants:
+	$(MAKE) mutmut
+	$(MAKE) cosmic-ray PART=0 PARTS=1
+
 # Кэш mutants/ удаляется: у mutmut нет полного перезапуска, а выжившие из кэша
 # могут не перепроверяться. mutmut results печатает только неубитых мутантов.
-mutants:
+mutmut:
 	rm -rf mutants scripts/mutants
 	uv run mutmut run
 	@survivors=$$(uv run mutmut results) && test -z "$$survivors" || { echo "$$survivors"; exit 1; }
 	cd scripts && uv run mutmut run
 	@survivors=$$(cd scripts && uv run mutmut results) && test -z "$$survivors" || { echo "$$survivors"; exit 1; }
+
+# В CI мутанты разделены: PART — номер части с нуля, PARTS — их число. Без ?=: переменная окружения урезала бы гейт молча.
+PART = 0
+PARTS = 1
+cosmic-ray:
+	rm -rf mutants
+	mkdir -p mutants
+	@# test-command ищет байткод в mutants/pycache, но сам не пишет: без этого шага библиотеки компилирует каждый мутант.
+	@# Только .venv: .pyc из src/ устарел бы вместе с мутантом.
+	PYTHONPYCACHEPREFIX=mutants/pycache uv run python -m compileall -q -j 0 .venv
 	@# cosmic-ray пишет мутантов прямо в src/: контрольные суммы ловят невосстановленный файл.
 	@# Сверка — в trap той же строки, что и exec: срабатывает и при его падении, и при Ctrl+C.
 	@find src -name '*.py' -exec shasum {} + > mutants/src.sha
 	uv run cosmic-ray init cosmic-ray.toml mutants/cosmic-ray.sqlite
 	uv run cr-filter-pragma mutants/cosmic-ray.sqlite
+	@# После фильтра: пропуски по pragma иначе перекосили бы части.
+	@PYTHONPATH=scripts uv run python -m mutation_part mutants/cosmic-ray.sqlite $(PART) $(PARTS)
 	@# Набор, красный и без мутанта, «убил» бы всех: прогон без мутанта — до и после.
 	uv run cosmic-ray baseline cosmic-ray.toml
 	trap 'shasum -c --quiet mutants/src.sha || { echo "cosmic-ray не восстановил src/: git diff src/" >&2; exit 1; }' EXIT; \
@@ -73,10 +91,10 @@ docs-check:
 # Быстрый гейт — перед каждым коммитом.
 check: lint typecheck boundaries cov docs-check
 
-# Перед пушем (хук pre-push) и в CI на main.
+# Перед пушем (хук pre-push) и в CI: на PR и на main.
 check-push: check audit secrets
 
-# Полный гейт, с мутациями, — в CI на каждый PR; локально — по желанию.
+# Полный гейт, с мутациями; локально — по желанию. CI на каждый PR гоняет то же отдельными заданиями.
 check-full: check-push mutants
 
 dev:

@@ -82,17 +82,22 @@ Read it before writing the spec for a new week; remove an item in the PR that do
   (the only exception is a TDD red commit, see Git workflow).
 - `make check-push` — `make check` + dependency audit + secrets scan of git history. **Must pass before every push**:
   the `pre-push` hook runs it; CI runs it on every push to `main`.
-- `make check-full` — `make check-push` + mutation testing, about an hour. CI runs it on every PR (`.github/workflows/check.yml`);
-  its job `check` is a required status check on `main`, and the branch must be up to date. Locally it is optional.
+- `make check-full` — `make check-push` + mutation testing, about an hour. Locally it is optional: CI runs the same on every PR as
+  parallel jobs (`.github/workflows/check.yml`) — `fast` (`make check-push`), `mutmut`, `cosmic-ray` in 10 parts. The job `check` passes only
+  if all of them did; it is a required status check on `main`, and the branch must be up to date. A new job goes into its `needs`
+  and its comparison; `tests/test_ci_workflow.py` pins jobs, commands and conditions,
+  but not action SHAs, the `gitleaks` install script, exact timeouts or the number of parts.
 - `make boundaries` — `lint-imports`: layer contracts from `pyproject.toml`. Layers `main` → `infrastructure` →
   `application` → `domain`, exhaustive: every new module in `triage` must belong to a layer. Domain and
   application never import web frameworks, LLM SDKs, HTTP clients or DB libraries (list in `pyproject.toml`).
 - `make lint` / `make typecheck` / `make test` / `make docs-check` / `make dev` — individual steps.
 - `make cov` — tests under coverage (branches); fails below 100% for `src/triage`, `scripts/context_gen`,
-  `scripts/commit_msg`, `scripts/audit_ignore`, `scripts/api_key`, `scripts/build_index` and `scripts/mutation_gate`.
-- `make mutants` — mutation testing (`mutmut`, plus `cosmic-ray` for endpoints and model fields); fails on any surviving mutant
+  `scripts/commit_msg`, `scripts/audit_ignore`, `scripts/api_key`, `scripts/build_index`, `scripts/mutation_gate` and `scripts/mutation_part`.
+- `make mutants` — mutation testing: `make mutmut`, then `make cosmic-ray` (endpoints and model fields); fails on any surviving mutant
   and on any `cosmic-ray` mutant that was not really tested: no result, a timeout, a dead worker, a broken test command (`scripts/mutation_gate`).
   Stop Ollama first: some mutants call the default `localhost:11434`, and a live model turns a fast refusal into a timeout.
+  `make cosmic-ray PART=3 PARTS=10` tests one part, numbered from 0 (`scripts/mutation_part`) — it repeats a failed CI part,
+  it is not the gate. The log counts from 1: «часть 4 из 10» is `PART=3`.
   A mutant that loops forever: bound the loop, or `# pragma: no mutate` with a reason.
 - `make audit` — `pip-audit` over `uv.lock` (needs network); exceptions come from
   `.pip-audit-ignore` (`scripts/audit_ignore`). `make secrets` — `gitleaks` over the whole
@@ -182,8 +187,8 @@ Security rules (the threat model explains why):
 
 - Destructive commands (`rm -rf`, `git push --force`, `DROP TABLE`, `git reset --hard`)
   require explicit user confirmation — the global Claude Code settings enforce an `ask` prompt.
-  Exception: `make mutants` deletes its own gitignored `mutants` cache directories (in the root
-  and in `scripts`) without asking — a fresh run is what makes the gate honest.
+  Exception: `make mutants`, `make mutmut` and `make cosmic-ray` delete their own gitignored `mutants` cache directories (in the root
+  and, except for `cosmic-ray`, in `scripts`) without asking — a fresh run is what makes the gate honest.
 
 ## Memory
 
