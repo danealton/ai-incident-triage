@@ -71,3 +71,15 @@ def test_mutants_of_other_parts_leave_no_rows(path: Path) -> None:
     with closing(sqlite3.connect(path)) as connection:
         jobs = [sorted(connection.execute(query)) for query in ("SELECT job_id FROM work_items", "SELECT job_id FROM mutation_specs")]
     assert jobs == [[("job-2",), ("job-4",)]] * 2
+
+
+@pytest.mark.parametrize("outcome", [WorkerOutcome.SKIPPED, WorkerOutcome.NORMAL])
+@pytest.mark.parametrize(("index", "own"), [(0, [A0, A_NUMBER]), (1, [A10])])
+def test_mutants_with_result_stay_in_every_part_and_do_not_shift_it(path: Path, index: int, own: list[Key], outcome: Any) -> None:
+    write(path, SHUFFLED, done=(A2, B0), outcome=outcome)
+
+    split(path, index, 2)
+
+    with use_db(path) as db:
+        done = places(item for item, _ in db.completed_work_items)
+    assert (pending(path), done) == (own, [A2, B0])
