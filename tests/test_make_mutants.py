@@ -1,4 +1,4 @@
-"""Рецепт `make mutants`: порядок шагов и отказ на каждом. Вне мутаций: подпроцесс `make`."""
+"""Рецепты `make mutants`, `mutmut` и `cosmic-ray`: порядок шагов и отказ на каждом. Вне мутаций: подпроцесс `make`."""
 
 import os
 import shutil
@@ -16,7 +16,6 @@ ROOT = Path(__file__).parent.parent
 FAKE_UV = """#!/bin/sh
 root="$FAKE_ROOT"
 echo "${PWD#"$root"}|$PYTHONPATH|$*" >> "$root/calls"
-mkdir -p "$root/mutants"
 number=$(wc -l < "$root/calls" | tr -d ' ')
 if [ -f "$root/step-$number" ]; then . "$root/step-$number"; fi
 """
@@ -24,11 +23,13 @@ FAKE_PYTEST = """#!/bin/sh
 echo out
 exit "$FAKE_CODE"
 """
-CALLS = [
+MUTMUT = [
     "||run mutmut run",
     "||run mutmut results",
     "/scripts||run mutmut run",
     "/scripts||run mutmut results",
+]
+COSMIC_RAY = [
     "||run cosmic-ray init cosmic-ray.toml mutants/cosmic-ray.sqlite",
     "||run cr-filter-pragma mutants/cosmic-ray.sqlite",
     "||run cosmic-ray baseline cosmic-ray.toml",
@@ -36,8 +37,9 @@ CALLS = [
     "||run cosmic-ray baseline cosmic-ray.toml",
     "|scripts|run python -m mutation_gate mutants/cosmic-ray.sqlite",
 ]
+CALLS = MUTMUT + COSMIC_RAY
 SHOW_SURVIVORS = "||run cr-report --surviving-only --show-diff mutants/cosmic-ray.sqlite"
-EXEC = 8
+EXEC = CALLS.index("||run cosmic-ray exec cosmic-ray.toml mutants/cosmic-ray.sqlite") + 1
 
 
 @pytest.fixture(scope="module")
@@ -65,15 +67,17 @@ def project(programs: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
         yield root
 
 
-def make_mutants(project: Path) -> tuple[int, list[str], str]:
+def run_make(project: Path, *arguments: str) -> tuple[int, list[str], str]:
     """Код возврата, вызовы uv и весь вывод. Без переменных внешнего `make`: тесты сами идут под `make check`."""
-    environment = {name: value for name, value in os.environ.items() if name not in {"MAKEFLAGS", "MAKELEVEL", "MFLAGS", "PYTHONPATH"}}
+    outer = {"MAKEFLAGS", "MAKELEVEL", "MFLAGS", "PYTHONPATH"}
+    environment = {name: value for name, value in os.environ.items() if name not in outer}
     make = shutil.which("make")
     assert make is not None
     result = subprocess.run(  # noqa: S603 — команда и аргументы заданы тестом
-        [make, "--no-print-directory", "mutants"], cwd=project, env=environment, capture_output=True, text=True, check=False
+        [make, "--no-print-directory", *arguments], cwd=project, env=environment, capture_output=True, text=True, check=False
     )
-    return result.returncode, (project / "calls").read_text().splitlines(), result.stdout + result.stderr
+    calls = project / "calls"
+    return result.returncode, calls.read_text().splitlines() if calls.exists() else [], result.stdout + result.stderr
 
 
 def restored(output: str) -> bool:
@@ -81,29 +85,40 @@ def restored(output: str) -> bool:
     return not any(line.startswith("cosmic-ray не восстановил src/") for line in output.splitlines())
 
 
-def test_steps_go_in_order(project: Path) -> None:
-    code, calls, output = make_mutants(project)
+@pytest.mark.parametrize(
+    ("arguments", "steps"),
+    [
+        (["mutants"], CALLS),
+        (["mutmut"], MUTMUT),
+        (["cosmic-ray"], COSMIC_RAY),
+    ],
+    ids=["mutants", "mutmut", "cosmic-ray"],
+)
+def test_steps_go_in_order(project: Path, arguments: list[str], steps: list[str]) -> None:
+    code, calls, output = run_make(project, *arguments)
 
-    assert (code, calls, restored(output)) == (0, CALLS, True)
+    assert (code, calls, restored(output)) == (0, steps, True)
 
 
-def test_cache_of_previous_run_is_removed(project: Path) -> None:
-    # Выжившие из кэша mutmut могут не перепроверяться.
-    stale = [project / "mutants" / "stale", project / "scripts" / "mutants" / "stale"]
-    for file in stale:
-        file.parent.mkdir()
-        file.touch()
+@pytest.mark.parametrize(("target", "left"), [("mutants", [False, False]), ("mutmut", [False, False]), ("cosmic-ray", [False, True])])
+def test_cache_of_previous_run_is_removed_before_first_step(project: Path, target: str, left: list[bool]) -> None:
+    # Выжившие из кэша mutmut могут не перепроверяться, а init не пишет поверх базы с результатами.
+    for directory in ("mutants", "scripts/mutants"):
+        (project / directory).mkdir()
+        (project / directory / "stale").touch()
+    (project / "step-1").write_text('ls -d "$root/mutants/stale" "$root/scripts/mutants/stale" > "$root/seen" 2>/dev/null\n')
 
-    make_mutants(project)
+    run_make(project, target)
 
-    assert [file.exists() for file in stale] == [False, False]
+    seen = (project / "seen").read_text().splitlines()
+    assert [str(project / directory / "stale") in seen for directory in ("mutants", "scripts/mutants")] == left
 
 
 @pytest.mark.parametrize("step", range(1, len(CALLS) + 1), ids=[f"{number}-{call.split()[-1]}" for number, call in enumerate(CALLS, 1)])
 def test_failed_step_stops_the_gate(project: Path, step: int) -> None:
     (project / f"step-{step}").write_text("exit 1\n")
 
-    code, calls, _ = make_mutants(project)
+    code, calls, _ = run_make(project, "mutants")
 
     assert (code != 0, calls[:step]) == (True, CALLS[:step])
     # После отказа — ни одного следующего шага: только показ выживших после сверки.
@@ -114,7 +129,7 @@ def test_failed_check_shows_problems_and_diff(project: Path) -> None:
     (project / f"step-{len(CALLS)}").write_text("echo 'a.py:1 AddNot' >&2; exit 1\n")
     (project / f"step-{len(CALLS) + 1}").write_text("echo '--- mutation diff ---'\n")
 
-    _, _, output = make_mutants(project)
+    _, _, output = run_make(project, "mutants")
 
     assert {"a.py:1 AddNot", "--- mutation diff ---"} <= set(output.splitlines())
 
@@ -123,7 +138,7 @@ def test_failed_check_shows_problems_and_diff(project: Path) -> None:
 def test_mutmut_survivor_fails_the_gate(project: Path, step: int) -> None:
     (project / f"step-{step}").write_text("echo 'x_main__mutmut_1: survived'\n")
 
-    code, calls, output = make_mutants(project)
+    code, calls, output = run_make(project, "mutants")
 
     assert (code != 0, calls, "x_main__mutmut_1: survived" in output) == (True, CALLS[:step], True)
 
@@ -133,7 +148,7 @@ def test_changed_source_fails_the_gate(project: Path, code: int) -> None:
     # cosmic-ray оставил мутанта — и при успехе, и при своём падении.
     (project / f"step-{EXEC}").write_text(f'echo "x = 2" > "$root/src/package/a.py"; exit {code}\n')
 
-    result, calls, output = make_mutants(project)
+    result, calls, output = run_make(project, "mutants")
 
     assert (result != 0, calls, restored(output)) == (True, CALLS[:EXEC], False)
 
@@ -142,7 +157,7 @@ def test_interrupt_stops_the_gate(project: Path) -> None:
     # Сигнал — только оболочке шага: при Ctrl+C его получил бы и сам make.
     (project / f"step-{EXEC}").write_text("kill -INT $PPID\n")
 
-    code, calls, _ = make_mutants(project)
+    code, calls, _ = run_make(project, "mutants")
 
     assert (code != 0, calls) == (True, CALLS[:EXEC])
 
