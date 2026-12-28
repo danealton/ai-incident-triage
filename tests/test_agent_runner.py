@@ -1,5 +1,7 @@
 """`AgentRunner.run`: ход запуска, предохранители и итог (спека 07, раздел 2)."""
 
+from typing import Any
+
 import pytest
 from fakes import FakeAgentModel, FakeTools, tool_output
 from pydantic import ValidationError
@@ -505,6 +507,88 @@ def test_token_budget_does_not_replace_other_reasons_on_last_step(reply: LLMRepl
     runner = AgentRunner(FakeAgentModel(reply), FakeTools(LOOK, WRITE), max_steps=1, max_total_tokens=100)
 
     assert runner.run(INSTRUCTIONS, GOAL).stop_reason == reason
+
+
+@pytest.mark.parametrize("sizes", [(1, 1, 1), (3,), (2, 1), (1, 2)], ids=str)
+def test_third_identical_call_in_a_row_stops_run(sizes: tuple[int, ...]) -> None:
+    # Одинаковые вызовы разложены по ответам; перед ними другой вызов, после третьего — мутация.
+    batches = [[look(f"call-{step}-{number}", "pool") for number in range(size)] for step, size in enumerate(sizes)]
+    batches[0].insert(0, find("call-first", "limits"))
+    batches[-1].append(write("call-last", "Restart the pool."))
+    llm = FakeAgentModel(*[calling("Looking.", 70, *batch) for batch in batches], final(ANSWER, 5))
+    tools = FakeTools(LOOK, FIND, WRITE)
+
+    # Три ответа — последний шаг: повтор важнее предела.
+    result = AgentRunner(llm, tools, max_steps=3).run(INSTRUCTIONS, GOAL)
+
+    assert result == AgentResult(
+        stop_reason=StopReason.LOOP_DETECTED,
+        answer=None,
+        step_count=len(sizes),
+        total_tokens=70 * len(sizes),
+        tool_calls=[
+            ToolRecord(name="find", arguments={"query": "limits"}, ok=True),
+            ToolRecord(name="look", arguments={"query": "pool"}, ok=True),
+            ToolRecord(name="look", arguments={"query": "pool"}, ok=True),
+        ],
+    )
+    assert tools.executed == [("find", {"query": "limits"}), ("look", {"query": "pool"}), ("look", {"query": "pool"})]
+    assert len(llm.requests) == len(sizes)
+
+
+def test_key_order_does_not_hide_repeated_call() -> None:
+    straight = {"query": "pool", "filter": {"team": "core", "days": 7}}
+    shuffled = {"filter": {"days": 7, "team": "core"}, "query": "pool"}
+    calls = [ToolCall(id=f"call-{n}", name="look", arguments=a) for n, a in enumerate([straight, shuffled, straight])]
+    llm = FakeAgentModel(calling("", 70, *calls), final(ANSWER, 5))
+    tools = FakeTools(LOOK)
+
+    result = AgentRunner(llm, tools).run(INSTRUCTIONS, GOAL)
+
+    assert (result.stop_reason, len(tools.executed)) == (StopReason.LOOP_DETECTED, 2)
+
+
+class _FailsOnce(FakeTools):
+    """Первый вызов — ошибка, остальные — успех."""
+
+    def execute(self, name: str, arguments: dict[str, Any]) -> ToolResult:
+        result = super().execute(name, arguments)
+        return result.model_copy(update={"is_error": len(self.executed) == 1})
+
+
+def test_repeated_call_stops_run_whatever_its_outcome() -> None:
+    llm = FakeAgentModel(*[calling("", 70, look(f"call-{number}", "pool")) for number in range(3)], final(ANSWER, 5))
+
+    result = AgentRunner(llm, _FailsOnce(LOOK)).run(INSTRUCTIONS, GOAL)
+
+    assert (result.stop_reason, [call.ok for call in result.tool_calls]) == (StopReason.LOOP_DETECTED, [False, True])
+
+
+def test_repeated_unknown_tool_stops_run() -> None:
+    calls = [ToolCall(id=f"call-{number}", name="grep", arguments={}) for number in range(3)]
+    llm = FakeAgentModel(*[calling("", 70, call) for call in calls], final(ANSWER, 5))
+
+    result = AgentRunner(llm, FakeTools(LOOK)).run(INSTRUCTIONS, GOAL)
+
+    refused = ToolRecord(name="grep", arguments={}, ok=False)
+    assert (result.stop_reason, result.tool_calls) == (StopReason.LOOP_DETECTED, [refused, refused])
+
+
+def test_repeats_are_counted_anew_in_every_run() -> None:
+    same = [look(f"call-{number}", "pool") for number in range(3)]
+    # Последний готовый ответ — чтобы без остановки по повтору ответов хватило всем запускам.
+    llm = FakeAgentModel(
+        calling("", 70, *same), *[calling("", 70, *same[:2]), final(ANSWER, 5)] * 2, final(ANSWER, 5)
+    )
+    runner = AgentRunner(llm, FakeTools(LOOK))
+
+    results = [runner.run(INSTRUCTIONS, GOAL) for _ in range(3)]
+
+    assert [result.stop_reason for result in results] == [
+        StopReason.LOOP_DETECTED,
+        StopReason.COMPLETED,
+        StopReason.COMPLETED,
+    ]
 
 
 def test_tool_spec_must_say_whether_it_is_destructive() -> None:

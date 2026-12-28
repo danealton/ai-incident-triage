@@ -71,6 +71,7 @@ class StopReason(StrEnum):
     COMPLETED = "completed"
     MAX_STEPS_REACHED = "max_steps_reached"
     BUDGET_EXCEEDED = "budget_exceeded"
+    LOOP_DETECTED = "loop_detected"
     AWAITING_APPROVAL = "awaiting_approval"
 
 

@@ -99,18 +99,19 @@
   - `COMPLETED = 'completed'`
   - `MAX_STEPS_REACHED = 'max_steps_reached'`
   - `BUDGET_EXCEEDED = 'budget_exceeded'`
+  - `LOOP_DETECTED = 'loop_detected'`
   - `AWAITING_APPROVAL = 'awaiting_approval'`
-- **`class ToolRecord(BaseModel)`** (L77) — Вызов в итоге запуска, без вывода; `ok` — инструмент исполнен и не вернул ошибку.
+- **`class ToolRecord(BaseModel)`** (L78) — Вызов в итоге запуска, без вывода; `ok` — инструмент исполнен и не вернул ошибку.
   - `name: str`
   - `arguments: dict[str, Any]`
   - `ok: bool`
-- **`class AgentState(BaseModel)`** (L85) — Ход одного запуска; `messages` — всё после задания.
+- **`class AgentState(BaseModel)`** (L86) — Ход одного запуска; `messages` — всё после задания.
   - `goal: str`
   - `messages: list[AgentMessage] = []`
   - `step_count: int = 0`
   - `total_tokens: int = 0`
   - `tool_calls: list[ToolRecord] = []`
-- **`class AgentResult(BaseModel)`** (L95) — Итог запуска; `step_count` — ответы модели.
+- **`class AgentResult(BaseModel)`** (L96) — Итог запуска; `step_count` — ответы модели.
   - `stop_reason: StopReason`
   - `answer: str | None`
   - `step_count: int`
