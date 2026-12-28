@@ -1,6 +1,7 @@
-# PR — make check-full: lint, typecheck, тесты с покрытием, context/, аудит зависимостей, секреты по истории,
-# мутации. Пуш в main — make check-push, то же без мутаций: ветка перед мержем обязана быть актуальной, и код
-# проверен в PR. Имя задания check — в обязательных проверках main: не переименовывать.
+# PR — то же, что make check-full, частями: fast (make check-push: lint, typecheck, тесты с покрытием, context/, аудит
+# зависимостей, секреты по истории), mutmut и cosmic-ray в 10 частях. Пуш в main — без мутаций: ветка перед мержем
+# обязана быть актуальной, и код проверен в PR. Итог — задание check: оно в обязательных проверках main, не переименовывать.
+# Устройство файла проверяет tests/test_ci_workflow.py.
 # Python — из .python-version, его ставит uv.
 name: check
 
@@ -18,8 +19,9 @@ permissions:
   contents: read
 
 jobs:
-  check:
+  fast:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -40,5 +42,16 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked
-      # Один шаг без if: пропущенную проверку GitHub засчитал бы как пройденную. Полный гейт — по умолчанию.
-      - run: make ${{ github.event_name == 'push' && 'check-push' || 'check-full' }}
+      - run: make check-push
+
+  mutmut:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: make mutmut
