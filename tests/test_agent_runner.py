@@ -1,6 +1,8 @@
 """`AgentRunner.run`: ход запуска, предохранители и итог (спека 07, раздел 2)."""
 
+import pytest
 from fakes import FakeAgentModel, FakeTools
+from pydantic import ValidationError
 
 from triage.application.agent import AgentRunner
 from triage.domain.agent import (
@@ -62,3 +64,11 @@ def test_second_run_starts_from_scratch() -> None:
         stop_reason=StopReason.COMPLETED, answer="Renew the certificate.", step_count=1, total_tokens=301
     )
     assert llm.requests[1] == ([SystemMessage(content="Be brief."), UserMessage(content="Login fails.")], [WRITE])
+
+
+def test_tool_spec_must_say_whether_it_is_destructive() -> None:
+    with pytest.raises(ValidationError) as caught:
+        ToolSpec.model_validate({"name": "look", "description": "Find documents.", "parameters": {}})
+
+    [error] = caught.value.errors()
+    assert (error["type"], error["loc"]) == ("missing", ("is_destructive",))
