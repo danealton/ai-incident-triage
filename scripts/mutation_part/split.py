@@ -6,11 +6,13 @@ from pathlib import Path
 
 # job_id случаен в каждом init: порядок, одинаковый у всех частей, даёт только место мутанта.
 PENDING = "SELECT job_id FROM mutation_specs ORDER BY module_path, operator_name, occurrence"
-DELETE = "DELETE FROM work_items WHERE job_id = ?"
+DELETE = ("DELETE FROM mutation_specs WHERE job_id = ?", "DELETE FROM work_items WHERE job_id = ?")
 
 
 def split(session: Path, index: int, total: int) -> None:
     """Удаляет из базы чужих непроверенных мутантов."""
     with closing(sqlite3.connect(session)) as connection, connection:
         pending = connection.execute(PENDING).fetchall()
-        connection.executemany(DELETE, [job for position, job in enumerate(pending) if position % total != index])
+        foreign = [job for position, job in enumerate(pending) if position % total != index]
+        for statement in DELETE:
+            connection.executemany(statement, foreign)
