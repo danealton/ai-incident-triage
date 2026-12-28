@@ -591,6 +591,69 @@ def test_repeats_are_counted_anew_in_every_run() -> None:
     ]
 
 
+@pytest.mark.parametrize(
+    "calls",
+    [
+        [("look", "pool")] * 2,
+        [("look", "pool"), ("look", "pool"), ("find", "pool"), ("look", "pool"), ("look", "pool")],
+        [("look", "pool"), ("look", "limits"), ("look", "limits"), ("look", "pool"), ("look", "limits")],
+        [("look", "pool"), ("look", "pool"), ("look", "Pool")],
+        [("look", "pool"), ("find", "pool"), ("look", "pool")],
+        [("look", "pool"), ("look", "pool"), ("grep", "pool"), ("look", "pool"), ("look", "pool")],
+    ],
+    ids=["two in a row", "interrupted", "other arguments", "other case", "other tool", "interrupted by unknown"],
+)
+@pytest.mark.parametrize("one_reply", [True, False])
+def test_run_goes_on_without_three_identical_calls_in_a_row(calls: list[tuple[str, str]], one_reply: bool) -> None:
+    batch = [ToolCall(id=f"call-{n}", name=name, arguments={"query": query}) for n, (name, query) in enumerate(calls)]
+    replies = [calling("", 70, *batch)] if one_reply else [calling("", 70, call) for call in batch]
+    llm = FakeAgentModel(*replies, final(ANSWER, 5))
+    tools = FakeTools(LOOK, FIND)
+
+    result = AgentRunner(llm, tools).run(INSTRUCTIONS, GOAL)
+
+    assert (result.stop_reason, result.answer) == (StopReason.COMPLETED, ANSWER)
+    assert tools.executed == [(name, {"query": query}) for name, query in calls if name != "grep"]
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"query": "pool", "filter": {"team": "core", "days": 30}},
+        {"query": "pool"},
+        {"query": "pool", "filter": {"team": "core", "days": 7}, "limit": 5},
+        {"text": "pool", "filter": {"team": "core", "days": 7}},
+    ],
+    ids=["nested value", "key removed", "key added", "key renamed"],
+)
+def test_call_with_partly_same_arguments_is_not_repeat(other: dict[str, Any]) -> None:
+    same = {"query": "pool", "filter": {"team": "core", "days": 7}}
+    calls = [ToolCall(id=f"call-{n}", name="look", arguments=a) for n, a in enumerate([same, same, other])]
+    tools = FakeTools(LOOK)
+
+    result = AgentRunner(FakeAgentModel(calling("", 70, *calls), final(ANSWER, 5)), tools).run(INSTRUCTIONS, GOAL)
+
+    assert (result.stop_reason, len(tools.executed)) == (StopReason.COMPLETED, 3)
+
+
+def test_destructive_call_goes_before_later_repeats() -> None:
+    save = write("call-0", "Restart the pool.")
+    llm = FakeAgentModel(calling("", 70, save, *[look(f"call-{number}", "pool") for number in range(1, 4)]))
+
+    result = AgentRunner(llm, FakeTools(LOOK, WRITE)).run(INSTRUCTIONS, GOAL)
+
+    assert (result.stop_reason, result.pending) == (StopReason.AWAITING_APPROVAL, save)
+
+
+def test_token_budget_goes_before_repeated_call() -> None:
+    calls = [look(f"call-{number}", "pool") for number in range(3)]
+    runner = AgentRunner(FakeAgentModel(calling("", 101, *calls)), FakeTools(LOOK), max_total_tokens=100)
+
+    result = runner.run(INSTRUCTIONS, GOAL)
+
+    assert (result.stop_reason, result.tool_calls) == (StopReason.BUDGET_EXCEEDED, [])
+
+
 def test_tool_spec_must_say_whether_it_is_destructive() -> None:
     with pytest.raises(ValidationError) as caught:
         ToolSpec.model_validate({"name": "look", "description": "Find documents.", "parameters": {}})
