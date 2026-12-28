@@ -4,8 +4,9 @@ import hashlib
 from collections.abc import Generator, Sequence
 from copy import deepcopy
 from threading import Barrier
+from typing import Any
 
-from triage.domain.agent import AgentMessage, LLMReply, ToolSpec
+from triage.domain.agent import AgentMessage, LLMReply, ToolResult, ToolSpec
 from triage.domain.errors import ModelError
 from triage.domain.events import TriageEvent
 from triage.domain.knowledge import GroundedAnswer, RetrievedChunk, SearchQuery
@@ -175,10 +176,15 @@ class FakeAgentModel:
 
 
 class FakeTools:
-    """Инструменты агента с готовым списком `specs`."""
+    """Инструменты агента с готовым списком `specs`; `executed` — исполненные вызовы по порядку."""
 
     def __init__(self, *specs: ToolSpec) -> None:
         self.specs = specs
+        self.executed: list[tuple[str, dict[str, Any]]] = []
 
     def list_tools(self) -> list[ToolSpec]:
         return deepcopy(list(self.specs))
+
+    def execute(self, name: str, arguments: dict[str, Any]) -> ToolResult:
+        self.executed.append((name, deepcopy(arguments)))
+        return ToolResult(content="done", is_error=False)

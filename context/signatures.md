@@ -78,21 +78,26 @@
   - `id: str`
   - `name: str`
   - `arguments: dict[str, Any]`
-- **`class SystemMessage(BaseModel)`** (L26) — Доверенные указания агенту.
+- **`class ToolResult(BaseModel)`** (L26) — Вывод инструмента для модели. Умолчания у `is_error` нет: забытый флаг не превращается в успех.
   - `content: str`
-- **`class UserMessage(BaseModel)`** (L32) — Задание; внутри бывает недоверенный текст.
+  - `is_error: bool`
+- **`class SystemMessage(BaseModel)`** (L33) — Доверенные указания агенту.
   - `content: str`
-- **`class LLMReply(BaseModel)`** (L41) — Ответ модели на один запрос; без вызовов `content` — готовый ответ.
+- **`class UserMessage(BaseModel)`** (L39) — Задание; внутри бывает недоверенный текст.
+  - `content: str`
+- **`class LLMReply(BaseModel)`** (L48) — Ответ модели на один запрос; без вызовов `content` — готовый ответ.
   - `content: str`
   - `tool_calls: list[ToolCall]`
   - `total_tokens: int`
-- **`class StopReason(StrEnum)`** (L49)
+- **`class StopReason(StrEnum)`** (L56)
   - `COMPLETED = 'completed'`
-- **`class AgentResult(BaseModel)`** (L53) — Итог запуска; `step_count` — ответы модели.
+  - `AWAITING_APPROVAL = 'awaiting_approval'`
+- **`class AgentResult(BaseModel)`** (L61) — Итог запуска; `step_count` — ответы модели.
   - `stop_reason: StopReason`
-  - `answer: str`
+  - `answer: str | None`
   - `step_count: int`
   - `total_tokens: int`
+  - `pending: ToolCall | None = None`
 
 ## `triage.domain.errors` — [src/triage/domain/errors.py](../src/triage/domain/errors.py)
 
@@ -264,6 +269,7 @@
 | `AnswererPort.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L56 |
 | `LLMPort.generate` | `generate(self, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]) -> LLMReply` | — | L63 |
 | `ToolExecutorPort.list_tools` | `list_tools(self) -> list[ToolSpec]` | — | L70 |
+| `ToolExecutorPort.execute` | `execute(self, name: str, arguments: dict[str, Any]) -> ToolResult` | — | L73 |
 
 ## `triage.infrastructure` — [src/triage/infrastructure/__init__.py](../src/triage/infrastructure/__init__.py)
 

@@ -1,9 +1,9 @@
 """Порты домена: триажёр (AI-порт), репозиторий инцидентов, эмбеддинги, поиск по базе знаний, ответ на вопрос, модель и инструменты агента."""
 
 from collections.abc import Generator, Sequence
-from typing import Protocol
+from typing import Any, Protocol
 
-from triage.domain.agent import AgentMessage, LLMReply, ToolSpec
+from triage.domain.agent import AgentMessage, LLMReply, ToolResult, ToolSpec
 from triage.domain.events import TriageEvent
 from triage.domain.knowledge import GroundedAnswer, RetrievedChunk, SearchQuery
 from triage.domain.models import Incident, Tenant, TriageResult
@@ -69,3 +69,6 @@ class ToolExecutorPort(Protocol):
 
     def list_tools(self) -> list[ToolSpec]:
         """Инструменты, открытые этому запуску."""
+
+    def execute(self, name: str, arguments: dict[str, Any]) -> ToolResult:
+        """Вызов инструмента из `list_tools`; ошибка, которую модель может исправить, — `is_error`."""

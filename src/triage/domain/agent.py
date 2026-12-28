@@ -23,6 +23,13 @@ class ToolCall(BaseModel):
     arguments: dict[str, Any]
 
 
+class ToolResult(BaseModel):
+    """Вывод инструмента для модели. Умолчания у `is_error` нет: забытый флаг не превращается в успех."""
+
+    content: str
+    is_error: bool
+
+
 class SystemMessage(BaseModel):
     """Доверенные указания агенту."""
 
@@ -48,12 +55,17 @@ class LLMReply(BaseModel):
 
 class StopReason(StrEnum):
     COMPLETED = "completed"
+    AWAITING_APPROVAL = "awaiting_approval"
 
 
 class AgentResult(BaseModel):
-    """Итог запуска; `step_count` — ответы модели."""
+    """Итог запуска; `step_count` — ответы модели.
+
+    `answer` — только у `completed`, `pending` — вызов, который ждёт одобрения, только у `awaiting_approval`.
+    """
 
     stop_reason: StopReason
-    answer: str
+    answer: str | None
     step_count: int
     total_tokens: int
+    pending: ToolCall | None = None
