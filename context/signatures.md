@@ -16,14 +16,14 @@
 
 ### Классы
 
-- **`class AgentRunner`** (L17) — Ведёт запуск агента через порты модели и инструментов.
+- **`class AgentRunner`** (L20) — Ведёт запуск агента через порты модели и инструментов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `AgentRunner.__init__` | `__init__(self, llm: LLMPort, tools: ToolExecutorPort) -> None` | — | L20 |
-| `AgentRunner.run` | `run(self, instructions: str, goal: str) -> AgentResult` | — | L24 |
+| `AgentRunner.__init__` | `__init__(self, llm: LLMPort, tools: ToolExecutorPort) -> None` | — | L23 |
+| `AgentRunner.run` | `run(self, instructions: str, goal: str) -> AgentResult` | — | L27 |
 
 ## `triage.application.knowledge` — [src/triage/application/knowledge.py](../src/triage/application/knowledge.py)
 
@@ -98,7 +98,7 @@
 - **`class StopReason(StrEnum)`** (L70)
   - `COMPLETED = 'completed'`
   - `AWAITING_APPROVAL = 'awaiting_approval'`
-- **`class ToolRecord(BaseModel)`** (L75) — Вызов в итоге запуска, без вывода; `ok` — инструмент не вернул ошибку.
+- **`class ToolRecord(BaseModel)`** (L75) — Вызов в итоге запуска, без вывода; `ok` — инструмент исполнен и не вернул ошибку.
   - `name: str`
   - `arguments: dict[str, Any]`
   - `ok: bool`

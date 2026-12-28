@@ -73,7 +73,7 @@ class StopReason(StrEnum):
 
 
 class ToolRecord(BaseModel):
-    """Вызов в итоге запуска, без вывода; `ok` — инструмент не вернул ошибку."""
+    """Вызов в итоге запуска, без вывода; `ok` — инструмент исполнен и не вернул ошибку."""
 
     name: str
     arguments: dict[str, Any]

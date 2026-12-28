@@ -1,5 +1,7 @@
 """Агент: цикл запросов к модели с инструментами."""
 
+from collections.abc import Iterable
+
 from triage.domain.agent import (
     AgentResult,
     AgentState,
@@ -9,6 +11,7 @@ from triage.domain.agent import (
     ToolCall,
     ToolMessage,
     ToolRecord,
+    ToolResult,
     UserMessage,
 )
 from triage.domain.ports import LLMPort, ToolExecutorPort
@@ -25,8 +28,7 @@ class AgentRunner:
         """`instructions` — доверенные указания, `goal` — задание с недоверенным текстом: это разные сообщения."""
         state = AgentState(goal=goal)
         tools = self._tools.list_tools()
-        # Имя не отсюда — пауза: исполняется только то, о чём известно, что это чтение.
-        reads = {tool.name for tool in tools if not tool.is_destructive}
+        specs = {tool.name: tool for tool in tools}
         while True:
             reply = self._llm.generate(
                 [SystemMessage(content=instructions), UserMessage(content=state.goal), *state.messages], tools
@@ -37,15 +39,24 @@ class AgentRunner:
                 return _result(state, StopReason.COMPLETED, answer=reply.content)
             state.messages.append(AssistantMessage(content=reply.content, tool_calls=reply.tool_calls))
             for call in reply.tool_calls:
-                if call.name not in reads:
+                spec = specs.get(call.name)
+                if spec is None:
+                    _record(state, call, _unknown(call.name, specs))
+                elif spec.is_destructive:
                     return _result(state, StopReason.AWAITING_APPROVAL, pending=call)
-                self._execute(state, call)
+                else:
+                    _record(state, call, self._tools.execute(call.name, call.arguments))
 
-    def _execute(self, state: AgentState, call: ToolCall) -> None:
-        """Вызов инструмента; вывод — в историю, запись о вызове — в итог."""
-        result = self._tools.execute(call.name, call.arguments)
-        state.messages.append(ToolMessage(call_id=call.id, content=result.content))
-        state.tool_calls.append(ToolRecord(name=call.name, arguments=call.arguments, ok=True))
+
+def _unknown(name: str, known: Iterable[str]) -> ToolResult:
+    """Модель придумала инструмент: ошибка подсказывает, какие есть."""
+    return ToolResult(content=f"unknown tool: {name}; available tools: {', '.join(known)}", is_error=True)
+
+
+def _record(state: AgentState, call: ToolCall, result: ToolResult) -> None:
+    """Вывод — в историю для модели, запись о вызове — в итог."""
+    state.messages.append(ToolMessage(call_id=call.id, content=result.content))
+    state.tool_calls.append(ToolRecord(name=call.name, arguments=call.arguments, ok=not result.is_error))
 
 
 def _result(
