@@ -53,8 +53,12 @@ def test_model_gets_instructions_goal_and_tools() -> None:
 
 
 def test_second_run_starts_from_scratch() -> None:
-    llm = FakeAgentModel(final("Restart the pool.", 70), final("Renew the certificate.", 301))
-    tools = FakeTools(LOOK)
+    # Первый запуск — с паузой: ожидающий вызов не переходит в следующий.
+    save = ToolCall(id="call-7", name="write", arguments={"note": "Restart the pool."})
+    llm = FakeAgentModel(
+        LLMReply(content="", tool_calls=[save], total_tokens=70), final("Renew the certificate.", 301)
+    )
+    tools = FakeTools(LOOK, WRITE)
     runner = AgentRunner(llm, tools)
     runner.run(INSTRUCTIONS, GOAL)
     tools.specs = (WRITE,)
