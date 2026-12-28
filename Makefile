@@ -43,7 +43,7 @@ PARTS = 1
 cosmic-ray:
 	rm -rf mutants
 	mkdir -p mutants
-	@# test-command пишет байткод в mutants/pycache; библиотеки там — заранее, иначе их компилирует каждый мутант.
+	@# test-command ищет байткод в mutants/pycache, но сам не пишет: без этого шага библиотеки компилирует каждый мутант.
 	@# Только .venv: .pyc из src/ устарел бы вместе с мутантом.
 	PYTHONPYCACHEPREFIX=mutants/pycache uv run python -m compileall -q -j 0 .venv
 	@# cosmic-ray пишет мутантов прямо в src/: контрольные суммы ловят невосстановленный файл.
@@ -91,10 +91,10 @@ docs-check:
 # Быстрый гейт — перед каждым коммитом.
 check: lint typecheck boundaries cov docs-check
 
-# Перед пушем (хук pre-push) и в CI на main.
+# Перед пушем (хук pre-push) и в CI: на PR и на main.
 check-push: check audit secrets
 
-# Полный гейт, с мутациями, — в CI на каждый PR; локально — по желанию.
+# Полный гейт, с мутациями; локально — по желанию. CI на каждый PR гоняет то же отдельными заданиями.
 check-full: check-push mutants
 
 dev:
