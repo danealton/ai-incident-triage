@@ -14,7 +14,9 @@ DELETE = ("DELETE FROM mutation_specs WHERE job_id = ?", "DELETE FROM work_items
 
 def split(session: Path, index: int, total: int) -> None:
     """Удаляет из базы чужих непроверенных мутантов."""
-    with closing(sqlite3.connect(session)) as connection, connection:
+    # mode=rw: обычный connect создал бы пустую базу на месте отсутствующей.
+    uri = f"{session.absolute().as_uri()}?mode=rw"
+    with closing(sqlite3.connect(uri, uri=True)) as connection, connection:  # pragma: no mutate — в этой сборке SQLite URI включён и без флага
         pending = connection.execute(PENDING).fetchall()
         foreign = [job for position, job in enumerate(pending) if position % total != index]
         for statement in DELETE:
