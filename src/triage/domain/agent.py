@@ -70,6 +70,7 @@ class LLMReply(BaseModel):
 class StopReason(StrEnum):
     COMPLETED = "completed"
     MAX_STEPS_REACHED = "max_steps_reached"
+    BUDGET_EXCEEDED = "budget_exceeded"
     AWAITING_APPROVAL = "awaiting_approval"
 
 

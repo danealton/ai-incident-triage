@@ -18,12 +18,18 @@ from triage.domain.ports import LLMPort, ToolExecutorPort
 
 
 class AgentRunner:
-    """Ведёт запуск агента через порты модели и инструментов; `max_steps` — предел ответов модели, от 1."""
+    """Ведёт запуск агента через порты модели и инструментов.
 
-    def __init__(self, llm: LLMPort, tools: ToolExecutorPort, max_steps: int = 6) -> None:
+    Пределы одного запуска, от 1: `max_steps` — ответов модели, `max_total_tokens` — токенов за все ответы.
+    """
+
+    def __init__(
+        self, llm: LLMPort, tools: ToolExecutorPort, max_steps: int = 6, max_total_tokens: int = 20_000
+    ) -> None:
         self._llm = llm
         self._tools = tools
         self._max_steps = max_steps
+        self._max_total_tokens = max_total_tokens
 
     def run(self, instructions: str, goal: str) -> AgentResult:
         """`instructions` — доверенные указания, `goal` — задание с недоверенным текстом: это разные сообщения."""

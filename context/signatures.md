@@ -16,14 +16,14 @@
 
 ### Классы
 
-- **`class AgentRunner`** (L20) — Ведёт запуск агента через порты модели и инструментов; `max_steps` — предел ответов модели, от 1.
+- **`class AgentRunner`** (L20) — Ведёт запуск агента через порты модели и инструментов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `AgentRunner.__init__` | `__init__(self, llm: LLMPort, tools: ToolExecutorPort, max_steps: int=6) -> None` | — | L23 |
-| `AgentRunner.run` | `run(self, instructions: str, goal: str) -> AgentResult` | — | L28 |
+| `AgentRunner.__init__` | `__init__(self, llm: LLMPort, tools: ToolExecutorPort, max_steps: int=6, max_total_tokens: int=20000) -> None` | — | L26 |
+| `AgentRunner.run` | `run(self, instructions: str, goal: str) -> AgentResult` | — | L34 |
 
 ## `triage.application.knowledge` — [src/triage/application/knowledge.py](../src/triage/application/knowledge.py)
 
@@ -98,18 +98,19 @@
 - **`class StopReason(StrEnum)`** (L70)
   - `COMPLETED = 'completed'`
   - `MAX_STEPS_REACHED = 'max_steps_reached'`
+  - `BUDGET_EXCEEDED = 'budget_exceeded'`
   - `AWAITING_APPROVAL = 'awaiting_approval'`
-- **`class ToolRecord(BaseModel)`** (L76) — Вызов в итоге запуска, без вывода; `ok` — инструмент исполнен и не вернул ошибку.
+- **`class ToolRecord(BaseModel)`** (L77) — Вызов в итоге запуска, без вывода; `ok` — инструмент исполнен и не вернул ошибку.
   - `name: str`
   - `arguments: dict[str, Any]`
   - `ok: bool`
-- **`class AgentState(BaseModel)`** (L84) — Ход одного запуска; `messages` — всё после задания.
+- **`class AgentState(BaseModel)`** (L85) — Ход одного запуска; `messages` — всё после задания.
   - `goal: str`
   - `messages: list[AgentMessage] = []`
   - `step_count: int = 0`
   - `total_tokens: int = 0`
   - `tool_calls: list[ToolRecord] = []`
-- **`class AgentResult(BaseModel)`** (L94) — Итог запуска; `step_count` — ответы модели.
+- **`class AgentResult(BaseModel)`** (L95) — Итог запуска; `step_count` — ответы модели.
   - `stop_reason: StopReason`
   - `answer: str | None`
   - `step_count: int`

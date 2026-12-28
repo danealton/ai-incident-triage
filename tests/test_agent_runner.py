@@ -422,6 +422,54 @@ def test_destructive_call_on_last_step_waits_for_approval() -> None:
     assert tools.executed == [("look", {"query": "pool"}), ("look", {"query": "disk"})]
 
 
+@pytest.mark.parametrize("max_steps", [2, 6])
+@pytest.mark.parametrize(
+    "calls",
+    [
+        [find("call-2", "limits"), write("call-3", "Restart the pool.")],
+        [write("call-2", "Restart the pool.")],
+        [ToolCall(id="call-2", name="grep", arguments={})],
+    ],
+    ids=["read", "destructive", "unknown"],
+)
+def test_reply_over_token_budget_stops_run_before_its_calls(calls: list[ToolCall], max_steps: int) -> None:
+    # Предел перейдён суммой: каждый ответ по отдельности — в бюджете.
+    llm = FakeAgentModel(calling("", 70, look("call-1", "pool")), calling("Saving.", 31, *calls), final(ANSWER, 5))
+    tools = FakeTools(LOOK, FIND, WRITE)
+
+    result = AgentRunner(llm, tools, max_steps=max_steps, max_total_tokens=100).run(INSTRUCTIONS, GOAL)
+
+    assert result == AgentResult(
+        stop_reason=StopReason.BUDGET_EXCEEDED,
+        answer=None,
+        step_count=2,
+        total_tokens=101,
+        tool_calls=[ToolRecord(name="look", arguments={"query": "pool"}, ok=True)],
+    )
+    assert tools.executed == [("look", {"query": "pool"})]
+    assert len(llm.requests) == 2
+
+
+def test_token_budget_is_twenty_thousand_by_default() -> None:
+    llm = FakeAgentModel(calling("", 20_001, look("call-1", "pool")), final(ANSWER, 5))
+
+    result = AgentRunner(llm, FakeTools(LOOK)).run(INSTRUCTIONS, GOAL)
+
+    assert (result.stop_reason, result.total_tokens) == (StopReason.BUDGET_EXCEEDED, 20_001)
+
+
+def test_token_budget_is_the_same_for_every_run() -> None:
+    # Предел переходит только сумма всех трёх ответов.
+    steps = [calling("", tokens, look(f"call-{tokens}", f"query {tokens}")) for tokens in (40, 30, 31)]
+    # Два готовых ответа: без предела каждый запуск закончился бы своим.
+    llm = FakeAgentModel(*steps, *steps, final(ANSWER, 5), final(ANSWER, 5))
+    runner = AgentRunner(llm, FakeTools(LOOK), max_total_tokens=100)
+
+    results = [runner.run(INSTRUCTIONS, GOAL) for _ in range(2)]
+
+    assert [(result.stop_reason, result.step_count) for result in results] == [(StopReason.BUDGET_EXCEEDED, 3)] * 2
+
+
 def test_tool_spec_must_say_whether_it_is_destructive() -> None:
     with pytest.raises(ValidationError) as caught:
         ToolSpec.model_validate({"name": "look", "description": "Find documents.", "parameters": {}})
