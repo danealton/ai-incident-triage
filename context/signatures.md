@@ -89,6 +89,7 @@
 - `ALL_SERVICES = AllServices.ALL`
 - `ServiceName = …`
 - `Question = Annotated[str, Field(min_length=1, max_length=1000)]`
+- `PROBE = True`
 
 ### Классы
 
