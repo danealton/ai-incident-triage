@@ -57,6 +57,18 @@ def test_mutmut_job_runs_unless_push(workflow: dict[Any, Any]) -> None:
     assert (settings(job), steps(job)) == ({"if": ON_PR, "runs-on": "ubuntu-latest"}, [CHECKOUT, *UV, {"run": "make mutmut"}])
 
 
+def test_matrix_gives_number_and_count_of_parts(workflow: dict[Any, Any]) -> None:
+    job = workflow["jobs"]["cosmic-ray"]
+    parts = job["strategy"]["matrix"]["part"]
+
+    assert settings(job) == {
+        "if": ON_PR,
+        "strategy": {"fail-fast": False, "matrix": {"part": list(range(len(parts)))}},
+        "runs-on": "ubuntu-latest",
+    }
+    assert steps(job) == [CHECKOUT, *UV, {"run": "make cosmic-ray PART=${{ strategy.job-index }} PARTS=${{ strategy.job-total }}"}]
+
+
 def test_no_job_hangs(workflow: dict[Any, Any]) -> None:
     # Без предела зависшая часть держит обязательную проверку 6 часов.
     assert [name for name, job in workflow["jobs"].items() if not 0 < job.get("timeout-minutes", 0) <= 30] == []
