@@ -12,10 +12,10 @@ import pytest
 from cosmic_ray.testing import run_tests  # type: ignore[import-untyped]
 
 ROOT = Path(__file__).parent.parent
-# Вместо uv: пишет в calls каталог, PYTHONPATH и аргументы, затем делает то, что задано в файле с номером вызова.
+# Вместо uv: пишет в calls каталог, PYTHONPATH, PYTHONPYCACHEPREFIX и аргументы, затем делает то, что задано в файле с номером вызова.
 FAKE_UV = """#!/bin/sh
 root="$FAKE_ROOT"
-echo "${PWD#"$root"}|$PYTHONPATH|$*" >> "$root/calls"
+echo "${PWD#"$root"}|$PYTHONPATH|$PYTHONPYCACHEPREFIX|$*" >> "$root/calls"
 number=$(wc -l < "$root/calls" | tr -d ' ')
 if [ -f "$root/step-$number" ]; then . "$root/step-$number"; fi
 """
@@ -24,22 +24,23 @@ echo out
 exit "$FAKE_CODE"
 """
 MUTMUT = [
-    "||run mutmut run",
-    "||run mutmut results",
-    "/scripts||run mutmut run",
-    "/scripts||run mutmut results",
+    "|||run mutmut run",
+    "|||run mutmut results",
+    "/scripts|||run mutmut run",
+    "/scripts|||run mutmut results",
 ]
 COSMIC_RAY = [
-    "||run cosmic-ray init cosmic-ray.toml mutants/cosmic-ray.sqlite",
-    "||run cr-filter-pragma mutants/cosmic-ray.sqlite",
-    "||run cosmic-ray baseline cosmic-ray.toml",
-    "||run cosmic-ray exec cosmic-ray.toml mutants/cosmic-ray.sqlite",
-    "||run cosmic-ray baseline cosmic-ray.toml",
-    "|scripts|run python -m mutation_gate mutants/cosmic-ray.sqlite",
+    "||mutants/pycache|run python -m compileall -q -j 0 .venv",
+    "|||run cosmic-ray init cosmic-ray.toml mutants/cosmic-ray.sqlite",
+    "|||run cr-filter-pragma mutants/cosmic-ray.sqlite",
+    "|||run cosmic-ray baseline cosmic-ray.toml",
+    "|||run cosmic-ray exec cosmic-ray.toml mutants/cosmic-ray.sqlite",
+    "|||run cosmic-ray baseline cosmic-ray.toml",
+    "|scripts||run python -m mutation_gate mutants/cosmic-ray.sqlite",
 ]
 CALLS = MUTMUT + COSMIC_RAY
-SHOW_SURVIVORS = "||run cr-report --surviving-only --show-diff mutants/cosmic-ray.sqlite"
-EXEC = CALLS.index("||run cosmic-ray exec cosmic-ray.toml mutants/cosmic-ray.sqlite") + 1
+SHOW_SURVIVORS = "|||run cr-report --surviving-only --show-diff mutants/cosmic-ray.sqlite"
+EXEC = CALLS.index("|||run cosmic-ray exec cosmic-ray.toml mutants/cosmic-ray.sqlite") + 1
 
 
 @pytest.fixture(scope="module")
@@ -69,7 +70,7 @@ def project(programs: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
 
 def run_make(project: Path, *arguments: str) -> tuple[int, list[str], str]:
     """Код возврата, вызовы uv и весь вывод. Без переменных внешнего `make`: тесты сами идут под `make check`."""
-    outer = {"MAKEFLAGS", "MAKELEVEL", "MFLAGS", "PYTHONPATH"}
+    outer = {"MAKEFLAGS", "MAKELEVEL", "MFLAGS", "PYTHONPATH", "PYTHONPYCACHEPREFIX"}
     environment = {name: value for name, value in os.environ.items() if name not in outer}
     make = shutil.which("make")
     assert make is not None
