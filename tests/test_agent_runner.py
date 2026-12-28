@@ -461,13 +461,50 @@ def test_token_budget_is_twenty_thousand_by_default() -> None:
 def test_token_budget_is_the_same_for_every_run() -> None:
     # Предел переходит только сумма всех трёх ответов.
     steps = [calling("", tokens, look(f"call-{tokens}", f"query {tokens}")) for tokens in (40, 30, 31)]
-    # Два готовых ответа: без предела каждый запуск закончился бы своим.
-    llm = FakeAgentModel(*steps, *steps, final(ANSWER, 5), final(ANSWER, 5))
+    # Готовый ответ — второму запуску: без бюджета первый забрал бы все вызовы.
+    llm = FakeAgentModel(*steps, *steps, final(ANSWER, 5))
     runner = AgentRunner(llm, FakeTools(LOOK), max_total_tokens=100)
 
     results = [runner.run(INSTRUCTIONS, GOAL) for _ in range(2)]
 
     assert [(result.stop_reason, result.step_count) for result in results] == [(StopReason.BUDGET_EXCEEDED, 3)] * 2
+
+
+def test_run_goes_on_at_default_token_budget() -> None:
+    llm = FakeAgentModel(calling("", 20_000, look("call-1", "pool")), final(ANSWER, 5))
+
+    result = AgentRunner(llm, FakeTools(LOOK)).run(INSTRUCTIONS, GOAL)
+
+    assert (result.stop_reason, result.answer) == (StopReason.COMPLETED, ANSWER)
+
+
+def test_calls_run_when_token_budget_is_spent_exactly() -> None:
+    # Предел больше умолчания: переданное значение не урезается.
+    llm = FakeAgentModel(
+        calling("", 20_001, look("call-1", "pool")), calling("", 9_999, look("call-2", "limits")), final(ANSWER, 5)
+    )
+    tools = FakeTools(LOOK)
+
+    result = AgentRunner(llm, tools, max_total_tokens=30_000).run(INSTRUCTIONS, GOAL)
+
+    assert tools.executed == [("look", {"query": "pool"}), ("look", {"query": "limits"})]
+    # Готовый ответ сверх бюджета уже оплачен: он и есть итог.
+    assert (result.stop_reason, result.answer, result.total_tokens) == (StopReason.COMPLETED, ANSWER, 30_005)
+
+
+@pytest.mark.parametrize(
+    ("reply", "reason"),
+    [
+        (calling("", 100, look("call-1", "pool")), StopReason.MAX_STEPS_REACHED),
+        (calling("", 100, write("call-1", "Restart the pool.")), StopReason.AWAITING_APPROVAL),
+        (final(ANSWER, 101), StopReason.COMPLETED),
+    ],
+    ids=["read at limit", "destructive at limit", "answer over limit"],
+)
+def test_token_budget_does_not_replace_other_reasons_on_last_step(reply: LLMReply, reason: StopReason) -> None:
+    runner = AgentRunner(FakeAgentModel(reply), FakeTools(LOOK, WRITE), max_steps=1, max_total_tokens=100)
+
+    assert runner.run(INSTRUCTIONS, GOAL).stop_reason == reason
 
 
 def test_tool_spec_must_say_whether_it_is_destructive() -> None:
