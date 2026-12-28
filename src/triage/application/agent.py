@@ -30,7 +30,7 @@ class AgentRunner:
         state = AgentState(goal=goal)
         tools = self._tools.list_tools()
         specs = {tool.name: tool for tool in tools}
-        while True:
+        while state.step_count < self._max_steps:
             reply = self._llm.generate(
                 [SystemMessage(content=instructions), UserMessage(content=state.goal), *state.messages], tools
             )
@@ -47,6 +47,7 @@ class AgentRunner:
                     return _result(state, StopReason.AWAITING_APPROVAL, pending=call)
                 else:
                     _record(state, call, self._tools.execute(call.name, call.arguments))
+        return _result(state, StopReason.MAX_STEPS_REACHED)
 
 
 def _unknown(name: str, known: Iterable[str]) -> ToolResult:
