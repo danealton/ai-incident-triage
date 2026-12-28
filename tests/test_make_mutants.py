@@ -29,17 +29,22 @@ MUTMUT = [
     "/scripts|||run mutmut run",
     "/scripts|||run mutmut results",
 ]
-COSMIC_RAY = [
-    "||mutants/pycache|run python -m compileall -q -j 0 .venv",
-    "|||run cosmic-ray init cosmic-ray.toml mutants/cosmic-ray.sqlite",
-    "|||run cr-filter-pragma mutants/cosmic-ray.sqlite",
-    "|scripts||run python -m mutation_part mutants/cosmic-ray.sqlite 0 1",
-    "|||run cosmic-ray baseline cosmic-ray.toml",
-    "|||run cosmic-ray exec cosmic-ray.toml mutants/cosmic-ray.sqlite",
-    "|||run cosmic-ray baseline cosmic-ray.toml",
-    "|scripts||run python -m mutation_gate mutants/cosmic-ray.sqlite",
-]
-CALLS = MUTMUT + COSMIC_RAY
+
+
+def cosmic_ray(part: str = "0 1") -> list[str]:
+    return [
+        "||mutants/pycache|run python -m compileall -q -j 0 .venv",
+        "|||run cosmic-ray init cosmic-ray.toml mutants/cosmic-ray.sqlite",
+        "|||run cr-filter-pragma mutants/cosmic-ray.sqlite",
+        f"|scripts||run python -m mutation_part mutants/cosmic-ray.sqlite {part}",
+        "|||run cosmic-ray baseline cosmic-ray.toml",
+        "|||run cosmic-ray exec cosmic-ray.toml mutants/cosmic-ray.sqlite",
+        "|||run cosmic-ray baseline cosmic-ray.toml",
+        "|scripts||run python -m mutation_gate mutants/cosmic-ray.sqlite",
+    ]
+
+
+CALLS = MUTMUT + cosmic_ray()
 SHOW_SURVIVORS = "|||run cr-report --surviving-only --show-diff mutants/cosmic-ray.sqlite"
 EXEC = CALLS.index("|||run cosmic-ray exec cosmic-ray.toml mutants/cosmic-ray.sqlite") + 1
 
@@ -92,9 +97,12 @@ def restored(output: str) -> bool:
     [
         (["mutants"], CALLS),
         (["mutmut"], MUTMUT),
-        (["cosmic-ray"], COSMIC_RAY),
+        (["cosmic-ray"], cosmic_ray()),
+        (["cosmic-ray", "PART=3", "PARTS=8"], cosmic_ray("3 8")),
+        # Полный гейт остаётся полным.
+        (["mutants", "PART=3", "PARTS=8"], CALLS),
     ],
-    ids=["mutants", "mutmut", "cosmic-ray"],
+    ids=["mutants", "mutmut", "cosmic-ray", "part", "mutants-ignores-part"],
 )
 def test_steps_go_in_order(project: Path, arguments: list[str], steps: list[str]) -> None:
     code, calls, output = run_make(project, *arguments)
