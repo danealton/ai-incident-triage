@@ -83,3 +83,13 @@ def test_mutants_with_result_stay_in_every_part_and_do_not_shift_it(path: Path, 
     with use_db(path) as db:
         done = places(item for item, _ in db.completed_work_items)
     assert (pending(path), done) == (own, [A2, B0])
+
+
+def test_missing_session_is_not_created(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # Путь относительный, как в Makefile.
+    monkeypatch.chdir(path.parent)
+
+    with pytest.raises(sqlite3.OperationalError):
+        split(Path(path.name), 0, 2)
+
+    assert not path.exists()
