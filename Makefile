@@ -1,4 +1,4 @@
-.PHONY: install check check-push check-full lint typecheck boundaries test cov mutants audit secrets nightly docs docs-check dev api-key index
+.PHONY: install check check-push check-full lint typecheck boundaries test cov mutants mutmut cosmic-ray audit secrets nightly docs docs-check dev api-key index
 
 install:
 	uv sync
@@ -22,14 +22,21 @@ cov:
 	uv run coverage run -m pytest
 	uv run coverage report
 
+# Все мутации. Вызовы по порядку, а не зависимости: с make -j cosmic-ray менял бы src/, пока его копирует mutmut.
+mutants:
+	$(MAKE) mutmut
+	$(MAKE) cosmic-ray
+
 # Кэш mutants/ удаляется: у mutmut нет полного перезапуска, а выжившие из кэша
 # могут не перепроверяться. mutmut results печатает только неубитых мутантов.
-mutants:
+mutmut:
 	rm -rf mutants scripts/mutants
 	uv run mutmut run
 	@survivors=$$(uv run mutmut results) && test -z "$$survivors" || { echo "$$survivors"; exit 1; }
 	cd scripts && uv run mutmut run
 	@survivors=$$(cd scripts && uv run mutmut results) && test -z "$$survivors" || { echo "$$survivors"; exit 1; }
+
+cosmic-ray:
 	@# cosmic-ray пишет мутантов прямо в src/: контрольные суммы ловят невосстановленный файл.
 	@# Сверка — в trap той же строки, что и exec: срабатывает и при его падении, и при Ctrl+C.
 	@find src -name '*.py' -exec shasum {} + > mutants/src.sha
