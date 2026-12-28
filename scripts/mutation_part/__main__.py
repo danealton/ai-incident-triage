@@ -1,1 +1,5 @@
-"""Запуск: python -m mutation_part <база> <номер с нуля> <частей>."""
+import sys
+
+from mutation_part.split import main
+
+sys.exit(main(sys.argv[1:]))
