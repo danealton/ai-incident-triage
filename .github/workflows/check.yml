@@ -73,3 +73,18 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       - run: make cosmic-ray PART=${{ strategy.job-index }} PARTS=${{ strategy.job-total }}
+
+  # always(), а не !cancelled() и не условие по умолчанию: пропущенную проверку GitHub засчитал бы как пройденную.
+  check:
+    if: always()
+    needs: [fast, mutmut, cosmic-ray]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          FAST: ${{ needs.fast.result }}
+          MUTMUT: ${{ needs.mutmut.result }}
+          COSMIC_RAY: ${{ needs.cosmic-ray.result }}
+        run: exit 1
