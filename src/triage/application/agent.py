@@ -48,6 +48,8 @@ class AgentRunner:
                 return _result(state, StopReason.BUDGET_EXCEEDED)
             state.messages.append(AssistantMessage(content=reply.content, tool_calls=reply.tool_calls))
             for call in reply.tool_calls:
+                if _is_third_in_a_row(state, call):
+                    return _result(state, StopReason.LOOP_DETECTED)
                 spec = specs.get(call.name)
                 if spec is None:
                     _record(state, call, _unknown(call.name, specs))
@@ -56,6 +58,11 @@ class AgentRunner:
                 else:
                     _record(state, call, self._tools.execute(call.name, call.arguments))
         return _result(state, StopReason.MAX_STEPS_REACHED)
+
+
+def _is_third_in_a_row(state: AgentState, call: ToolCall) -> bool:
+    """Два последних вызова — те же имя и аргументы; исход и граница шагов не важны."""
+    return [(done.name, done.arguments) for done in state.tool_calls[-2:]] == [(call.name, call.arguments)] * 2
 
 
 def _unknown(name: str, known: Iterable[str]) -> ToolResult:
