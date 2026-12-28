@@ -14,6 +14,7 @@ from triage.domain.agent import (
     ToolCall,
     ToolMessage,
     ToolRecord,
+    ToolResult,
     ToolSpec,
     UserMessage,
 )
@@ -110,9 +111,10 @@ def test_destructive_call_waits_for_approval() -> None:
 
 
 def test_first_of_two_destructive_calls_waits_for_approval() -> None:
+    # Чтение между мутациями тоже не исполняется.
     first = ToolCall(id="call-9", name="write", arguments={"note": "Restart the pool."})
     second = ToolCall(id="call-2", name="write", arguments={"note": "Renew the certificate."})
-    llm = FakeAgentModel(LLMReply(content="Saving both.", tool_calls=[first, second], total_tokens=301))
+    llm = FakeAgentModel(LLMReply(content="Saving both.", tool_calls=[first, look("call-5", "pool"), second], total_tokens=301))
     tools = FakeTools(LOOK, WRITE)
 
     result = AgentRunner(llm, tools).run(INSTRUCTIONS, GOAL)
@@ -243,3 +245,11 @@ def test_tool_spec_must_say_whether_it_is_destructive() -> None:
 
     [error] = caught.value.errors()
     assert (error["type"], error["loc"]) == ("missing", ("is_destructive",))
+
+
+def test_tool_result_must_say_whether_it_is_error() -> None:
+    with pytest.raises(ValidationError) as caught:
+        ToolResult.model_validate({"content": "No documents."})
+
+    [error] = caught.value.errors()
+    assert (error["type"], error["loc"]) == ("missing", ("is_error",))
