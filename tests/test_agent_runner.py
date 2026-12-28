@@ -1,13 +1,15 @@
 """`AgentRunner.run`: ход запуска, предохранители и итог (спека 07, раздел 2)."""
 
+from collections.abc import Sequence
 from typing import Any
 
 import pytest
-from fakes import FakeAgentModel, FakeTools, tool_output
+from fakes import FakeAgentModel, FakeTools, ModelDown, tool_output
 from pydantic import ValidationError
 
 from triage.application.agent import AgentRunner
 from triage.domain.agent import (
+    AgentMessage,
     AgentResult,
     AssistantMessage,
     LLMReply,
@@ -20,6 +22,7 @@ from triage.domain.agent import (
     ToolSpec,
     UserMessage,
 )
+from triage.domain.errors import ModelError, ToolUnavailableError
 
 INSTRUCTIONS = "Investigate the incident.\nUse the tools.\n"
 # Пробелы и переводы строк — как в настоящем инциденте: текст доходит дословно.
@@ -652,6 +655,129 @@ def test_token_budget_goes_before_repeated_call() -> None:
     result = runner.run(INSTRUCTIONS, GOAL)
 
     assert (result.stop_reason, result.tool_calls) == (StopReason.BUDGET_EXCEEDED, [])
+
+
+class _ToolsDown(ToolUnavailableError):
+    """Как в адаптере: отказ — подкласс доменной ошибки."""
+
+
+class _FailingModel(FakeAgentModel):
+    """Запрос номер `fails_at` — отказ `error`; следующий снова отвечает: повтор запроса был бы виден."""
+
+    def __init__(self, error: Exception, fails_at: int, *replies: LLMReply) -> None:
+        super().__init__(*replies)
+        self.asked = 0
+        self._error = error
+        self._fails_at = fails_at
+
+    def generate(self, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]) -> LLMReply:
+        self.asked += 1
+        if self.asked == self._fails_at:
+            raise self._error
+        return super().generate(messages, tools)
+
+
+class _FailingTools(FakeTools):
+    """Вызов номер `fails_at` — отказ `error`; следующий снова исполняется."""
+
+    def __init__(self, error: Exception, fails_at: int, *specs: ToolSpec) -> None:
+        super().__init__(*specs)
+        self.asked = 0
+        self._error = error
+        self._fails_at = fails_at
+
+    def execute(self, name: str, arguments: dict[str, Any]) -> ToolResult:
+        self.asked += 1
+        if self.asked == self._fails_at:
+            raise self._error
+        return super().execute(name, arguments)
+
+
+class _NoTools(FakeTools):
+    """Список инструментов недоступен."""
+
+    def __init__(self, error: Exception) -> None:
+        super().__init__()
+        self._error = error
+
+    def list_tools(self) -> list[ToolSpec]:
+        self.listed += 1
+        raise self._error
+
+
+@pytest.mark.parametrize("fails_at", [1, 2])
+def test_model_failure_reaches_caller(fails_at: int) -> None:
+    error = ModelDown("model is down")
+    llm = _FailingModel(error, fails_at, calling("", 70, look("call-1", "pool")), final(ANSWER, 5))
+
+    # Второй запрос — последний: отказ не подменяется и пределом шагов.
+    with pytest.raises(ModelError) as caught:
+        AgentRunner(llm, FakeTools(LOOK), max_steps=2).run(INSTRUCTIONS, GOAL)
+
+    assert caught.value is error
+    assert llm.asked == fails_at
+
+
+@pytest.mark.parametrize("fails_at", [1, 2])
+def test_unavailable_tool_reaches_caller(fails_at: int) -> None:
+    error = _ToolsDown("notes are down")
+    calls = [look("call-1", "pool"), look("call-2", "limits"), look("call-3", "disk")]
+    llm = FakeAgentModel(calling("", 70, *calls), final(ANSWER, 5))
+    tools = _FailingTools(error, fails_at, LOOK)
+
+    with pytest.raises(ToolUnavailableError) as caught:
+        AgentRunner(llm, tools).run(INSTRUCTIONS, GOAL)
+
+    assert caught.value is error
+    # Ни повтора, ни остатка ответа, ни нового запроса к модели.
+    assert (tools.asked, len(llm.requests)) == (fails_at, 1)
+
+
+def test_unavailable_tool_on_last_step_reaches_caller() -> None:
+    error = _ToolsDown("notes are down")
+    llm = FakeAgentModel(
+        calling("", 70, look("call-1", "pool")), calling("", 5, look("call-2", "limits")), final(ANSWER, 5)
+    )
+    tools = _FailingTools(error, 2, LOOK)
+
+    with pytest.raises(ToolUnavailableError) as caught:
+        AgentRunner(llm, tools, max_steps=2).run(INSTRUCTIONS, GOAL)
+
+    assert caught.value is error
+    assert (tools.asked, len(llm.requests)) == (2, 2)
+
+
+def test_run_after_failure_starts_from_scratch() -> None:
+    llm = _FailingModel(ModelDown("model is down"), 2, calling("", 70, look("call-1", "pool")), final(ANSWER, 5))
+    runner = AgentRunner(llm, FakeTools(LOOK))
+    with pytest.raises(ModelError):
+        runner.run(INSTRUCTIONS, GOAL)
+
+    result = runner.run(INSTRUCTIONS, GOAL)
+
+    assert result == AgentResult(stop_reason=StopReason.COMPLETED, answer=ANSWER, step_count=1, total_tokens=5)
+
+
+def test_unavailable_tool_list_reaches_caller() -> None:
+    error = _ToolsDown("tool server is down")
+    llm = FakeAgentModel(final(ANSWER, 5))
+    tools = _NoTools(error)
+
+    with pytest.raises(ToolUnavailableError) as caught:
+        AgentRunner(llm, tools).run(INSTRUCTIONS, GOAL)
+
+    assert caught.value is error
+    assert (tools.listed, llm.requests) == (1, [])
+
+
+def test_stop_reasons_are_contract_strings() -> None:
+    assert {reason.name: reason.value for reason in StopReason} == {
+        "COMPLETED": "completed",
+        "MAX_STEPS_REACHED": "max_steps_reached",
+        "BUDGET_EXCEEDED": "budget_exceeded",
+        "LOOP_DETECTED": "loop_detected",
+        "AWAITING_APPROVAL": "awaiting_approval",
+    }
 
 
 def test_tool_spec_must_say_whether_it_is_destructive() -> None:
