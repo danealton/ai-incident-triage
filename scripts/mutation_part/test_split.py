@@ -11,7 +11,7 @@ import pytest
 from cosmic_ray.work_db import WorkDB, use_db  # type: ignore[import-untyped]
 from cosmic_ray.work_item import MutationSpec, WorkerOutcome, WorkItem, WorkResult  # type: ignore[import-untyped]
 
-from mutation_part.split import split
+from mutation_part.split import main, split
 
 # Место мутанта: файл, оператор, номер вхождения.
 Key = tuple[str, str, int]
@@ -93,3 +93,13 @@ def test_missing_session_is_not_created(path: Path, monkeypatch: pytest.MonkeyPa
         split(Path(path.name), 0, 2)
 
     assert not path.exists()
+
+
+@pytest.mark.parametrize(("index", "text"), [("0", "часть 1 из 3, мутантов 2 из 4"), ("1", "часть 2 из 3, мутантов 1 из 4")])
+def test_main_prints_part_from_one_and_counts(path: Path, capsys: pytest.CaptureFixture[str], index: str, text: str) -> None:
+    write(path, SHUFFLED, done=(A2,))
+
+    code = main([str(path), index, "3"])
+
+    captured = capsys.readouterr()
+    assert (code, captured.out, captured.err) == (0, f"cosmic-ray: {text}\n", "")

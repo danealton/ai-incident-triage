@@ -21,3 +21,7 @@ def split(session: Path, index: int, total: int) -> None:
         foreign = [job for position, job in enumerate(pending) if position % total != index]
         for statement in DELETE:
             connection.executemany(statement, foreign)
+
+
+def main(argv: list[str]) -> int:
+    raise NotImplementedError
