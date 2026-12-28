@@ -29,7 +29,8 @@ make install            # зависимости + .venv, git-хуки из .git
 cp .env.example .env    # конфиг
 make api-key TENANT=dev # ключ клиента; напечатанную строку TRIAGE_API_KEYS=… — в .env, без неё сервис не стартует
 make check              # быстрый гейт перед коммитом: ruff, mypy, pytest с покрытием, context/
-make check-full         # + мутации (mutmut, cosmic-ray) — перед пушем в PR, его же гоняет CI
+make check-push         # + аудит зависимостей и секреты в истории — перед пушем, его зовёт хук pre-push
+make check-full         # + мутации (mutmut, cosmic-ray), около часа — его гоняет CI на каждый PR
 make dev                # uvicorn --factory --reload на :8000, настройки из .env
 ```
 
@@ -169,4 +170,4 @@ data: {"title": "Postgres deadlock", "status": "triaged", "triage": {...}, ...}
 
 - Coding-агент: **Claude Code** + `rtk` (см. `AGENTS.md`)
 - Работа — **только через Pull Request**, прямых пушей в `main` нет
-- Проверочные команды: `make check` перед коммитом, `make check-full` перед PR; CI (GitHub Actions) гоняет `make check-full` на каждый PR и пуш в `main`
+- Проверочные команды: `make check` перед коммитом, `make check-push` перед пушем; CI (GitHub Actions) гоняет `make check-full` на каждый PR — без него PR не слить — и `make check-push` на пуш в `main`

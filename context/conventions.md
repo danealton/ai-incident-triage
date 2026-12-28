@@ -76,10 +76,10 @@
   портов из `tests/fakes.py`.
 - HTTP-тесты ходят с ключом: `client_of` и `AUTH` из `tests/apps.py`. Хеши ключей в тестах
   вычисляются, а не вписаны: строку из 64 hex `gitleaks` может принять за секрет.
-- Запуск: `make test`; перед коммитом — `make check` (без мутаций), перед пушем
-  в PR — `make check-full` (с мутациями, его же гоняет CI).
+- Запуск: `make test`; перед коммитом — `make check`, перед пушем — `make check-push` (оба без мутаций);
+  `make check-full` с мутациями гоняет CI на каждый PR.
 - Тесты тулинга лежат рядом с его кодом (`scripts/context_gen/`, `scripts/commit_msg/`,
-  `scripts/audit_ignore/`, `scripts/api_key/`, `scripts/build_index/`, файлы `test_*.py`);
+  `scripts/audit_ignore/`, `scripts/api_key/`, `scripts/build_index/`, `scripts/mutation_gate/`, файлы `test_*.py`);
   `scripts/` в `pythonpath`, `testpaths` и путях ruff/mypy.
 - Гейты качества (скилл `refactoring`): цикломатическая сложность функции < 10
   (`ruff`, правило `C901`), покрытие строк и веток 100% (`make cov`), ни одного
@@ -87,17 +87,17 @@
   первые два гейта дают CRAP < 10.
 - Гейты безопасности: SAST — правила `S` (bandit) в `ruff` (`make lint`; в
   тестах разрешён только `S101`), уязвимости зависимостей из `uv.lock` —
-  `pip-audit` (`make audit`, в `check-full`: ходит в сеть; исключения — только
+  `pip-audit` (`make audit`, в `check-push`: ходит в сеть; исключения — только
   в `.pip-audit-ignore`, с причиной и сроком пересмотра), секреты — `gitleaks`
   (staged-изменения в хуке `commit-msg`, вся история — `make secrets`, в
-  `check-full`).
+  `check-push`).
 - Hypothesis: гейт — профиль `gate` (фиксированная выборка, 200 примеров);
   ночной прогон (`make nightly`, `.github/workflows/nightly.yml`) — профиль
   `nightly` со случайным seed и `make audit` по `main`.
 - Мутации — два инструмента, у каждого своя зона (`make mutants`):
   - `mutmut` — тела функций без декораторов: `src/triage`, генератор, проверка
     сообщения коммита, разбор исключений `pip-audit`, выпуск ключа (`scripts/api_key`),
-    индексация (`scripts/build_index`);
+    индексация (`scripts/build_index`), сверка мутаций (`scripts/mutation_gate`);
   - `cosmic-ray` — то, чего `mutmut` не видит: эндпоинты (функции с
     декораторами) и поля моделей на уровне класса — `src/triage/main.py`,
     `src/triage/domain/models.py`, `src/triage/domain/knowledge.py`, `src/triage/infrastructure/llm/schemas.py`,
@@ -105,6 +105,11 @@
     `src/triage/infrastructure/config.py`, `src/triage/infrastructure/auth.py` (конфиг —
     `cosmic-ray.toml`). Он пишет мутантов прямо в `src/` и восстанавливает их; `make mutants`
     сверяет контрольные суммы.
+    Убитым он считает и таймаут, и отказ воркера, и несуществующую команду. Поэтому `test-command` дописывает в вывод код
+    возврата pytest, а `scripts/mutation_gate` принимает только `1` (упал тест или сбор), `4` (ошибка импорта в `conftest`) и пропуск по pragma.
+    Набор без мутанта прогоняется до и после (`cosmic-ray baseline`): красный набор «убил» бы всех.
+    Не заметит: набор, который покраснел посреди прогона и сам починился. У `mutmut` числа проверенных никто не сверяет;
+  - сам рецепт `make mutants` проверяет `tests/test_make_mutants.py` на подставном `uv`; в мутациях его нет, как других тестов `make`.
 - Фаззер API (`tests/test_api_fuzz.py`, Schemathesis) в прогоны мутантов не
   входит: медленный, а под fork mutmut падает. Мутанты в кодах ответов
   убивает `tests/test_api_contract.py`.
