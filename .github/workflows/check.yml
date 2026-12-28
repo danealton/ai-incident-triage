@@ -87,4 +87,8 @@ jobs:
           FAST: ${{ needs.fast.result }}
           MUTMUT: ${{ needs.mutmut.result }}
           COSMIC_RAY: ${{ needs.cosmic-ray.result }}
-        run: exit 1
+        run: |
+          mutants=success
+          if [ "$EVENT" = push ]; then mutants=skipped; fi
+          echo "$EVENT: fast $FAST, mutmut $MUTMUT, cosmic-ray $COSMIC_RAY"
+          test "$FAST $MUTMUT $COSMIC_RAY" = "success $mutants $mutants"
