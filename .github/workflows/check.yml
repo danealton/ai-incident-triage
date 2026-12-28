@@ -55,3 +55,21 @@ jobs:
           enable-cache: true
       - run: uv sync --locked
       - run: make mutmut
+
+  # Мутанты делятся поровну (scripts/mutation_part). Номер части и их число даёт сама матрица: чтобы изменить
+  # число частей, достаточно изменить список.
+  cosmic-ray:
+    if: github.event_name != 'push'
+    strategy:
+      fail-fast: false # видны выжившие всех частей
+      matrix:
+        part: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: make cosmic-ray PART=${{ strategy.job-index }} PARTS=${{ strategy.job-total }}
