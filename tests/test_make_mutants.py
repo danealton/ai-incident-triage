@@ -65,10 +65,11 @@ def project(programs: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     # Рецепт удаляет mutants/ и scripts/mutants: только во временном каталоге.
     with tempfile.TemporaryDirectory() as name:
         root = Path(name).resolve()
-        for directory in ("src/package", "scripts"):
+        for directory in ("src/package/deep", "scripts"):
             (root / directory).mkdir(parents=True)
         shutil.copy(ROOT / "Makefile", root)
         (root / "src" / "package" / "a.py").write_text("x = 1\n")
+        (root / "src" / "package" / "deep" / "b.py").write_text("y = 1\n")
         monkeypatch.setenv("PATH", f"{programs}:{os.environ['PATH']}")
         monkeypatch.setenv("FAKE_ROOT", str(root))
         yield root
@@ -124,6 +125,43 @@ def test_cache_of_previous_run_is_removed_before_first_step(project: Path, targe
     assert [str(project / directory / "stale") in seen for directory in ("mutants", "scripts/mutants")] == left
 
 
+def test_mutmut_results_are_read_from_the_run(project: Path) -> None:
+    # Удалённый до чтения кэш — пустой список выживших, то есть зелёный гейт.
+    for run in (1, 3):
+        (project / f"step-{run}").write_text("mkdir -p mutants; touch mutants/made\n")
+        (project / f"step-{run + 1}").write_text("[ -e mutants/made ] || exit 1\n")
+
+    code, calls, _ = run_make(project, "mutmut")
+
+    assert (code, calls) == (0, MUTMUT)
+
+
+def test_compiled_libraries_live_until_the_end(project: Path) -> None:
+    (project / "step-1").write_text("mkdir mutants/pycache; touch mutants/pycache/made\n")
+    for step in range(2, len(cosmic_ray()) + 1):
+        (project / f"step-{step}").write_text("[ -e mutants/pycache/made ] || exit 1\n")
+
+    code, calls, _ = run_make(project, "cosmic-ray")
+
+    assert (code, calls) == (0, cosmic_ray())
+
+
+def test_part_from_environment_is_ignored(project: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("PART", "3")
+    monkeypatch.setenv("PARTS", "8")
+
+    assert run_make(project, "cosmic-ray")[1] == cosmic_ray()
+
+
+def test_parallel_make_keeps_order(project: Path) -> None:
+    # cosmic-ray не начинает, пока mutmut копирует src/.
+    (project / "step-1").write_text("sleep 1\n")
+
+    code, calls, _ = run_make(project, "-j4", "mutants")
+
+    assert (code, calls) == (0, CALLS)
+
+
 @pytest.mark.parametrize("step", range(1, len(CALLS) + 1), ids=[f"{number}-{call.split()[-1]}" for number, call in enumerate(CALLS, 1)])
 def test_failed_step_stops_the_gate(project: Path, step: int) -> None:
     (project / f"step-{step}").write_text("exit 1\n")
@@ -156,20 +194,23 @@ def test_mutmut_survivor_fails_the_gate(project: Path, step: int) -> None:
 @pytest.mark.parametrize("code", [0, 1], ids=["exec-passed", "exec-failed"])
 def test_changed_source_fails_the_gate(project: Path, code: int) -> None:
     # cosmic-ray оставил мутанта — и при успехе, и при своём падении.
-    (project / f"step-{EXEC}").write_text(f'echo "x = 2" > "$root/src/package/a.py"; exit {code}\n')
+    (project / f"step-{EXEC}").write_text(f'echo "y = 2" > "$root/src/package/deep/b.py"; exit {code}\n')
 
     result, calls, output = run_make(project, "mutants")
 
     assert (result != 0, calls, restored(output)) == (True, CALLS[:EXEC], False)
 
 
-def test_interrupt_stops_the_gate(project: Path) -> None:
+# С целым src/ гейт останавливает сам сигнал, с испорченным отвечает ещё и сверка.
+@pytest.mark.parametrize("damage", ["", 'echo "x = 2" > "$root/src/package/a.py"; '], ids=["intact", "damaged"])
+@pytest.mark.parametrize("signal", ["INT", "TERM"])
+def test_interrupt_stops_the_gate_and_checks_source(project: Path, signal: str, damage: str) -> None:
     # Сигнал — только оболочке шага: при Ctrl+C его получил бы и сам make.
-    (project / f"step-{EXEC}").write_text("kill -INT $PPID\n")
+    (project / f"step-{EXEC}").write_text(f"{damage}kill -{signal} $PPID\n")
 
-    code, calls, _ = run_make(project, "mutants")
+    code, calls, output = run_make(project, "mutants")
 
-    assert (code != 0, calls) == (True, CALLS[:EXEC])
+    assert (code != 0, calls, restored(output)) == (True, CALLS[:EXEC], not damage)
 
 
 @pytest.mark.parametrize(
