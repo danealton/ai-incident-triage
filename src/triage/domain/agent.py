@@ -42,7 +42,21 @@ class UserMessage(BaseModel):
     content: str
 
 
-type AgentMessage = SystemMessage | UserMessage  # pragma: no mutate — до первого чтения псевдоним не вычисляется
+class AssistantMessage(BaseModel):
+    """Ход модели: вызовы и текст рядом с ними."""
+
+    content: str
+    tool_calls: list[ToolCall]
+
+
+class ToolMessage(BaseModel):
+    """Вывод инструмента на вызов `call_id`."""
+
+    call_id: str
+    content: str
+
+
+type AgentMessage = SystemMessage | UserMessage | AssistantMessage | ToolMessage
 
 
 class LLMReply(BaseModel):
@@ -58,6 +72,24 @@ class StopReason(StrEnum):
     AWAITING_APPROVAL = "awaiting_approval"
 
 
+class ToolRecord(BaseModel):
+    """Вызов в итоге запуска, без вывода; `ok` — инструмент не вернул ошибку."""
+
+    name: str
+    arguments: dict[str, Any]
+    ok: bool
+
+
+class AgentState(BaseModel):
+    """Ход одного запуска; `messages` — всё после задания."""
+
+    goal: str
+    messages: list[AgentMessage] = []
+    step_count: int = 0
+    total_tokens: int = 0
+    tool_calls: list[ToolRecord] = []
+
+
 class AgentResult(BaseModel):
     """Итог запуска; `step_count` — ответы модели.
 
@@ -68,4 +100,5 @@ class AgentResult(BaseModel):
     answer: str | None
     step_count: int
     total_tokens: int
+    tool_calls: list[ToolRecord] = []
     pending: ToolCall | None = None

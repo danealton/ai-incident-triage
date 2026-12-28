@@ -85,18 +85,35 @@
   - `content: str`
 - **`class UserMessage(BaseModel)`** (L39) — Задание; внутри бывает недоверенный текст.
   - `content: str`
-- **`class LLMReply(BaseModel)`** (L48) — Ответ модели на один запрос; без вызовов `content` — готовый ответ.
+- **`class AssistantMessage(BaseModel)`** (L45) — Ход модели: вызовы и текст рядом с ними.
+  - `content: str`
+  - `tool_calls: list[ToolCall]`
+- **`class ToolMessage(BaseModel)`** (L52) — Вывод инструмента на вызов `call_id`.
+  - `call_id: str`
+  - `content: str`
+- **`class LLMReply(BaseModel)`** (L62) — Ответ модели на один запрос; без вызовов `content` — готовый ответ.
   - `content: str`
   - `tool_calls: list[ToolCall]`
   - `total_tokens: int`
-- **`class StopReason(StrEnum)`** (L56)
+- **`class StopReason(StrEnum)`** (L70)
   - `COMPLETED = 'completed'`
   - `AWAITING_APPROVAL = 'awaiting_approval'`
-- **`class AgentResult(BaseModel)`** (L61) — Итог запуска; `step_count` — ответы модели.
+- **`class ToolRecord(BaseModel)`** (L75) — Вызов в итоге запуска, без вывода; `ok` — инструмент не вернул ошибку.
+  - `name: str`
+  - `arguments: dict[str, Any]`
+  - `ok: bool`
+- **`class AgentState(BaseModel)`** (L83) — Ход одного запуска; `messages` — всё после задания.
+  - `goal: str`
+  - `messages: list[AgentMessage] = []`
+  - `step_count: int = 0`
+  - `total_tokens: int = 0`
+  - `tool_calls: list[ToolRecord] = []`
+- **`class AgentResult(BaseModel)`** (L93) — Итог запуска; `step_count` — ответы модели.
   - `stop_reason: StopReason`
   - `answer: str | None`
   - `step_count: int`
   - `total_tokens: int`
+  - `tool_calls: list[ToolRecord] = []`
   - `pending: ToolCall | None = None`
 
 ## `triage.domain.errors` — [src/triage/domain/errors.py](../src/triage/domain/errors.py)

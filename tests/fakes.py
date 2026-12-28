@@ -175,16 +175,23 @@ class FakeAgentModel:
         return deepcopy(self._replies[len(self.requests) - 1])
 
 
+def tool_output(number: int, name: str) -> str:
+    """Вывод вызова `number` в `FakeTools`: номер отличает вызовы, длина и пробелы — от обрезанного и схлопнутого."""
+    return f"output {number} of {name}\n\n" + "  504 from  gateway\n" * 10
+
+
 class FakeTools:
-    """Инструменты агента с готовым списком `specs`; `executed` — исполненные вызовы по порядку."""
+    """Инструменты агента с готовым списком `specs`; `executed` — исполненные вызовы по порядку, `listed` — сколько раз спросили список."""
 
     def __init__(self, *specs: ToolSpec) -> None:
         self.specs = specs
         self.executed: list[tuple[str, dict[str, Any]]] = []
+        self.listed = 0
 
     def list_tools(self) -> list[ToolSpec]:
+        self.listed += 1
         return deepcopy(list(self.specs))
 
     def execute(self, name: str, arguments: dict[str, Any]) -> ToolResult:
         self.executed.append((name, deepcopy(arguments)))
-        return ToolResult(content="done", is_error=False)
+        return ToolResult(content=tool_output(len(self.executed), name), is_error=False)

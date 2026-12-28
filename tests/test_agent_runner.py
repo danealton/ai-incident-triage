@@ -1,16 +1,19 @@
 """`AgentRunner.run`: ход запуска, предохранители и итог (спека 07, раздел 2)."""
 
 import pytest
-from fakes import FakeAgentModel, FakeTools
+from fakes import FakeAgentModel, FakeTools, tool_output
 from pydantic import ValidationError
 
 from triage.application.agent import AgentRunner
 from triage.domain.agent import (
     AgentResult,
+    AssistantMessage,
     LLMReply,
     StopReason,
     SystemMessage,
     ToolCall,
+    ToolMessage,
+    ToolRecord,
     ToolSpec,
     UserMessage,
 )
@@ -27,6 +30,26 @@ LOOK = ToolSpec(
     is_destructive=False,
 )
 WRITE = ToolSpec(name="write", description="Save a note.", parameters={"type": "object"}, is_destructive=True)
+
+# Вторые — чтобы защита не держалась на одном имени, а вызов не путался с соседним.
+FIND = LOOK.model_copy(update={"name": "find"})
+ERASE = WRITE.model_copy(update={"name": "erase"})
+
+
+def look(call_id: str, query: str) -> ToolCall:
+    return ToolCall(id=call_id, name="look", arguments={"query": query})
+
+
+def find(call_id: str, query: str) -> ToolCall:
+    return ToolCall(id=call_id, name="find", arguments={"query": query})
+
+
+def write(call_id: str, note: str) -> ToolCall:
+    return ToolCall(id=call_id, name="write", arguments={"note": note})
+
+
+def calling(text: str, tokens: int, *calls: ToolCall) -> LLMReply:
+    return LLMReply(content=text, tool_calls=list(calls), total_tokens=tokens)
 
 
 def final(text: str, tokens: int) -> LLMReply:
@@ -53,10 +76,11 @@ def test_model_gets_instructions_goal_and_tools() -> None:
 
 
 def test_second_run_starts_from_scratch() -> None:
-    # Первый запуск — с паузой: ожидающий вызов не переходит в следующий.
-    save = ToolCall(id="call-7", name="write", arguments={"note": "Restart the pool."})
+    # Первый запуск — с чтением и паузой: ни история, ни вызовы не переходят в следующий.
     llm = FakeAgentModel(
-        LLMReply(content="", tool_calls=[save], total_tokens=70), final("Renew the certificate.", 301)
+        calling("", 40, look("call-6", "pool")),
+        calling("", 30, write("call-7", "Restart the pool.")),
+        final("Renew the certificate.", 301),
     )
     tools = FakeTools(LOOK, WRITE)
     runner = AgentRunner(llm, tools)
@@ -68,7 +92,7 @@ def test_second_run_starts_from_scratch() -> None:
     assert second == AgentResult(
         stop_reason=StopReason.COMPLETED, answer="Renew the certificate.", step_count=1, total_tokens=301
     )
-    assert llm.requests[1] == ([SystemMessage(content="Be brief."), UserMessage(content="Login fails.")], [WRITE])
+    assert llm.requests[2] == ([SystemMessage(content="Be brief."), UserMessage(content="Login fails.")], [WRITE])
 
 
 def test_destructive_call_waits_for_approval() -> None:
@@ -97,6 +121,120 @@ def test_first_of_two_destructive_calls_waits_for_approval() -> None:
         stop_reason=StopReason.AWAITING_APPROVAL, answer=None, step_count=1, total_tokens=301, pending=first
     )
     assert tools.executed == []
+
+
+def test_tool_output_returns_to_model_and_run_goes_on() -> None:
+    llm = FakeAgentModel(calling("Looking.", 70, look("call-7", "pool")), final(ANSWER, 301))
+    tools = FakeTools(WRITE, LOOK)
+
+    result = AgentRunner(llm, tools).run(INSTRUCTIONS, GOAL)
+
+    assert result == AgentResult(
+        stop_reason=StopReason.COMPLETED,
+        answer=ANSWER,
+        step_count=2,
+        total_tokens=371,
+        tool_calls=[ToolRecord(name="look", arguments={"query": "pool"}, ok=True)],
+    )
+    assert tools.executed == [("look", {"query": "pool"})]
+
+
+def test_every_request_carries_whole_history() -> None:
+    first, second = look("call-9", "pool"), look("call-2", "limits")
+    llm = FakeAgentModel(calling("Looking.\n", 70, first), calling("One more.", 301, second), final("Done.", 5))
+    tools = FakeTools(WRITE, LOOK)
+
+    result = AgentRunner(llm, tools).run(INSTRUCTIONS, GOAL)
+
+    third = (
+        [
+            SystemMessage(content=INSTRUCTIONS),
+            UserMessage(content=GOAL),
+            AssistantMessage(content="Looking.\n", tool_calls=[first]),
+            ToolMessage(call_id="call-9", content=tool_output(1, "look")),
+            AssistantMessage(content="One more.", tool_calls=[second]),
+            ToolMessage(call_id="call-2", content=tool_output(2, "look")),
+        ],
+        [WRITE, LOOK],
+    )
+    assert llm.requests[2:] == [third]
+    assert tools.listed == 1
+    assert result == AgentResult(
+        stop_reason=StopReason.COMPLETED,
+        answer="Done.",
+        step_count=3,
+        total_tokens=376,
+        tool_calls=[
+            ToolRecord(name="look", arguments={"query": "pool"}, ok=True),
+            ToolRecord(name="look", arguments={"query": "limits"}, ok=True),
+        ],
+    )
+
+
+def test_calls_of_one_reply_run_in_order() -> None:
+    first, second = look("call-9", "pool"), find("call-2", "limits")
+    llm = FakeAgentModel(calling("", 70, first, second), final("Done.", 301))
+    # Порядок набора — обратный порядку вызовов.
+    tools = FakeTools(FIND, LOOK)
+
+    result = AgentRunner(llm, tools).run(INSTRUCTIONS, GOAL)
+
+    turn = [
+        AssistantMessage(content="", tool_calls=[first, second]),
+        ToolMessage(call_id="call-9", content=tool_output(1, "look")),
+        ToolMessage(call_id="call-2", content=tool_output(2, "find")),
+    ]
+    assert [messages[2:] for messages, _ in llm.requests] == [[], turn]
+    assert tools.executed == [("look", {"query": "pool"}), ("find", {"query": "limits"})]
+    assert result.tool_calls == [
+        ToolRecord(name="look", arguments={"query": "pool"}, ok=True),
+        ToolRecord(name="find", arguments={"query": "limits"}, ok=True),
+    ]
+    assert result.step_count == 2
+
+
+def test_reads_before_destructive_call_run_and_the_rest_do_not() -> None:
+    # `id` мутаций — по возрастанию, в тесте двух мутаций — по убыванию: порядок решает ответ модели.
+    save = write("call-3", "Restart the pool.")
+    erase = ToolCall(id="call-5", name="erase", arguments={})
+    llm = FakeAgentModel(
+        calling("Saving.", 70, look("call-1", "pool"), find("call-2", "limits"), save, look("call-4", "disk"), erase)
+    )
+    tools = FakeTools(LOOK, FIND, ERASE, WRITE)
+
+    result = AgentRunner(llm, tools).run(INSTRUCTIONS, GOAL)
+
+    assert result == AgentResult(
+        stop_reason=StopReason.AWAITING_APPROVAL,
+        answer=None,
+        step_count=1,
+        total_tokens=70,
+        tool_calls=[
+            ToolRecord(name="look", arguments={"query": "pool"}, ok=True),
+            ToolRecord(name="find", arguments={"query": "limits"}, ok=True),
+        ],
+        pending=save,
+    )
+    assert tools.executed == [("look", {"query": "pool"}), ("find", {"query": "limits"})]
+
+
+@pytest.mark.parametrize("name", ["write", "erase"])
+def test_every_destructive_tool_waits_on_later_step_too(name: str) -> None:
+    change = ToolCall(id="call-2", name=name, arguments={"note": "Restart the pool."})
+    llm = FakeAgentModel(calling("", 70, look("call-1", "pool")), calling("Saving.", 301, change))
+    tools = FakeTools(WRITE, LOOK, ERASE)
+
+    result = AgentRunner(llm, tools).run(INSTRUCTIONS, GOAL)
+
+    assert result == AgentResult(
+        stop_reason=StopReason.AWAITING_APPROVAL,
+        answer=None,
+        step_count=2,
+        total_tokens=371,
+        tool_calls=[ToolRecord(name="look", arguments={"query": "pool"}, ok=True)],
+        pending=change,
+    )
+    assert tools.executed == [("look", {"query": "pool"})]
 
 
 def test_tool_spec_must_say_whether_it_is_destructive() -> None:
