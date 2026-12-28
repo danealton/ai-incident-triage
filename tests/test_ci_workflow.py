@@ -1,0 +1,62 @@
+"""Устройство `.github/workflows/check.yml`: лишний ключ, шаг или условие могли бы сделать обязательную проверку зелёной
+без проверки, поэтому задания сверяются целиком. Вне мутаций."""
+
+from pathlib import Path
+from typing import Any
+
+import pytest
+import yaml  # type: ignore[import-untyped]
+
+WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "check.yml"
+ON_PR = "github.event_name != 'push'"
+UV: list[dict[str, Any]] = [{"uses": "astral-sh/setup-uv", "with": {"enable-cache": True}}, {"run": "uv sync --locked"}]
+CHECKOUT = {"uses": "actions/checkout"}
+
+
+@pytest.fixture(scope="module")
+def workflow() -> dict[Any, Any]:
+    found: dict[Any, Any] = yaml.safe_load(WORKFLOW.read_text())
+    return found
+
+
+def steps(job: dict[str, Any]) -> list[dict[str, Any]]:
+    """Шаги без версий actions: их меняет Dependabot."""
+    return [step | {"uses": step["uses"].split("@")[0]} if "uses" in step else step for step in job["steps"]]
+
+
+def settings(job: dict[str, Any]) -> dict[str, Any]:
+    """Всё, кроме шагов и предела времени."""
+    return {key: value for key, value in job.items() if key not in {"steps", "timeout-minutes"}}
+
+
+def test_workflow_runs_on_every_pull_request_and_on_main(workflow: dict[Any, Any]) -> None:
+    # Ключ on для YAML 1.1 — логическое значение.
+    assert {key: value for key, value in workflow.items() if key != "jobs"} == {
+        "name": "check",
+        True: {"pull_request": None, "push": {"branches": ["main"]}},
+        "concurrency": {"group": "check-${{ github.event.pull_request.number || github.run_id }}", "cancel-in-progress": True},
+        "permissions": {"contents": "read"},
+    }
+
+
+def test_fast_job_runs_check_push_on_whole_history(workflow: dict[Any, Any]) -> None:
+    job = workflow["jobs"]["fast"]
+    checkout, gitleaks, *rest = steps(job)
+
+    assert (settings(job), checkout, rest) == (
+        {"runs-on": "ubuntu-latest"},
+        CHECKOUT | {"with": {"fetch-depth": 0}},
+        [*UV, {"run": "make check-push"}],
+    )
+    assert (gitleaks["name"], sorted(gitleaks), "sha256sum -c -" in gitleaks["run"]) == ("Install gitleaks", ["env", "name", "run"], True)
+
+
+def test_mutmut_job_runs_unless_push(workflow: dict[Any, Any]) -> None:
+    job = workflow["jobs"]["mutmut"]
+
+    assert (settings(job), steps(job)) == ({"if": ON_PR, "runs-on": "ubuntu-latest"}, [CHECKOUT, *UV, {"run": "make mutmut"}])
+
+
+def test_no_job_hangs(workflow: dict[Any, Any]) -> None:
+    # Без предела зависшая часть держит обязательную проверку 6 часов.
+    assert [name for name, job in workflow["jobs"].items() if not 0 < job.get("timeout-minutes", 0) <= 30] == []
