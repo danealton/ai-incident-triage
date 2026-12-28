@@ -23,9 +23,10 @@ cov:
 	uv run coverage report
 
 # Все мутации. Вызовы по порядку, а не зависимости: с make -j cosmic-ray менял бы src/, пока его копирует mutmut.
+# Часть задана явно: make mutants PARTS=8 передал бы её дальше и проверил бы только долю.
 mutants:
 	$(MAKE) mutmut
-	$(MAKE) cosmic-ray
+	$(MAKE) cosmic-ray PART=0 PARTS=1
 
 # Кэш mutants/ удаляется: у mutmut нет полного перезапуска, а выжившие из кэша
 # могут не перепроверяться. mutmut results печатает только неубитых мутантов.
@@ -36,6 +37,9 @@ mutmut:
 	cd scripts && uv run mutmut run
 	@survivors=$$(cd scripts && uv run mutmut results) && test -z "$$survivors" || { echo "$$survivors"; exit 1; }
 
+# В CI мутанты разделены: PART — номер части с нуля, PARTS — их число. Без ?=: переменная окружения урезала бы гейт молча.
+PART = 0
+PARTS = 1
 cosmic-ray:
 	rm -rf mutants
 	mkdir -p mutants
@@ -48,7 +52,7 @@ cosmic-ray:
 	uv run cosmic-ray init cosmic-ray.toml mutants/cosmic-ray.sqlite
 	uv run cr-filter-pragma mutants/cosmic-ray.sqlite
 	@# После фильтра: пропуски по pragma иначе перекосили бы части.
-	@PYTHONPATH=scripts uv run python -m mutation_part mutants/cosmic-ray.sqlite 0 1
+	@PYTHONPATH=scripts uv run python -m mutation_part mutants/cosmic-ray.sqlite $(PART) $(PARTS)
 	@# Набор, красный и без мутанта, «убил» бы всех: прогон без мутанта — до и после.
 	uv run cosmic-ray baseline cosmic-ray.toml
 	trap 'shasum -c --quiet mutants/src.sha || { echo "cosmic-ray не восстановил src/: git diff src/" >&2; exit 1; }' EXIT; \
