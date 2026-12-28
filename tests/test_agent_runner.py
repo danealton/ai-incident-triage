@@ -388,6 +388,40 @@ def test_step_limit_is_the_same_for_every_run() -> None:
     assert [(result.stop_reason, result.step_count) for result in results] == [(StopReason.MAX_STEPS_REACHED, 2)] * 2
 
 
+def test_answer_on_last_step_completes_run() -> None:
+    # Два вызова в первом ответе: предел считает ответы модели, а не вызовы.
+    llm = FakeAgentModel(calling("", 70, look("call-1", "pool"), look("call-2", "limits")), final(ANSWER, 301))
+
+    result = AgentRunner(llm, FakeTools(LOOK), max_steps=2).run(INSTRUCTIONS, GOAL)
+
+    assert (result.stop_reason, result.answer) == (StopReason.COMPLETED, ANSWER)
+    assert (result.step_count, result.total_tokens) == (2, 371)
+
+
+def test_destructive_call_on_last_step_waits_for_approval() -> None:
+    save = write("call-3", "Restart the pool.")
+    erase = ToolCall(id="call-4", name="erase", arguments={})
+    llm = FakeAgentModel(
+        calling("", 70, look("call-1", "pool")), calling("Saving.", 301, look("call-2", "disk"), save, erase)
+    )
+    tools = FakeTools(LOOK, WRITE, ERASE)
+
+    result = AgentRunner(llm, tools, max_steps=2).run(INSTRUCTIONS, GOAL)
+
+    assert result == AgentResult(
+        stop_reason=StopReason.AWAITING_APPROVAL,
+        answer=None,
+        step_count=2,
+        total_tokens=371,
+        tool_calls=[
+            ToolRecord(name="look", arguments={"query": "pool"}, ok=True),
+            ToolRecord(name="look", arguments={"query": "disk"}, ok=True),
+        ],
+        pending=save,
+    )
+    assert tools.executed == [("look", {"query": "pool"}), ("look", {"query": "disk"})]
+
+
 def test_tool_spec_must_say_whether_it_is_destructive() -> None:
     with pytest.raises(ValidationError) as caught:
         ToolSpec.model_validate({"name": "look", "description": "Find documents.", "parameters": {}})
