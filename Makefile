@@ -39,6 +39,9 @@ mutmut:
 cosmic-ray:
 	rm -rf mutants
 	mkdir -p mutants
+	@# test-command пишет байткод в mutants/pycache; библиотеки там — заранее, иначе их компилирует каждый мутант.
+	@# Только .venv: .pyc из src/ устарел бы вместе с мутантом.
+	PYTHONPYCACHEPREFIX=mutants/pycache uv run python -m compileall -q -j 0 .venv
 	@# cosmic-ray пишет мутантов прямо в src/: контрольные суммы ловят невосстановленный файл.
 	@# Сверка — в trap той же строки, что и exec: срабатывает и при его падении, и при Ctrl+C.
 	@find src -name '*.py' -exec shasum {} + > mutants/src.sha
