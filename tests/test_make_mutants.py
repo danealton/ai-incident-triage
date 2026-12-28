@@ -33,6 +33,7 @@ COSMIC_RAY = [
     "||mutants/pycache|run python -m compileall -q -j 0 .venv",
     "|||run cosmic-ray init cosmic-ray.toml mutants/cosmic-ray.sqlite",
     "|||run cr-filter-pragma mutants/cosmic-ray.sqlite",
+    "|scripts||run python -m mutation_part mutants/cosmic-ray.sqlite 0 1",
     "|||run cosmic-ray baseline cosmic-ray.toml",
     "|||run cosmic-ray exec cosmic-ray.toml mutants/cosmic-ray.sqlite",
     "|||run cosmic-ray baseline cosmic-ray.toml",
