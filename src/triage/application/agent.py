@@ -16,6 +16,15 @@ class AgentRunner:
         reply = self._llm.generate(
             [SystemMessage(content=instructions), UserMessage(content=goal)], self._tools.list_tools()
         )
+        if reply.tool_calls:
+            # Любой вызов — пауза: исполнения ещё нет.
+            return AgentResult(
+                stop_reason=StopReason.AWAITING_APPROVAL,
+                answer=None,
+                step_count=1,
+                total_tokens=reply.total_tokens,
+                pending=reply.tool_calls[0],
+            )
         return AgentResult(
             stop_reason=StopReason.COMPLETED,
             answer=reply.content,
