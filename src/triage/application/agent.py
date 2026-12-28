@@ -44,6 +44,8 @@ class AgentRunner:
             state.total_tokens += reply.total_tokens
             if not reply.tool_calls:
                 return _result(state, StopReason.COMPLETED, answer=reply.content)
+            if state.total_tokens > self._max_total_tokens:
+                return _result(state, StopReason.BUDGET_EXCEEDED)
             state.messages.append(AssistantMessage(content=reply.content, tool_calls=reply.tool_calls))
             for call in reply.tool_calls:
                 spec = specs.get(call.name)
