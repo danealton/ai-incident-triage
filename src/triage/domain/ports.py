@@ -1,8 +1,9 @@
-"""Порты домена: триажёр (AI-порт), репозиторий инцидентов, эмбеддинги, поиск по базе знаний и ответ на вопрос."""
+"""Порты домена: триажёр (AI-порт), репозиторий инцидентов, эмбеддинги, поиск по базе знаний, ответ на вопрос, модель и инструменты агента."""
 
 from collections.abc import Generator, Sequence
 from typing import Protocol
 
+from triage.domain.agent import AgentMessage, LLMReply, ToolSpec
 from triage.domain.events import TriageEvent
 from triage.domain.knowledge import GroundedAnswer, RetrievedChunk, SearchQuery
 from triage.domain.models import Incident, Tenant, TriageResult
@@ -54,3 +55,17 @@ class AnswererPort(Protocol):
 
     def answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer:
         """Ответ с цитатами из `chunks`; список непустой. Отказ модели — `ModelError`."""
+
+
+class LLMPort(Protocol):
+    """Модель агента."""
+
+    def generate(self, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]) -> LLMReply:
+        """Следующий ход модели: вызовы инструментов или готовый ответ. Отказ модели — `ModelError`."""
+
+
+class ToolExecutorPort(Protocol):
+    """Инструменты агента. Источник недоступен — `ToolUnavailableError`."""
+
+    def list_tools(self) -> list[ToolSpec]:
+        """Инструменты, открытые этому запуску."""

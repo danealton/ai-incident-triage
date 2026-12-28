@@ -12,6 +12,19 @@
 
 ## `triage.application` — [src/triage/application/__init__.py](../src/triage/application/__init__.py)
 
+## `triage.application.agent` — [src/triage/application/agent.py](../src/triage/application/agent.py)
+
+### Классы
+
+- **`class AgentRunner`** (L7) — Ведёт запуск агента через порты модели и инструментов.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `AgentRunner.__init__` | `__init__(self, llm: LLMPort, tools: ToolExecutorPort) -> None` | — | L10 |
+| `AgentRunner.run` | `run(self, instructions: str, goal: str) -> AgentResult` | — | L14 |
+
 ## `triage.application.knowledge` — [src/triage/application/knowledge.py](../src/triage/application/knowledge.py)
 
 ### Объекты модуля
@@ -52,6 +65,35 @@
 
 ## `triage.domain` — [src/triage/domain/__init__.py](../src/triage/domain/__init__.py)
 
+## `triage.domain.agent` — [src/triage/domain/agent.py](../src/triage/domain/agent.py)
+
+### Классы
+
+- **`class ToolSpec(BaseModel)`** (L9) — Инструмент, каким его видит модель. Умолчания у `is_destructive` нет: забытый флаг не превращается в «безопасно».
+  - `name: str`
+  - `description: str`
+  - `parameters: dict[str, Any]`
+  - `is_destructive: bool`
+- **`class ToolCall(BaseModel)`** (L18) — Вызов, который просит модель; `id` связывает его с выводом.
+  - `id: str`
+  - `name: str`
+  - `arguments: dict[str, Any]`
+- **`class SystemMessage(BaseModel)`** (L26) — Доверенные указания агенту.
+  - `content: str`
+- **`class UserMessage(BaseModel)`** (L32) — Задание; внутри бывает недоверенный текст.
+  - `content: str`
+- **`class LLMReply(BaseModel)`** (L41) — Ответ модели на один запрос; без вызовов `content` — готовый ответ.
+  - `content: str`
+  - `tool_calls: list[ToolCall]`
+  - `total_tokens: int`
+- **`class StopReason(StrEnum)`** (L49)
+  - `COMPLETED = 'completed'`
+- **`class AgentResult(BaseModel)`** (L53) — Итог запуска; `step_count` — ответы модели.
+  - `stop_reason: StopReason`
+  - `answer: str`
+  - `step_count: int`
+  - `total_tokens: int`
+
 ## `triage.domain.errors` — [src/triage/domain/errors.py](../src/triage/domain/errors.py)
 
 ### Классы
@@ -63,6 +105,7 @@
 - **`class KnowledgeUnavailableError(Exception)`** (L20) — Индекса тенанта нет, он не подходит или не задан каталог: чинить индекс (обычно `make index`) или настройку, а не модель.
 - **`class ServiceNotAllowedError(Exception)`** (L24) — Ключу не открыт этот сервис или вся база знаний; какой из случаев и какой сервис — в ошибке не видно.
 - **`class UngroundedAnswerError(Exception)`** (L28) — Порт вернул ответ с нарушением правила цитат. Не `ModelError`: повтор уже был у адаптера, это его баг.
+- **`class ToolUnavailableError(Exception)`** (L32) — Источник данных инструмента недоступен: запуск агента прерывается, иначе модель придумала бы ответ без данных.
 
 ## `triage.domain.events` — [src/triage/domain/events.py](../src/triage/domain/events.py)
 
@@ -198,25 +241,29 @@
 
 ### Классы
 
-- **`class Triager(Protocol)`** (L11) — Оценивает категорию, серьёзность и действия; адаптеры — эвристики и LLM.
-- **`class IncidentRepository(Protocol)`** (L18) — Хранение инцидентов без правил жизненного цикла; чужих инцидентов для тенанта нет.
-- **`class EmbeddingPort(Protocol)`** (L31) — Векторы текстов базы знаний.
-- **`class RetrieverPort(Protocol)`** (L45) — Поиск по базе знаний тенанта.
-- **`class AnswererPort(Protocol)`** (L52) — Ответ на вопрос по найденным фрагментам.
+- **`class Triager(Protocol)`** (L12) — Оценивает категорию, серьёзность и действия; адаптеры — эвристики и LLM.
+- **`class IncidentRepository(Protocol)`** (L19) — Хранение инцидентов без правил жизненного цикла; чужих инцидентов для тенанта нет.
+- **`class EmbeddingPort(Protocol)`** (L32) — Векторы текстов базы знаний.
+- **`class RetrieverPort(Protocol)`** (L46) — Поиск по базе знаний тенанта.
+- **`class AnswererPort(Protocol)`** (L53) — Ответ на вопрос по найденным фрагментам.
+- **`class LLMPort(Protocol)`** (L60) — Модель агента.
+- **`class ToolExecutorPort(Protocol)`** (L67) — Инструменты агента. Источник недоступен — `ToolUnavailableError`.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `Triager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L14 |
-| `IncidentRepository.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L21 |
-| `IncidentRepository.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L24 |
-| `IncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L27 |
-| `EmbeddingPort.model` | `model(self) -> str` | `@property` | L35 |
-| `EmbeddingPort.embed_documents` | `embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]` | — | L38 |
-| `EmbeddingPort.embed_query` | `embed_query(self, text: str) -> Sequence[float]` | — | L41 |
-| `RetrieverPort.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L48 |
-| `AnswererPort.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L55 |
+| `Triager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L15 |
+| `IncidentRepository.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L22 |
+| `IncidentRepository.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L25 |
+| `IncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L28 |
+| `EmbeddingPort.model` | `model(self) -> str` | `@property` | L36 |
+| `EmbeddingPort.embed_documents` | `embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]` | — | L39 |
+| `EmbeddingPort.embed_query` | `embed_query(self, text: str) -> Sequence[float]` | — | L42 |
+| `RetrieverPort.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L49 |
+| `AnswererPort.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L56 |
+| `LLMPort.generate` | `generate(self, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]) -> LLMReply` | — | L63 |
+| `ToolExecutorPort.list_tools` | `list_tools(self) -> list[ToolSpec]` | — | L70 |
 
 ## `triage.infrastructure` — [src/triage/infrastructure/__init__.py](../src/triage/infrastructure/__init__.py)
 

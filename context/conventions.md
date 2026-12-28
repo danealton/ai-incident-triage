@@ -59,6 +59,8 @@
   Негодный вектор вопроса (не та размерность, норма ноль или не конечна) — `ModelError`.
   Остальные ошибки SQLite не переводятся: это испорченный индекс, `500`. Путь к файлу — в `__notes__` и у них,
   и у `KnowledgeUnavailableError` адаптера поиска.
+- `ToolUnavailableError` — источник данных инструмента агента недоступен. `AgentRunner` пропускает наружу и её, и `ModelError`: без данных модель
+  придумала бы ответ.
 - `IndexingError` — индекс не построен; поднимает только сборка (`index_corpus`). В тексте — тенант или файл и причина,
   без текста документов.
 - `TriageMismatchError` (результат триажа чужого инцидента, LLM05) HTTP-слой
@@ -101,7 +103,7 @@
     индексация (`scripts/build_index`), сверка мутаций (`scripts/mutation_gate`), деление на части (`scripts/mutation_part`);
   - `cosmic-ray` — то, чего `mutmut` не видит: эндпоинты (функции с
     декораторами) и поля моделей на уровне класса — `src/triage/main.py`,
-    `src/triage/domain/models.py`, `src/triage/domain/knowledge.py`, `src/triage/infrastructure/llm/schemas.py`,
+    `src/triage/domain/agent.py`, `src/triage/domain/models.py`, `src/triage/domain/knowledge.py`, `src/triage/infrastructure/llm/schemas.py`,
     `src/triage/infrastructure/llm/embeddings.py`,
     `src/triage/infrastructure/config.py`, `src/triage/infrastructure/auth.py` (конфиг —
     `cosmic-ray.toml`). Он пишет мутантов прямо в `src/` и восстанавливает их; `make cosmic-ray`

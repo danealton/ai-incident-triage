@@ -5,6 +5,7 @@ from collections.abc import Generator, Sequence
 from copy import deepcopy
 from threading import Barrier
 
+from triage.domain.agent import AgentMessage, LLMReply, ToolSpec
 from triage.domain.errors import ModelError
 from triage.domain.events import TriageEvent
 from triage.domain.knowledge import GroundedAnswer, RetrievedChunk, SearchQuery
@@ -158,3 +159,26 @@ class FakeAnswerer:
         if self._error:
             raise self._error
         return deepcopy(self._answer)
+
+
+class FakeAgentModel:
+    """Отвечает `replies` по порядку, лишний запрос — `IndexError`; `requests` — сообщения и инструменты каждого запроса."""
+
+    def __init__(self, *replies: LLMReply) -> None:
+        self.requests: list[tuple[list[AgentMessage], list[ToolSpec]]] = []
+        self._replies = replies
+
+    def generate(self, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]) -> LLMReply:
+        # Копия: агент дописывает историю после запроса.
+        self.requests.append(deepcopy((list(messages), list(tools))))
+        return deepcopy(self._replies[len(self.requests) - 1])
+
+
+class FakeTools:
+    """Инструменты агента с готовым списком `specs`."""
+
+    def __init__(self, *specs: ToolSpec) -> None:
+        self.specs = specs
+
+    def list_tools(self) -> list[ToolSpec]:
+        return deepcopy(list(self.specs))

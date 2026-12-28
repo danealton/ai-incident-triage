@@ -8,9 +8,11 @@
 graph LR
     triage["triage"]
     triage_application["triage.application"]
+    triage_application_agent["triage.application.agent"]
     triage_application_knowledge["triage.application.knowledge"]
     triage_application_service["triage.application.service"]
     triage_domain["triage.domain"]
+    triage_domain_agent["triage.domain.agent"]
     triage_domain_errors["triage.domain.errors"]
     triage_domain_events["triage.domain.events"]
     triage_domain_knowledge["triage.domain.knowledge"]
@@ -42,6 +44,8 @@ graph LR
     triage_infrastructure_retrieval_index["triage.infrastructure.retrieval.index"]
     triage_infrastructure_retrieval_retriever["triage.infrastructure.retrieval.retriever"]
     triage_main["triage.main"]
+    triage_application_agent --> triage_domain_agent
+    triage_application_agent --> triage_domain_ports
     triage_application_knowledge --> triage_domain_errors
     triage_application_knowledge --> triage_domain_knowledge
     triage_application_knowledge --> triage_domain_models
@@ -58,6 +62,7 @@ graph LR
     triage_domain_lifecycle --> triage_domain_errors
     triage_domain_lifecycle --> triage_domain_models
     triage_domain_owners --> triage_domain_models
+    triage_domain_ports --> triage_domain_agent
     triage_domain_ports --> triage_domain_events
     triage_domain_ports --> triage_domain_knowledge
     triage_domain_ports --> triage_domain_models
@@ -130,8 +135,8 @@ graph LR
     triage_main --> triage_infrastructure_retrieval_retriever
 ```
 
-- **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.infrastructure.retrieval`, `triage.infrastructure.retrieval.index`, `triage.main`
-- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (19), `triage.domain.knowledge` (8), `triage.domain.errors` (7), `triage.domain.events` (7), `triage.domain.ports` (6), `triage.domain.owners` (3), `triage.infrastructure.config` (3), `triage.infrastructure.llm.chat` (3), `triage.infrastructure.llm.errors` (3), `triage.infrastructure.llm.schemas` (3), `triage.infrastructure.auth` (2), `triage.infrastructure.llm.prompt` (2), `triage.infrastructure.llm.sdk` (2), `triage.infrastructure.retrieval.chunking` (2), `triage.infrastructure.retrieval.database` (2)
+- **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.application.agent`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.infrastructure.retrieval`, `triage.infrastructure.retrieval.index`, `triage.main`
+- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (19), `triage.domain.knowledge` (8), `triage.domain.errors` (7), `triage.domain.events` (7), `triage.domain.ports` (7), `triage.domain.owners` (3), `triage.infrastructure.config` (3), `triage.infrastructure.llm.chat` (3), `triage.infrastructure.llm.errors` (3), `triage.infrastructure.llm.schemas` (3), `triage.domain.agent` (2), `triage.infrastructure.auth` (2), `triage.infrastructure.llm.prompt` (2), `triage.infrastructure.llm.sdk` (2), `triage.infrastructure.retrieval.chunking` (2), `triage.infrastructure.retrieval.database` (2)
 
 ## Сторонние пакеты
 
@@ -142,7 +147,7 @@ graph LR
 | `fastapi` | runtime | `src/triage/main.py`, `tests/apps.py`, `tests/knowledge_app.py`, `tests/test_api_auth.py`, `tests/test_api_knowledge.py`, `tests/test_api_knowledge_breaker.py`, `tests/test_api_knowledge_isolation.py`, `tests/test_api_knowledge_unavailable.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py`, `tests/test_app_knowledge.py` |
 | `httpx2` | runtime | `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/embeddings.py`, `src/triage/infrastructure/llm/sdk.py`, `src/triage/main.py`, `tests/apps.py`, `tests/knowledge_app.py`, `tests/llm_fakes.py`, `tests/test_api_auth.py`, `tests/test_api_knowledge.py`, `tests/test_api_knowledge_breaker.py`, `tests/test_api_knowledge_isolation.py`, `tests/test_api_knowledge_unavailable.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py`, `tests/test_app_knowledge.py`, `tests/test_embeddings.py`, `tests/test_embeddings_errors.py`, `tests/test_llm.py`, `tests/test_llm_answer.py`, `tests/test_llm_answer_breaker.py`, `tests/test_llm_answer_retry.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tools.py` |
 | `openai` | runtime | `src/triage/infrastructure/llm/answerer.py`, `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/embeddings.py`, `src/triage/infrastructure/llm/sdk.py`, `src/triage/infrastructure/llm/tools.py`, `tests/test_llm.py` |
-| `pydantic` | runtime | `src/triage/domain/events.py`, `src/triage/domain/knowledge.py`, `src/triage/domain/models.py`, `src/triage/infrastructure/auth.py`, `src/triage/infrastructure/config.py`, `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/embeddings.py`, `src/triage/infrastructure/llm/schemas.py`, `src/triage/infrastructure/llm/sdk.py`, `src/triage/infrastructure/llm/tools.py`, `src/triage/main.py`, `tests/test_app.py`, `tests/test_config.py`, `tests/test_embeddings.py`, `tests/test_knowledge.py`, `tests/test_knowledge_service.py`, `tests/test_llm.py`, `tests/test_llm_answer_retry.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_models.py` |
+| `pydantic` | runtime | `src/triage/domain/agent.py`, `src/triage/domain/events.py`, `src/triage/domain/knowledge.py`, `src/triage/domain/models.py`, `src/triage/infrastructure/auth.py`, `src/triage/infrastructure/config.py`, `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/embeddings.py`, `src/triage/infrastructure/llm/schemas.py`, `src/triage/infrastructure/llm/sdk.py`, `src/triage/infrastructure/llm/tools.py`, `src/triage/main.py`, `tests/test_app.py`, `tests/test_config.py`, `tests/test_embeddings.py`, `tests/test_knowledge.py`, `tests/test_knowledge_service.py`, `tests/test_llm.py`, `tests/test_llm_answer_retry.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_models.py` |
 | `pydantic-settings` | runtime | `src/triage/infrastructure/config.py`, `tests/apps.py` |
 | `uvicorn` | runtime | `src/triage/__init__.py` |
 | `cosmic-ray` | dev | `tests/test_make_mutants.py` |
@@ -161,7 +166,7 @@ graph LR
 
 - `anyio` — в `tests/test_api_knowledge_isolation.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`
 - `apps` — в `tests/conftest.py`, `tests/knowledge_app.py`, `tests/test_api.py`, `tests/test_api_auth.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_api_knowledge.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py`, `tests/test_app_knowledge.py`, `tests/test_body_limit.py`, `tests/test_config.py`, `tests/test_embeddings.py`, `tests/test_embeddings_errors.py`, `tests/test_llm.py`, `tests/test_llm_answer.py`, `tests/test_llm_answer_breaker.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tools.py`, `tests/test_make_index.py`, `tests/test_properties.py`, `tests/test_validation.py`
-- `fakes` — в `tests/knowledge_app.py`, `tests/test_api.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app_knowledge.py`, `tests/test_corpus.py`, `tests/test_embeddings.py`, `tests/test_heuristic.py`, `tests/test_index.py`, `tests/test_knowledge.py`, `tests/test_knowledge_service.py`, `tests/test_lifecycle.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tools.py`, `tests/test_memory.py`, `tests/test_retriever.py`, `tests/test_service.py`
+- `fakes` — в `tests/knowledge_app.py`, `tests/test_agent_runner.py`, `tests/test_api.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app_knowledge.py`, `tests/test_corpus.py`, `tests/test_embeddings.py`, `tests/test_heuristic.py`, `tests/test_index.py`, `tests/test_knowledge.py`, `tests/test_knowledge_service.py`, `tests/test_lifecycle.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tools.py`, `tests/test_memory.py`, `tests/test_retriever.py`, `tests/test_service.py`
 - `knowledge_app` — в `tests/test_api_fuzz.py`, `tests/test_api_knowledge.py`, `tests/test_api_knowledge_breaker.py`, `tests/test_api_knowledge_isolation.py`, `tests/test_api_knowledge_unavailable.py`
 - `leaks` — в `tests/test_api_auth.py`, `tests/test_api_knowledge_unavailable.py`, `tests/test_app_knowledge.py`, `tests/test_config.py`
 - `llm_fakes` — в `tests/conftest.py`, `tests/knowledge_app.py`, `tests/test_api_auth.py`, `tests/test_api_knowledge_breaker.py`, `tests/test_api_knowledge_isolation.py`, `tests/test_api_knowledge_unavailable.py`, `tests/test_api_stream.py`, `tests/test_app.py`, `tests/test_llm.py`, `tests/test_llm_answer.py`, `tests/test_llm_answer_breaker.py`, `tests/test_llm_answer_retry.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_quotes.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tool_output.py`, `tests/test_llm_tools.py`
