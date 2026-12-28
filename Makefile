@@ -47,6 +47,8 @@ cosmic-ray:
 	@find src -name '*.py' -exec shasum {} + > mutants/src.sha
 	uv run cosmic-ray init cosmic-ray.toml mutants/cosmic-ray.sqlite
 	uv run cr-filter-pragma mutants/cosmic-ray.sqlite
+	@# После фильтра: пропуски по pragma иначе перекосили бы части.
+	@PYTHONPATH=scripts uv run python -m mutation_part mutants/cosmic-ray.sqlite 0 1
 	@# Набор, красный и без мутанта, «убил» бы всех: прогон без мутанта — до и после.
 	uv run cosmic-ray baseline cosmic-ray.toml
 	trap 'shasum -c --quiet mutants/src.sha || { echo "cosmic-ray не восстановил src/: git diff src/" >&2; exit 1; }' EXIT; \
