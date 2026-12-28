@@ -69,6 +69,27 @@ def test_matrix_gives_number_and_count_of_parts(workflow: dict[Any, Any]) -> Non
     assert steps(job) == [CHECKOUT, *UV, {"run": "make cosmic-ray PART=${{ strategy.job-index }} PARTS=${{ strategy.job-total }}"}]
 
 
+def test_check_always_reads_result_of_every_job(workflow: dict[Any, Any]) -> None:
+    jobs = workflow["jobs"]
+    [step] = jobs["check"]["steps"]
+
+    # Новое задание — и в needs, и в сверку: иначе его падения никто не увидит.
+    assert (sorted(jobs), sorted(jobs["check"]["needs"])) == (["check", "cosmic-ray", "fast", "mutmut"], ["cosmic-ray", "fast", "mutmut"])
+    assert settings(jobs["check"]) == {"if": "always()", "needs": jobs["check"]["needs"], "runs-on": "ubuntu-latest"}
+    assert ({key: value for key, value in step.items() if key != "run"}, "${{" in step["run"]) == (
+        {
+            "shell": "bash",
+            "env": {
+                "EVENT": "${{ github.event_name }}",
+                "FAST": "${{ needs.fast.result }}",
+                "MUTMUT": "${{ needs.mutmut.result }}",
+                "COSMIC_RAY": "${{ needs.cosmic-ray.result }}",
+            },
+        },
+        False,
+    )
+
+
 def test_no_job_hangs(workflow: dict[Any, Any]) -> None:
     # Без предела зависшая часть держит обязательную проверку 6 часов.
     assert [name for name, job in workflow["jobs"].items() if not 0 < job.get("timeout-minutes", 0) <= 30] == []
