@@ -131,6 +131,3 @@ def citation_errors(answer: GroundedAnswer, chunks: Sequence[RetrievedChunk]) ->
 
 def _collapsed(text: str) -> str:
     return " ".join(text.split())
-
-
-PROBE = True
