@@ -1,6 +1,8 @@
 """Устройство `.github/workflows/check.yml`: лишний ключ, шаг или условие могли бы сделать обязательную проверку зелёной
 без проверки, поэтому задания сверяются целиком. Вне мутаций."""
 
+import subprocess
+from itertools import product
 from pathlib import Path
 from typing import Any
 
@@ -8,6 +10,7 @@ import pytest
 import yaml  # type: ignore[import-untyped]
 
 WORKFLOW = Path(__file__).parent.parent / ".github" / "workflows" / "check.yml"
+RESULTS = ["success", "failure", "cancelled", "skipped", ""]
 ON_PR = "github.event_name != 'push'"
 UV: list[dict[str, Any]] = [{"uses": "astral-sh/setup-uv", "with": {"enable-cache": True}}, {"run": "uv sync --locked"}]
 CHECKOUT = {"uses": "actions/checkout"}
@@ -88,6 +91,27 @@ def test_check_always_reads_result_of_every_job(workflow: dict[Any, Any]) -> Non
         },
         False,
     )
+
+
+def test_check_passes_only_when_everything_required_passed(workflow: dict[Any, Any]) -> None:
+    [step] = workflow["jobs"]["check"]["steps"]
+
+    passed = []
+    for event, fast, mutmut, cosmic_ray in product(["pull_request", "push", "workflow_dispatch"], RESULTS, RESULTS, RESULTS):
+        environment = {"EVENT": event, "FAST": fast, "MUTMUT": mutmut, "COSMIC_RAY": cosmic_ray}
+        # С этими флагами GitHub запускает шаг с shell: bash.
+        finished = subprocess.run(
+            ["/bin/bash", "--noprofile", "--norc", "-eo", "pipefail"], input=step["run"], env=environment, capture_output=True, text=True, check=False
+        )
+        assert finished.stdout == f"{event}: fast {fast}, mutmut {mutmut}, cosmic-ray {cosmic_ray}\n"
+        if finished.returncode == 0:
+            passed.append((event, fast, mutmut, cosmic_ray))
+
+    assert passed == [
+        ("pull_request", "success", "success", "success"),
+        ("push", "success", "skipped", "skipped"),
+        ("workflow_dispatch", "success", "success", "success"),
+    ]
 
 
 def test_no_job_hangs(workflow: dict[Any, Any]) -> None:
