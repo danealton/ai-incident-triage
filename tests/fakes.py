@@ -181,12 +181,16 @@ def tool_output(number: int, name: str) -> str:
 
 
 class FakeTools:
-    """Инструменты агента с готовым списком `specs`; `executed` — исполненные вызовы по порядку, `listed` — сколько раз спросили список."""
+    """Инструменты агента с готовым списком `specs`; `executed` — исполненные вызовы по порядку, `listed` — сколько раз спросили список.
+
+    Инструмент из `failing` отвечает ошибкой, текст вывода — тот же.
+    """
 
     def __init__(self, *specs: ToolSpec) -> None:
         self.specs = specs
         self.executed: list[tuple[str, dict[str, Any]]] = []
         self.listed = 0
+        self.failing: set[str] = set()
 
     def list_tools(self) -> list[ToolSpec]:
         self.listed += 1
@@ -194,4 +198,4 @@ class FakeTools:
 
     def execute(self, name: str, arguments: dict[str, Any]) -> ToolResult:
         self.executed.append((name, deepcopy(arguments)))
-        return ToolResult(content=tool_output(len(self.executed), name), is_error=False)
+        return ToolResult(content=tool_output(len(self.executed), name), is_error=name in self.failing)

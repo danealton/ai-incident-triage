@@ -239,6 +239,96 @@ def test_every_destructive_tool_waits_on_later_step_too(name: str) -> None:
     assert tools.executed == [("look", {"query": "pool"})]
 
 
+def test_tool_error_returns_to_model_and_run_goes_on() -> None:
+    first, second = look("call-9", "pool"), find("call-2", "limits")
+    llm = FakeAgentModel(calling("", 70, first, second), final(ANSWER, 301))
+    tools = FakeTools(FIND, LOOK)
+    tools.failing = {"look"}
+
+    result = AgentRunner(llm, tools).run(INSTRUCTIONS, GOAL)
+
+    assert result == AgentResult(
+        stop_reason=StopReason.COMPLETED,
+        answer=ANSWER,
+        step_count=2,
+        total_tokens=371,
+        tool_calls=[
+            ToolRecord(name="look", arguments={"query": "pool"}, ok=False),
+            ToolRecord(name="find", arguments={"query": "limits"}, ok=True),
+        ],
+    )
+    assert tools.executed == [("look", {"query": "pool"}), ("find", {"query": "limits"})]
+    assert llm.requests[1][0][2:] == [
+        AssistantMessage(content="", tool_calls=[first, second]),
+        ToolMessage(call_id="call-9", content=tool_output(1, "look")),
+        ToolMessage(call_id="call-2", content=tool_output(2, "find")),
+    ]
+
+
+def test_unknown_tool_is_refused_with_available_names() -> None:
+    unknown = ToolCall(id="call-9", name="grep", arguments={"path": "../.env"})
+    known = look("call-2", "pool")
+    llm = FakeAgentModel(calling("", 70, unknown, known), final(ANSWER, 301))
+    tools = FakeTools(WRITE, LOOK)
+
+    result = AgentRunner(llm, tools).run(INSTRUCTIONS, GOAL)
+
+    assert result == AgentResult(
+        stop_reason=StopReason.COMPLETED,
+        answer=ANSWER,
+        step_count=2,
+        total_tokens=371,
+        tool_calls=[
+            ToolRecord(name="grep", arguments={"path": "../.env"}, ok=False),
+            ToolRecord(name="look", arguments={"query": "pool"}, ok=True),
+        ],
+    )
+    assert tools.executed == [("look", {"query": "pool"})]
+    assert tools.listed == 1
+    assert llm.requests[1][0][2:] == [
+        AssistantMessage(content="", tool_calls=[unknown, known]),
+        ToolMessage(call_id="call-9", content="unknown tool: grep; available tools: write, look"),
+        ToolMessage(call_id="call-2", content=tool_output(1, "look")),
+    ]
+
+
+def test_failed_calls_of_any_step_do_not_stop_run_before_destructive_call() -> None:
+    unknown = ToolCall(id="call-1", name="grep", arguments={})
+    failing = look("call-2", "pool")
+    save = write("call-4", "Restart the pool.")
+    llm = FakeAgentModel(
+        calling("", 70, unknown),
+        calling("", 301, failing),
+        # Имя с другим регистром — тоже неизвестное.
+        calling("Saving.", 5, ToolCall(id="call-3", name="Look", arguments={"query": "disk"}), save),
+    )
+    tools = FakeTools(LOOK, WRITE)
+    tools.failing = {"look"}
+
+    result = AgentRunner(llm, tools).run(INSTRUCTIONS, GOAL)
+
+    assert result == AgentResult(
+        stop_reason=StopReason.AWAITING_APPROVAL,
+        answer=None,
+        step_count=3,
+        total_tokens=376,
+        tool_calls=[
+            ToolRecord(name="grep", arguments={}, ok=False),
+            ToolRecord(name="look", arguments={"query": "pool"}, ok=False),
+            ToolRecord(name="Look", arguments={"query": "disk"}, ok=False),
+        ],
+        pending=save,
+    )
+    assert tools.executed == [("look", {"query": "pool"})]
+    refusal = "unknown tool: grep; available tools: look, write"
+    assert llm.requests[2][0][2:] == [
+        AssistantMessage(content="", tool_calls=[unknown]),
+        ToolMessage(call_id="call-1", content=refusal),
+        AssistantMessage(content="", tool_calls=[failing]),
+        ToolMessage(call_id="call-2", content=tool_output(1, "look")),
+    ]
+
+
 def test_tool_spec_must_say_whether_it_is_destructive() -> None:
     with pytest.raises(ValidationError) as caught:
         ToolSpec.model_validate({"name": "look", "description": "Find documents.", "parameters": {}})
