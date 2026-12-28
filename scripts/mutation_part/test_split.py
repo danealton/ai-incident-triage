@@ -1,6 +1,8 @@
 """База — настоящая, из `cosmic_ray`: смена схемы при обновлении пакета роняет тесты."""
 
+import runpy
 import sqlite3
+import sys
 import tempfile
 from collections.abc import Iterable, Iterator
 from contextlib import closing
@@ -103,3 +105,13 @@ def test_main_prints_part_from_one_and_counts(path: Path, capsys: pytest.Capture
 
     captured = capsys.readouterr()
     assert (code, captured.out, captured.err) == (0, f"cosmic-ray: {text}\n", "")
+
+
+def test_module_splits_session_from_command_line(path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write(path, SHUFFLED)
+    monkeypatch.setattr(sys, "argv", ["mutation_part", str(path), "1", "2"])
+
+    with pytest.raises(SystemExit) as caught:
+        runpy.run_module("mutation_part", run_name="__main__")
+
+    assert (caught.value.code, pending(path)) == (0, [A2, A_NUMBER])
