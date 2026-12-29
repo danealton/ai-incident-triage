@@ -32,6 +32,7 @@ from triage.domain.models import (
     Incident,
     IncidentIn,
     IncidentStatus,
+    Note,
     Severity,
     Tenant,
     TriageResult,
@@ -321,3 +322,16 @@ def test_tenant_named_by_model_is_invalid_argument_and_shows_nothing() -> None:
 
     report = found(fake)
     assert (result, report.keys(), report.get("error")) == (OK, {"error", "fields"}, "invalid arguments")
+
+
+@pytest.mark.parametrize("status", [IncidentStatus.TRIAGED, IncidentStatus.RESOLVED])
+def test_notes_of_found_incidents_are_not_shown(status: IncidentStatus, caplog: pytest.LogCaptureFixture) -> None:
+    fake = lookup()
+    noted = past(0, status=status).model_copy(update={"notes": [Note(text="note-marker")]})
+
+    with caplog.at_level(logging.DEBUG):
+        result = outcome(adapter(fake, stored(noted)))
+
+    # Вывод целиком: `id` прошлого инцидента в нём есть, заметок — нет.
+    assert (result, found(fake)) == (OK, {"incidents": [shown(0, status.value)]})
+    assert "note-marker" not in caplog.text

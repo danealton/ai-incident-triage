@@ -1,6 +1,7 @@
 """Промпт триажа (спека 04, раздел 5): системное сообщение и граница данных инцидента."""
 
 import json
+import logging
 import re
 from typing import Any
 
@@ -10,7 +11,7 @@ from fakes import DEFAULT, result_of
 from llm_fakes import FakeLLM, ReplayLLM, answer_response, owner_call
 from test_llm import INCIDENT
 
-from triage.domain.models import Category, Incident, Severity, Tenant
+from triage.domain.models import Category, Incident, Note, Severity, Tenant
 
 
 def sent_messages(incident: Incident) -> list[dict[str, Any]]:
@@ -72,3 +73,19 @@ def test_incident_text_cannot_close_or_open_tag_and_reaches_model_unchanged(fiel
         False,
         incident.model_dump(mode="json", include={"title", "description", "source", "severity"}),
     )
+
+
+def test_notes_change_nothing_in_requests_to_model(caplog: pytest.LogCaptureFixture) -> None:
+    # Через сервис недостижимо: во время триажа заметок нет. Держит список полей промпта.
+    noted = INCIDENT.model_copy(update={"notes": [Note(text="note-marker")]})
+    sent = []
+
+    with caplog.at_level(logging.DEBUG):
+        for incident in (INCIDENT, noted):
+            fake = ReplayLLM(answer_response("not json"), answer_response(), tools=[owner_call("call_a", "auth")])
+            result_of(llm_triager(http_client=fake.client()), incident)
+            sent.append([request.content for request in (*fake.tool_requests, *fake.requests)])
+
+    without, with_notes = sent
+    assert (len(with_notes), with_notes) == (4, without)
+    assert "note-marker" not in caplog.text

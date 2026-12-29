@@ -232,3 +232,10 @@ def test_client_that_leaves_cancels_model_and_incident_is_still_triaged(
 def test_stream_takes_nothing_but_body() -> None:
     # При `422` из-за другого параметра зависимость уже выполнена: инцидент был бы создан.
     assert "parameters" not in app.openapi()["paths"][STREAM]["post"]
+
+
+def test_done_event_has_empty_notes() -> None:
+    response = client_of(llm_app(FakeLLM())).post(STREAM, json=INCIDENT)
+
+    kind, incident = parsed(response.text)[-1]
+    assert (kind, incident["notes"]) == ("done", [])
