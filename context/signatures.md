@@ -62,7 +62,7 @@
 | `IncidentService.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L61 |
 | `IncidentService.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L64 |
 | `IncidentService.resolve` | `resolve(self, tenant: Tenant, incident_id: str) -> Incident` | — | L67 |
-| `IncidentService.add_note` | `add_note(self, tenant: Tenant, incident_id: str, note: Note) -> Incident` | — | L75 |
+| `IncidentService.add_note` | `add_note(self, tenant: Tenant, incident_id: str, note: Note) -> Incident` | — | L72 |
 
 ## `triage.domain` — [src/triage/domain/__init__.py](../src/triage/domain/__init__.py)
 

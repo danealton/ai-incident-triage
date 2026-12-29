@@ -65,17 +65,17 @@ class IncidentService:
         return self._repository.list(tenant)
 
     def resolve(self, tenant: Tenant, incident_id: str) -> Incident:
-        incident = self._repository.get(tenant, incident_id)
-        if incident is None:
-            raise IncidentNotFoundError(incident_id)
-        resolved = lifecycle.resolve(incident)
+        resolved = lifecycle.resolve(self._existing(tenant, incident_id))
         self._repository.save(resolved)
         return resolved
 
     def add_note(self, tenant: Tenant, incident_id: str, note: Note) -> Incident:
+        noted = lifecycle.add_note(self._existing(tenant, incident_id), note)
+        self._repository.save(noted)
+        return noted
+
+    def _existing(self, tenant: Tenant, incident_id: str) -> Incident:
         incident = self._repository.get(tenant, incident_id)
         if incident is None:
             raise IncidentNotFoundError(incident_id)
-        noted = lifecycle.add_note(incident, note)
-        self._repository.save(noted)
-        return noted
+        return incident
