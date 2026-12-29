@@ -249,12 +249,16 @@
   - `TRIAGING = 'triaging'`
   - `TRIAGED = 'triaged'`
   - `RESOLVED = 'resolved'`
-- **`class Incident(IncidentIn)`** (L62)
+- **`class Note(BaseModel)`** (L62)
+  - `text: str`
+  - `created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))`
+- **`class Incident(IncidentIn)`** (L67)
   - `id: str`
   - `tenant: Tenant`
   - `status: IncidentStatus = IncidentStatus.NEW`
   - `created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))`
   - `triage: TriageResult | None = None`
+  - `notes: list[Note] = []`
 
 ## `triage.domain.owners` — [src/triage/domain/owners.py](../src/triage/domain/owners.py)
 

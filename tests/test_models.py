@@ -3,7 +3,7 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from triage.domain.models import Incident, TriageResult
+from triage.domain.models import Incident, Note, TriageResult
 
 
 def make_result(**overrides: Any) -> TriageResult:
@@ -47,3 +47,11 @@ def test_incident_without_tenant_is_invalid() -> None:
         Incident.model_validate({"id": "inc-1", "title": "T", "description": "D"})
 
     assert [(error["loc"], error["type"]) for error in invalid.value.errors()] == [(("tenant",), "missing")]
+
+
+@pytest.mark.parametrize("length", [0, 2001])
+def test_note_rejects_text_out_of_bounds(length: int) -> None:
+    with pytest.raises(ValidationError) as invalid:
+        Note(text="x" * length)
+
+    assert [error["loc"] for error in invalid.value.errors()] == [("text",)]
