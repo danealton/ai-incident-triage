@@ -11,6 +11,7 @@ from triage.domain.models import Incident
 
 class IncidentQuery(BaseModel):
     text: Question
+    limit: int = 5
 
 
 def similar(incidents: Sequence[Incident], query: IncidentQuery) -> list[Incident]:

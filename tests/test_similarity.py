@@ -164,3 +164,32 @@ def test_text_out_of_the_bounds_is_rejected(text: str) -> None:
     with pytest.raises(ValidationError) as caught:
         IncidentQuery(text=text)
     assert [error["loc"] for error in caught.value.errors()] == [("text",)]
+
+
+# Предел
+
+# По одному слову запроса у `one…`, оба — у `both`: он не последний и не первый по времени.
+SIX = [
+    incident("one", "Pool"),
+    incident("two", "Pool"),
+    incident("both", "Pool timeout"),
+    incident("four", "Pool"),
+    incident("five", "Timeout"),
+    incident("six", "Pool"),
+]
+RANKED = ["both", "six", "five", "four", "two", "one"]
+
+
+@pytest.mark.parametrize(
+    ("fields", "count"), [({"limit": 1}, 1), ({"limit": 2}, 2), ({}, 5)], ids=["one", "two", "default"]
+)
+def test_no_more_than_limit_and_the_best_are_kept(fields: dict[str, int], count: int) -> None:
+    query = IncidentQuery(text="pool timeout", **fields)
+    assert [each.id for each in similar(SIX, query)] == RANKED[:count]
+
+
+@pytest.mark.parametrize("limit", [0, 11, -1])
+def test_limit_out_of_the_bounds_is_rejected(limit: int) -> None:
+    with pytest.raises(ValidationError) as caught:
+        IncidentQuery(text="pool", limit=limit)
+    assert [error["loc"] for error in caught.value.errors()] == [("limit",)]

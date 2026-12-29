@@ -308,12 +308,13 @@
 
 - **`class IncidentQuery(BaseModel)`** (L12)
   - `text: Question`
+  - `limit: int = 5`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `similar` | `similar(incidents: Sequence[Incident], query: IncidentQuery) -> list[Incident]` | — | L16 |
+| `similar` | `similar(incidents: Sequence[Incident], query: IncidentQuery) -> list[Incident]` | — | L17 |
 
 ## `triage.infrastructure` — [src/triage/infrastructure/__init__.py](../src/triage/infrastructure/__init__.py)
 
