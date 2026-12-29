@@ -230,3 +230,13 @@ def test_common_words_do_not_change_the_place() -> None:
     """У нового общих слов пять, из них обычное — одно; у старого обычных два."""
     incidents = [incident("old", "Pool limit"), incident("new", "The pool is at an end", "It was on")]
     assert found(incidents, "is the pool at an limit") == ["old", "new"]
+
+
+@pytest.mark.parametrize(
+    "word",
+    ["not", "no", "never", "without", "after", "before", "down", "up", "out", "off", "over", "under", "when", "while", "all"]
+    + ["failing", "error", "issue", "service", "db", "s3", "ci", "x", "ist", "their", "i", "if", "but", "incident"],
+)
+def test_other_words_are_matches(word: str) -> None:
+    """Отбор — по списку, а не по длине и не по началу слова."""
+    assert found([incident("ours", f"Printer {word} jam")], word) == ["ours"]
