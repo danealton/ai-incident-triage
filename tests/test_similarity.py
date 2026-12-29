@@ -211,7 +211,7 @@ def test_all_are_returned_when_limit_is_larger() -> None:
 # Из плана, а не из кода.
 COMMON = [
     "a", "an", "and", "are", "as", "at", "be", "been", "by", "for", "from", "has", "have", "in",
-    "is", "it", "of", "on", "or", "that", "the", "this", "to", "was", "were", "with",
+    "is", "it", "of", "on", "or", "that", "the", "this", "to", "was", "were", "with", "s", "t",
 ]  # fmt: skip
 
 
@@ -226,10 +226,24 @@ def test_incident_with_only_common_words_is_not_found() -> None:
     assert found(incidents, "the checkout is failing") == ["ours"]
 
 
+@pytest.mark.parametrize(
+    ("text", "title"),
+    [("what's wrong", "The user's phone"), ("can't login", "Printer isn't here"), ("What’s wrong", "The user’s phone")],
+    ids=["s", "t", "typographic"],
+)
+def test_ending_after_an_apostrophe_is_not_a_match(text: str, title: str) -> None:
+    assert found([incident("ours", title)], text) == []
+
+
 def test_common_words_do_not_change_the_place() -> None:
     """У нового общих слов пять, из них обычное — одно; у старого обычных два."""
     incidents = [incident("old", "Pool limit"), incident("new", "The pool is at an end", "It was on")]
     assert found(incidents, "is the pool at an limit") == ["old", "new"]
+
+
+def test_endings_after_an_apostrophe_do_not_change_the_place() -> None:
+    incidents = [incident("old", "Pool limit"), incident("new", "The pool's down, it isn't up")]
+    assert found(incidents, "what's the pool limit, can't see") == ["old", "new"]
 
 
 @pytest.mark.parametrize(
