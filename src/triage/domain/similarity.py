@@ -9,10 +9,10 @@ from triage.domain.knowledge import Question
 from triage.domain.models import Incident
 
 # Частые слова, которые ничего не говорят о сбое; список намеренно неполный. `not`, `no`, `after`, `before`, `down`, `up` —
-# говорят, поэтому их здесь нет.
+# говорят, поэтому их здесь нет. `s` и `t` — хвосты `what's` и `can't`: `\w+` делит слово по апострофу.
 _COMMON = frozenset({
     "a", "an", "and", "are", "as", "at", "be", "been", "by", "for", "from", "has", "have", "in",
-    "is", "it", "of", "on", "or", "that", "the", "this", "to", "was", "were", "with",
+    "is", "it", "of", "on", "or", "that", "the", "this", "to", "was", "were", "with", "s", "t",
 })  # fmt: skip
 
 
