@@ -302,6 +302,19 @@
 | `ToolExecutorPort.list_tools` | `list_tools(self) -> list[ToolSpec]` | — | L79 |
 | `ToolExecutorPort.execute` | `execute(self, name: str, arguments: dict[str, Any]) -> ToolResult` | — | L82 |
 
+## `triage.domain.similarity` — [src/triage/domain/similarity.py](../src/triage/domain/similarity.py)
+
+### Классы
+
+- **`class IncidentQuery(BaseModel)`** (L11)
+  - `text: Question`
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `similar` | `similar(incidents: Sequence[Incident], query: IncidentQuery) -> list[Incident]` | — | L15 |
+
 ## `triage.infrastructure` — [src/triage/infrastructure/__init__.py](../src/triage/infrastructure/__init__.py)
 
 ## `triage.infrastructure.auth` — [src/triage/infrastructure/auth.py](../src/triage/infrastructure/auth.py)
