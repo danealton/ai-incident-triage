@@ -1,4 +1,4 @@
-"""Сценарии инцидентов: создание с триажем, чтение, закрытие."""
+"""Сценарии инцидентов: создание с триажем, чтение, закрытие, заметки."""
 
 import logging
 import uuid
@@ -73,4 +73,9 @@ class IncidentService:
         return resolved
 
     def add_note(self, tenant: Tenant, incident_id: str, note: Note) -> Incident:
-        raise NotImplementedError
+        incident = self._repository.get(tenant, incident_id)
+        if incident is None:
+            raise IncidentNotFoundError(incident_id)
+        noted = lifecycle.add_note(incident, note)
+        self._repository.save(noted)
+        return noted
