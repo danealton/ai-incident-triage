@@ -206,6 +206,7 @@
 | `start_triage` | `start_triage(incident: Incident) -> Incident` | — | L7 |
 | `complete_triage` | `complete_triage(incident: Incident, result: TriageResult) -> Incident` | — | L11 |
 | `resolve` | `resolve(incident: Incident) -> Incident` | — | L18 |
+| `add_note` | `add_note(incident: Incident, note: Note) -> Incident` | — | L23 |
 
 ## `triage.domain.models` — [src/triage/domain/models.py](../src/triage/domain/models.py)
 
