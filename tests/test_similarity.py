@@ -1,19 +1,25 @@
 """Похожие инциденты: какие находятся по словам запроса и в каком порядке."""
 
 from itertools import permutations
+from typing import Any
 
 import pytest
+from fakes import FakeTriager, result_of
+from pydantic import ValidationError
 
 from triage.domain.models import Incident, Tenant
 from triage.domain.similarity import IncidentQuery, similar
 
 
-def incident(id: str, title: str, description: str = "nothing else", **fields: object) -> Incident:
+def incident(id: str, title: str, description: str = "nothing else", **fields: Any) -> Incident:
     return Incident.model_validate({"id": id, "tenant": Tenant("acme"), "title": title, "description": description} | fields)
 
 
 def found(incidents: list[Incident], text: str) -> list[str]:
     return [each.id for each in similar(incidents, IncidentQuery(text=text))]
+
+
+TRIAGE = result_of(FakeTriager(), incident("any", "Any"))
 
 
 # Слова
@@ -63,3 +69,98 @@ def test_equal_incidents_are_ordered_from_the_last_saved() -> None:
         incident("a", "Pool a", created_at="2020-01-01T00:00:00Z"),
     ]
     assert found(incidents, "pool") == ["a", "z", "m"]
+
+
+@pytest.mark.parametrize(
+    ("text", "old"),
+    [
+        pytest.param("pool POOL pool timeout", incident("old", "Pool"), id="query"),
+        pytest.param("pool timeout", incident("old", "Pool pool", "nothing"), id="title"),
+        pytest.param("pool timeout", incident("old", "Slow", "pool, Pool and POOL"), id="description"),
+        pytest.param("pool timeout", incident("old", "Pool", "pool"), id="both"),
+    ],
+)
+def test_repeated_word_counts_once(text: str, old: Incident) -> None:
+    """Слово, посчитанное дважды, подняло бы старый инцидент над новым."""
+    assert found([old, incident("new", "Timeout")], text) == ["new", "old"]
+
+
+@pytest.mark.parametrize("text", ["checkout", "api", "db", "pool", "orders", "status", "504", "5", "user", "timeout"])
+def test_punctuation_divides_words(text: str) -> None:
+    ours = incident("ours", "checkout-api: db.pool", "GET /orders/5?status=504 from the user's phone, error:timeout")
+    assert found([ours], text) == ["ours"]
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param({"title": "Pool"}, {"title": "Mail", "description": "slow pool"}, id="field"),
+        pytest.param({"title": "Pool", "severity": "critical"}, {"title": "Pool", "severity": "low"}, id="severity"),
+        pytest.param({"title": "Pool", "severity": "low"}, {"title": "Pool", "severity": "critical"}, id="low-severity"),
+        pytest.param({"title": "Pool", "triage": TRIAGE, "status": "triaged"}, {"title": "Pool"}, id="triage"),
+        pytest.param({"title": "Pool"}, {"title": "Pool", "status": "resolved"}, id="open"),
+    ],
+)
+def test_only_common_words_and_time_set_the_place(old: dict[str, Any], new: dict[str, Any]) -> None:
+    assert found([incident("old", **old), incident("new", **new)], "pool") == ["new", "old"]
+
+
+def test_every_common_word_counts() -> None:
+    """Общих слов пять и четыре: места не сравниваются по первым трём."""
+    incidents = [incident("five", "alpha beta gamma delta zeta"), incident("four", "alpha beta gamma delta")]
+    assert found(incidents, "alpha beta gamma delta zeta") == ["five", "four"]
+
+
+def test_long_text_and_long_list_are_searched_whole() -> None:
+    ours = incident("ours", "Mail", "filler " * 1400 + "pool")
+    others = [incident(str(number), "Printer") for number in range(150)]
+    assert found([ours, *others], "zebra " * 160 + "pool") == ["ours"]
+
+
+@pytest.mark.parametrize(
+    ("text", "ids"), [("pool", ["ours"]), ("timeout", ["ours"]), ("pooltimeout", [])], ids=["last", "first", "joined"]
+)
+def test_title_and_description_are_not_joined(text: str, ids: list[str]) -> None:
+    assert found([incident("ours", "Slow pool", "timeout again")], text) == ids
+
+
+@pytest.mark.parametrize("text", ["poo", "ool", "pools", "ERR_POOL_42", "429", "zebra", "???", " ", "Manual", "acme", "secret", "note"])
+def test_nothing_in_common_gives_nothing(text: str) -> None:
+    """Ни часть слова, ни слово из других полей — `source`, тенанта, `id`, заметки — не совпадение."""
+    ours = incident("secret", "Pool", "ERR_POOL_429", source="manual", notes=[{"text": "note"}])
+    assert found([ours], text) == []
+
+
+@pytest.mark.parametrize(
+    "text", ["fake", "summary", "action", "oncall", "api", "critical", "triaged", "llm"]
+)  # fmt: skip
+def test_result_of_the_triage_is_not_searched(text: str) -> None:
+    """Сводку и действия писала модель: по спеке им не верят."""
+    ours = incident("ours", "Pool", severity="critical", status="triaged", triage=TRIAGE)
+    assert found([ours], text) == []
+
+
+def test_no_incidents_give_nothing() -> None:
+    assert found([], "pool") == []
+
+
+def test_incidents_are_not_changed() -> None:
+    incidents = [incident("one", "Pool"), incident("two", "Mail"), incident("three", "Pool timeout")]
+    before = [each.model_copy(deep=True) for each in incidents]
+    assert similar(incidents, IncidentQuery(text="pool timeout")) == [before[2], before[0]]
+    assert incidents == before
+
+
+# Запрос
+
+
+@pytest.mark.parametrize("text", ["z", "z" * 1000], ids=["shortest", "longest"])
+def test_text_within_the_bounds_is_accepted(text: str) -> None:
+    assert IncidentQuery(text=text).text == text
+
+
+@pytest.mark.parametrize("text", ["", "z" * 1001], ids=["empty", "too-long"])
+def test_text_out_of_the_bounds_is_rejected(text: str) -> None:
+    with pytest.raises(ValidationError) as caught:
+        IncidentQuery(text=text)
+    assert [error["loc"] for error in caught.value.errors()] == [("text",)]
