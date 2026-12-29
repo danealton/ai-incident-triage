@@ -193,3 +193,14 @@ def test_limit_out_of_the_bounds_is_rejected(limit: int) -> None:
     with pytest.raises(ValidationError) as caught:
         IncidentQuery(text="pool", limit=limit)
     assert [error["loc"] for error in caught.value.errors()] == [("limit",)]
+
+
+@pytest.mark.parametrize(("limit", "count"), [(1, 1), (10, 10)])
+def test_limit_on_the_bounds_is_accepted(limit: int, count: int) -> None:
+    incidents = [incident(str(number), "Pool") for number in range(11)]
+    query = IncidentQuery(text="pool", limit=limit)
+    assert [each.id for each in similar(incidents, query)] == [str(10 - number) for number in range(count)]
+
+
+def test_all_are_returned_when_limit_is_larger() -> None:
+    assert [each.id for each in similar(SIX, IncidentQuery(text="pool timeout", limit=10))] == RANKED
