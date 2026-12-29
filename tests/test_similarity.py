@@ -204,3 +204,29 @@ def test_limit_on_the_bounds_is_accepted(limit: int, count: int) -> None:
 
 def test_all_are_returned_when_limit_is_larger() -> None:
     assert [each.id for each in similar(SIX, IncidentQuery(text="pool timeout", limit=10))] == RANKED
+
+
+# Служебные слова
+
+# Из плана, а не из кода.
+COMMON = [
+    "a", "an", "and", "are", "as", "at", "be", "been", "by", "for", "from", "has", "have", "in",
+    "is", "it", "of", "on", "or", "that", "the", "this", "to", "was", "were", "with",
+]  # fmt: skip
+
+
+@pytest.mark.parametrize("word", COMMON)
+def test_common_word_is_not_a_match(word: str) -> None:
+    ours = incident("ours", f"{word.capitalize()} printer {word} jam", f"Paper {word.upper()} stuck")
+    assert [found([ours], text) for text in (word, word.upper(), word.capitalize())] == [[], [], []]
+
+
+def test_incident_with_only_common_words_is_not_found() -> None:
+    incidents = [incident("ours", "Checkout errors"), incident("other", "The printer is jammed", "This is the third time")]
+    assert found(incidents, "the checkout is failing") == ["ours"]
+
+
+def test_common_words_do_not_change_the_place() -> None:
+    """У нового общих слов пять, из них обычное — одно; у старого обычных два."""
+    incidents = [incident("old", "Pool limit"), incident("new", "The pool is at an end", "It was on")]
+    assert found(incidents, "is the pool at an limit") == ["old", "new"]
