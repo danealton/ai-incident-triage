@@ -308,7 +308,7 @@
 
 - **`class IncidentQuery(BaseModel)`** (L12)
   - `text: Question`
-  - `limit: int = 5`
+  - `limit: int = Field(default=5, ge=1, le=10)`
 
 ### Функции и методы
 
