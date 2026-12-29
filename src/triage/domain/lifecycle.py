@@ -1,4 +1,4 @@
-"""Правила жизненного цикла инцидента: new → triaging → triaged → resolved."""
+"""Правила жизненного цикла инцидента: new → triaging → triaged → resolved; заметки — после триажа."""
 
 from triage.domain.errors import InvalidTransitionError, TriageMismatchError
 from triage.domain.models import Incident, IncidentStatus, Note, TriageResult
@@ -21,7 +21,10 @@ def resolve(incident: Incident) -> Incident:
 
 
 def add_note(incident: Incident, note: Note) -> Incident:
-    return incident
+    """Заметка в конец списка. Пока `triage` пуст, запрещена: конец триажа затёр бы её. Статуса мало: закрыть инцидент можно и во время триажа."""
+    if incident.triage is None:
+        raise InvalidTransitionError("triage is not finished")
+    return incident.model_copy(update={"notes": [*incident.notes, note]})
 
 
 def _transition(
