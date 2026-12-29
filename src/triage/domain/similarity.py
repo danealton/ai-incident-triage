@@ -1,5 +1,6 @@
 """Похожие инциденты: запрос и правило совпадения слов."""
 
+import re
 from collections.abc import Sequence
 
 from pydantic import BaseModel
@@ -17,4 +18,12 @@ def similar(incidents: Sequence[Incident], query: IncidentQuery) -> list[Inciden
 
     `incidents` — в порядке первого сохранения.
     """
-    return []
+    asked = _words(query.text)
+    counted = [(len(asked & _words(f"{incident.title}\n{incident.description}")), incident) for incident in reversed(incidents)]
+    # Сортировка устойчива и при `reverse`: равные остаются новыми вперёд.
+    ranked = sorted(counted, key=lambda pair: pair[0], reverse=True)
+    return [incident for common, incident in ranked if common]
+
+
+def _words(text: str) -> set[str]:
+    return set(re.findall(r"\w+", text.casefold()))

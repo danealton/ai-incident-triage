@@ -306,14 +306,14 @@
 
 ### Классы
 
-- **`class IncidentQuery(BaseModel)`** (L11)
+- **`class IncidentQuery(BaseModel)`** (L12)
   - `text: Question`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `similar` | `similar(incidents: Sequence[Incident], query: IncidentQuery) -> list[Incident]` | — | L15 |
+| `similar` | `similar(incidents: Sequence[Incident], query: IncidentQuery) -> list[Incident]` | — | L16 |
 
 ## `triage.infrastructure` — [src/triage/infrastructure/__init__.py](../src/triage/infrastructure/__init__.py)
 
