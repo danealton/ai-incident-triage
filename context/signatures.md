@@ -306,7 +306,7 @@
 
 ### Классы
 
-- **`class IncidentQuery(BaseModel)`** (L12)
+- **`class IncidentQuery(BaseModel)`** (L19)
   - `text: Question`
   - `limit: int = Field(default=5, ge=1, le=10)`
 
@@ -314,7 +314,7 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `similar` | `similar(incidents: Sequence[Incident], query: IncidentQuery) -> list[Incident]` | — | L17 |
+| `similar` | `similar(incidents: Sequence[Incident], query: IncidentQuery) -> list[Incident]` | — | L24 |
 
 ## `triage.infrastructure` — [src/triage/infrastructure/__init__.py](../src/triage/infrastructure/__init__.py)
 

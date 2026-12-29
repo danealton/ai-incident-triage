@@ -8,6 +8,13 @@ from pydantic import BaseModel, Field
 from triage.domain.knowledge import Question
 from triage.domain.models import Incident
 
+# Частые слова, которые ничего не говорят о сбое; список намеренно неполный. `not`, `no`, `after`, `before`, `down`, `up` —
+# говорят, поэтому их здесь нет.
+_COMMON = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "been", "by", "for", "from", "has", "have", "in",
+    "is", "it", "of", "on", "or", "that", "the", "this", "to", "was", "were", "with",
+})  # fmt: skip
+
 
 class IncidentQuery(BaseModel):
     text: Question
@@ -15,11 +22,11 @@ class IncidentQuery(BaseModel):
 
 
 def similar(incidents: Sequence[Incident], query: IncidentQuery) -> list[Incident]:
-    """До `limit` инцидентов, в заголовке или описании которых есть слова запроса: больше разных слов — выше, при равенстве новые — выше.
+    """До `limit` инцидентов, в заголовке или описании которых есть слова запроса; служебные (`_COMMON`) не считаются.
 
-    `incidents` — в порядке первого сохранения.
+    Больше разных слов — выше, при равенстве новые — выше. `incidents` — в порядке первого сохранения.
     """
-    asked = _words(query.text)
+    asked = _words(query.text) - _COMMON
     counted = [(len(asked & _words(f"{incident.title}\n{incident.description}")), incident) for incident in reversed(incidents)]
     # Сортировка устойчива и при `reverse`: равные остаются новыми вперёд.
     ranked = sorted(counted, key=lambda pair: pair[0], reverse=True)
