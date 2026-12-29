@@ -610,3 +610,48 @@ class TestSearch:
             [ours],
             [theirs],
         ]
+
+    @pytest.mark.parametrize("closed", [False, True], ids=["open", "closed"])
+    def test_tenant_without_incidents_finds_nothing(self, closed: bool) -> None:
+        service = make_service()
+        theirs = service.create(ACME, POOL)
+        if closed:
+            service.resolve(ACME, theirs.id)
+
+        assert service.search(GLOBEX, IncidentQuery(text="pool")) == []
+
+    def test_new_incident_is_found_by_the_next_query(self) -> None:
+        service = make_service()
+        query = IncidentQuery(text="pool")
+        first = service.create(ACME, POOL)
+        assert service.search(ACME, query) == [first]
+        second = service.create(ACME, POOL)
+        assert service.search(ACME, query) == [second, first]
+        noted = service.add_note(ACME, second.id, Note(text="Restarted"))
+        closed = service.resolve(ACME, first.id)
+        assert service.search(ACME, query) == [noted, closed]
+
+    @pytest.mark.parametrize("status", [IncidentStatus.NEW, IncidentStatus.RESOLVED])
+    def test_incident_without_triage_is_found(self, status: IncidentStatus) -> None:
+        repository = InMemoryIncidentRepository()
+        ours = Incident(id="ours", tenant=ACME, status=status, **POOL.model_dump())
+        repository.save(ours)
+
+        assert make_service(repository=repository).search(ACME, IncidentQuery(text="pool")) == [ours]
+
+    def test_search_writes_nothing(self, caplog: pytest.LogCaptureFixture, capfd: pytest.CaptureFixture[str]) -> None:
+        repository = Recorded()
+        service = make_service(repository=repository)
+        ours = service.create(ACME, POOL)
+        before = ours.model_copy(deep=True)
+        repository.saved.clear()
+        caplog.clear()
+        caplog.set_level(1)
+
+        assert service.search(ACME, IncidentQuery(text="pool")) == [before]
+        assert service.search(ACME, IncidentQuery(text="pool", limit=1)) == [before]
+        assert service.search(ACME, IncidentQuery(text="zebra")) == []
+        assert service.search(GLOBEX, IncidentQuery(text="pool")) == []
+
+        assert (repository.saved, repository.list(ACME)) == ([], [before])
+        assert (caplog.records, *capfd.readouterr()) == ([], "", "")
