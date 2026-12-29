@@ -85,9 +85,9 @@ def test_repeated_word_counts_once(text: str, old: Incident) -> None:
     assert found([old, incident("new", "Timeout")], text) == ["new", "old"]
 
 
-@pytest.mark.parametrize("text", ["checkout", "api", "db", "pool", "orders", "status", "504", "5", "user", "timeout"])
+@pytest.mark.parametrize("text", ["checkout", "api", "db", "pool", "orders", "status", "504", "5", "user", "timeout", "gateway"])
 def test_punctuation_divides_words(text: str) -> None:
-    ours = incident("ours", "checkout-api: db.pool", "GET /orders/5?status=504 from the user's phone, error:timeout")
+    ours = incident("ours", "checkout-api: db.pool", "GET /orders/5?status=504 from the user's phone, error:timeout in 'gateway'")
     assert found([ours], text) == ["ours"]
 
 
@@ -249,8 +249,21 @@ def test_endings_after_an_apostrophe_do_not_change_the_place() -> None:
 @pytest.mark.parametrize(
     "word",
     ["not", "no", "never", "without", "after", "before", "down", "up", "out", "off", "over", "under", "when", "while", "all"]
-    + ["failing", "error", "issue", "service", "db", "s3", "ci", "x", "ist", "their", "i", "if", "but", "incident"],
+    + ["failing", "error", "issue", "service", "db", "s3", "t3", "ci", "x", "ist", "their", "i", "if", "but", "incident"],
 )
 def test_other_words_are_matches(word: str) -> None:
     """Отбор — по списку, а не по длине и не по началу слова."""
     assert found([incident("ours", f"Printer {word} jam")], word) == ["ours"]
+
+
+@pytest.mark.parametrize("text", ["what's the user's problem", "user’s"])
+@pytest.mark.parametrize("title", ["The user's phone", "The user’s phone"])
+def test_word_before_an_apostrophe_is_a_match(text: str, title: str) -> None:
+    assert found([incident("ours", title)], text) == ["ours"]
+
+
+@pytest.mark.parametrize(
+    ("text", "title"), [("error in 'gateway'", "Gateway"), ("reilly", "O'Reilly mail")], ids=["quotes", "name"]
+)
+def test_word_after_an_apostrophe_is_a_match(text: str, title: str) -> None:
+    assert found([incident("ours", title)], text) == ["ours"]
