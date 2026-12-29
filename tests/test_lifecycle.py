@@ -136,3 +136,11 @@ class TestAddNote:
             lifecycle.add_note(incident, note("Restart the gateway", 2020))
 
         assert (incident.status, incident.notes) == (status, [])
+
+    def test_resolve_keeps_notes(self) -> None:
+        incident = noted_in(IncidentStatus.TRIAGED)
+        before = incident.model_copy(deep=True)
+
+        resolved = lifecycle.resolve(incident)
+
+        assert (incident, resolved) == (before, before.model_copy(update={"status": "resolved"}))
