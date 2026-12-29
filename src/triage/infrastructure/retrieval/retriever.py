@@ -26,6 +26,10 @@ from triage.infrastructure.retrieval.fusion import rrf
 
 _DIMENSION = "SELECT dimension FROM meta"
 _SERVICES = "SELECT DISTINCT service FROM chunks"
+_STATS = """
+SELECT service, count(DISTINCT doc_id), count(*) FROM chunks
+WHERE service IN (SELECT value FROM json_each(:services)) GROUP BY service ORDER BY service
+"""
 _BY_VECTOR = """
 SELECT chunk_id, doc_id, content, title, section, service, doc_type FROM chunks
 WHERE service IN (SELECT value FROM json_each(:services)) AND doc_type = coalesce(:doc_type, doc_type)
@@ -55,7 +59,7 @@ class SqliteHybridRetriever:
         return self._read(query.tenant, lambda db: self._search(db, query))
 
     def stats(self, tenant: Tenant, services: ServiceScope) -> list[ServiceStats]:
-        raise NotImplementedError
+        return self._read(tenant, lambda db: _stats(db, services))
 
     def _read[T](self, tenant: Tenant, use: Callable[[sqlite3.Connection], T]) -> T:
         """Метку сверяет и отвечает одно соединение: файл могли заменить."""
@@ -109,6 +113,11 @@ def _services(db: sqlite3.Connection, scope: ServiceScope) -> list[str]:
     if scope is ALL_SERVICES:
         return [service for (service,) in db.execute(_SERVICES)]
     return [*scope, SHARED]
+
+
+def _stats(db: sqlite3.Connection, scope: ServiceScope) -> list[ServiceStats]:
+    rows = db.execute(_STATS, {"services": json.dumps(_services(db, scope))})
+    return [ServiceStats(service=service, documents=documents, chunks=chunks) for service, documents, chunks in rows]
 
 
 def _chunk(

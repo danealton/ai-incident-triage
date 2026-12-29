@@ -657,16 +657,16 @@
 
 ### Классы
 
-- **`class SqliteHybridRetriever`** (L42)
+- **`class SqliteHybridRetriever`** (L46)
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `SqliteHybridRetriever.__init__` | `__init__(self, index_dir: Path, embeddings: EmbeddingPort) -> None` | — | L43 |
-| `SqliteHybridRetriever.check` | `check(self, tenant: Tenant) -> None` | — | L47 |
-| `SqliteHybridRetriever.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L54 |
-| `SqliteHybridRetriever.stats` | `stats(self, tenant: Tenant, services: ServiceScope) -> list[ServiceStats]` | — | L57 |
+| `SqliteHybridRetriever.__init__` | `__init__(self, index_dir: Path, embeddings: EmbeddingPort) -> None` | — | L47 |
+| `SqliteHybridRetriever.check` | `check(self, tenant: Tenant) -> None` | — | L51 |
+| `SqliteHybridRetriever.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L58 |
+| `SqliteHybridRetriever.stats` | `stats(self, tenant: Tenant, services: ServiceScope) -> list[ServiceStats]` | — | L61 |
 
 ## `triage.main` — [src/triage/main.py](../src/triage/main.py)
 
