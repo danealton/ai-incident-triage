@@ -50,19 +50,20 @@
 
 ### Классы
 
-- **`class IncidentService`** (L16) — Оркестрирует репозиторий, триажёр с fallback и правила жизненного цикла.
+- **`class IncidentService`** (L17) — Оркестрирует репозиторий, триажёр с fallback и правила жизненного цикла.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `IncidentService.__init__` | `__init__(self, repository: IncidentRepository, triager: Triager, fallback: Triager) -> None` | — | L19 |
-| `IncidentService.create` | `create(self, tenant: Tenant, data: IncidentIn) -> Incident` | — | L26 |
-| `IncidentService.create_stream` | `create_stream(self, tenant: Tenant, data: IncidentIn) -> Generator[ServiceEvent]` | — | L31 |
-| `IncidentService.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L61 |
-| `IncidentService.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L64 |
-| `IncidentService.resolve` | `resolve(self, tenant: Tenant, incident_id: str) -> Incident` | — | L67 |
-| `IncidentService.add_note` | `add_note(self, tenant: Tenant, incident_id: str, note: Note) -> Incident` | — | L72 |
+| `IncidentService.__init__` | `__init__(self, repository: IncidentRepository, triager: Triager, fallback: Triager) -> None` | — | L20 |
+| `IncidentService.create` | `create(self, tenant: Tenant, data: IncidentIn) -> Incident` | — | L27 |
+| `IncidentService.create_stream` | `create_stream(self, tenant: Tenant, data: IncidentIn) -> Generator[ServiceEvent]` | — | L32 |
+| `IncidentService.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L62 |
+| `IncidentService.search` | `search(self, tenant: Tenant, query: IncidentQuery) -> list[Incident]` | — | L65 |
+| `IncidentService.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L68 |
+| `IncidentService.resolve` | `resolve(self, tenant: Tenant, incident_id: str) -> Incident` | — | L71 |
+| `IncidentService.add_note` | `add_note(self, tenant: Tenant, incident_id: str, note: Note) -> Incident` | — | L76 |
 
 ## `triage.domain` — [src/triage/domain/__init__.py](../src/triage/domain/__init__.py)
 

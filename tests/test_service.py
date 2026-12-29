@@ -13,6 +13,7 @@ from fakes import (
 )
 
 from triage.application.service import IncidentService
+from triage.domain import lifecycle
 from triage.domain.errors import (
     IncidentNotFoundError,
     InvalidTransitionError,
@@ -35,6 +36,7 @@ from triage.domain.models import (
     Tenant,
 )
 from triage.domain.ports import IncidentRepository, Triager
+from triage.domain.similarity import IncidentQuery
 from triage.infrastructure.heuristic import HeuristicTriager
 from triage.infrastructure.memory import InMemoryIncidentRepository
 
@@ -572,3 +574,39 @@ class TestAddNote:
             service.add_note(ACME, started.id, NOTE)
 
         assert (repository.saved, caplog.records) == ([started, resolved], [])
+
+
+POOL = IncidentIn(title="Pool exhausted", description="checkout hangs")
+
+
+class TestSearch:
+    """Похожие инциденты тенанта: правило совпадения — в `test_similarity.py`."""
+
+    def test_finds_incidents_in_any_status(self) -> None:
+        repository = InMemoryIncidentRepository()
+        service = make_service(repository=repository)
+        triaging = lifecycle.start_triage(Incident(id="triaging", tenant=ACME, title="Pool", description="slow"))
+        repository.save(triaging)
+        closed = service.resolve(ACME, service.create(ACME, POOL).id)
+        service.create(ACME, LOGIN_FAILS)
+        triaged = service.create(ACME, POOL)
+
+        assert service.search(ACME, IncidentQuery(text="pool")) == [triaged, closed, triaging]
+
+    def test_query_is_used_whole(self) -> None:
+        service = make_service()
+        login, first, second = (service.create(ACME, data) for data in (LOGIN_FAILS, POOL, POOL))
+
+        assert service.search(ACME, IncidentQuery(text="pool", limit=1)) == [second]
+        assert service.search(ACME, IncidentQuery(text="pool", limit=2)) == [second, first]
+        assert service.search(ACME, IncidentQuery(text="login")) == [login]
+
+    def test_each_tenant_finds_its_own(self) -> None:
+        service = make_service()
+        ours, theirs = service.create(ACME, POOL), service.create(GLOBEX, POOL)
+
+        assert [service.search(tenant, IncidentQuery(text="pool")) for tenant in (GLOBEX, ACME, GLOBEX)] == [
+            [theirs],
+            [ours],
+            [theirs],
+        ]

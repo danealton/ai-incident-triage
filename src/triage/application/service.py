@@ -1,4 +1,4 @@
-"""Сценарии инцидентов: создание с триажем, чтение, закрытие, заметки."""
+"""Сценарии инцидентов: создание с триажем, чтение, поиск похожих, закрытие, заметки."""
 
 import logging
 import uuid
@@ -9,6 +9,7 @@ from triage.domain.errors import IncidentNotFoundError, ModelError
 from triage.domain.events import Created, Fallback, ServiceEvent
 from triage.domain.models import Incident, IncidentIn, Note, Tenant, TriageResult
 from triage.domain.ports import IncidentRepository, Triager
+from triage.domain.similarity import IncidentQuery
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +61,9 @@ class IncidentService:
 
     def get(self, tenant: Tenant, incident_id: str) -> Incident | None:
         return self._repository.get(tenant, incident_id)
+
+    def search(self, tenant: Tenant, query: IncidentQuery) -> list[Incident]:
+        raise NotImplementedError
 
     def list(self, tenant: Tenant) -> list[Incident]:
         return self._repository.list(tenant)
