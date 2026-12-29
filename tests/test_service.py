@@ -26,7 +26,14 @@ from triage.domain.events import (
     ToolStarted,
     TriageEvent,
 )
-from triage.domain.models import Incident, IncidentIn, IncidentStatus, Tenant
+from triage.domain.models import (
+    Incident,
+    IncidentIn,
+    IncidentStatus,
+    Note,
+    Severity,
+    Tenant,
+)
 from triage.domain.ports import IncidentRepository, Triager
 from triage.infrastructure.heuristic import HeuristicTriager
 from triage.infrastructure.memory import InMemoryIncidentRepository
@@ -419,3 +426,149 @@ class TestTenants:
             service.resolve(caller, foreign.id)
 
         assert (repository.saved, caplog.records) == ([], [])
+
+
+# Длинная, с пробелами по краям и подряд: обрезка и чистка текста видны.
+NOTE = Note(text="  Restart the  gateway\n" * 50, created_at=datetime(2020, 1, 1, tzinfo=UTC))
+# Не умолчания: пересборка инцидента их потеряла бы.
+PAGED = IncidentIn(title="Login fails", description="401", source="pager", severity=Severity.HIGH)
+
+
+class TestAddNote:
+    @pytest.fixture(autouse=True)
+    def debug_log(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level(logging.DEBUG)
+
+    @pytest.fixture
+    def repository(self) -> Recorded:
+        return Recorded()
+
+    @pytest.fixture
+    def service(self, repository: Recorded) -> IncidentService:
+        return make_service(repository=repository)
+
+    @pytest.fixture
+    def incident(self, service: IncidentService, repository: Recorded) -> Incident:
+        incident = service.create(ACME, PAGED)
+        # Дальше — только записи самого теста.
+        repository.saved.clear()
+        return incident
+
+    def test_saves_incident_with_note_once_and_logs_nothing(
+        self, service: IncidentService, repository: Recorded, incident: Incident, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # Хранится сам объект: ожидание — от копии, иначе правку на месте не видно.
+        before = incident.model_copy(deep=True)
+
+        noted = service.add_note(ACME, incident.id, NOTE)
+
+        assert (incident, noted) == (before, before.model_copy(update={"notes": [NOTE]}))
+        assert (repository.saved, service.get(ACME, incident.id)) == ([noted], noted)
+        assert caplog.records == []
+
+    def test_next_notes_keep_previous_ones_and_other_incidents(
+        self, service: IncidentService, incident: Incident, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        other = service.create(ACME, LOGIN_FAILS)
+        second = Note(text="Gateway is back", created_at=datetime(2019, 1, 1, tzinfo=UTC))
+
+        for note in (NOTE, second, NOTE):
+            service.add_note(ACME, incident.id, note)
+
+        assert service.list(ACME) == [incident.model_copy(update={"notes": [NOTE, second, NOTE]}), other]
+        assert caplog.records == []
+
+    def test_note_goes_to_incident_of_its_caller(self, service: IncidentService) -> None:
+        incident = service.create(GLOBEX, LOGIN_FAILS)
+
+        noted = service.add_note(GLOBEX, incident.id, NOTE)
+
+        assert (noted.notes, service.list(GLOBEX)) == ([NOTE], [noted])
+
+    def test_adds_note_to_incident_resolved_after_triage(
+        self, service: IncidentService, repository: Recorded, incident: Incident, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        resolved = service.resolve(ACME, incident.id)
+
+        noted = service.add_note(ACME, incident.id, NOTE)
+
+        assert noted == incident.model_copy(update={"status": "resolved", "notes": [NOTE]})
+        assert (repository.saved, caplog.records) == ([resolved, noted], [])
+
+    def test_rejects_unknown_id(
+        self, service: IncidentService, repository: Recorded, incident: Incident, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with pytest.raises(IncidentNotFoundError, match="^nope$"):
+            service.add_note(ACME, "nope", NOTE)
+
+        assert (repository.saved, caplog.records) == ([], [])
+
+    @pytest.mark.parametrize("caller", [ACME, GLOBEX], ids=["has-own", "no-own"])
+    @pytest.mark.parametrize(
+        "state",
+        [{}, {"status": IncidentStatus.RESOLVED}, {"status": IncidentStatus.TRIAGING, "triage": None}],
+        ids=["triaged", "resolved", "triaging"],
+    )
+    def test_does_not_know_foreign_incident(
+        self,
+        service: IncidentService,
+        repository: Recorded,
+        incident: Incident,
+        caller: Tenant,
+        state: dict[str, object],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        foreign = service.create(DEFAULT, LOGIN_FAILS).model_copy(update=state)
+        repository.save(foreign)
+        repository.saved.clear()
+
+        # Не `InvalidTransitionError` у незаконченного: он выдал бы, что такой инцидент есть.
+        with pytest.raises(IncidentNotFoundError, match=f"^{foreign.id}$"):
+            service.add_note(caller, foreign.id, NOTE)
+
+        assert (repository.saved, caplog.records) == ([], [])
+
+    def test_same_id_of_two_tenants_gets_note_only_in_own(
+        self, service: IncidentService, repository: Recorded, incident: Incident
+    ) -> None:
+        foreign = incident.model_copy(update={"tenant": GLOBEX}, deep=True)
+        repository.save(foreign)
+
+        noted = service.add_note(ACME, incident.id, NOTE)
+
+        assert (repository.list(ACME), repository.list(GLOBEX)) == ([noted], [foreign])
+        assert noted == incident.model_copy(update={"notes": [NOTE]})
+
+    def test_note_is_rejected_until_triage_ends_and_accepted_after(
+        self, repository: Recorded, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        service = make_service(FakeTriager(events=PROGRESS), repository=repository)
+        stream = service.create_stream(ACME, LOGIN_FAILS)
+        next(stream)
+        [started] = repository.saved
+
+        with pytest.raises(InvalidTransitionError, match="^triage is not finished$"):
+            service.add_note(ACME, started.id, NOTE)
+
+        assert (repository.saved, caplog.records) == ([started], [])
+
+        [*_, created] = stream
+        noted = service.add_note(ACME, started.id, NOTE)
+
+        assert isinstance(created, Created)
+        assert created.incident.triage is not None
+        assert noted == created.incident.model_copy(update={"notes": [NOTE]})
+
+    def test_rejects_note_to_incident_resolved_during_triage(
+        self, repository: Recorded, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        service = make_service(FakeTriager(events=PROGRESS), repository=repository)
+        stream = service.create_stream(ACME, LOGIN_FAILS)
+        next(stream)
+        [started] = repository.saved
+        resolved = service.resolve(ACME, started.id)
+
+        with pytest.raises(InvalidTransitionError, match="^triage is not finished$"):
+            service.add_note(ACME, started.id, NOTE)
+
+        assert (repository.saved, caplog.records) == ([started, resolved], [])

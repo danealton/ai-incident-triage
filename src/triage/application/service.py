@@ -7,7 +7,7 @@ from collections.abc import Generator
 from triage.domain import lifecycle
 from triage.domain.errors import IncidentNotFoundError, ModelError
 from triage.domain.events import Created, Fallback, ServiceEvent
-from triage.domain.models import Incident, IncidentIn, Tenant, TriageResult
+from triage.domain.models import Incident, IncidentIn, Note, Tenant, TriageResult
 from triage.domain.ports import IncidentRepository, Triager
 
 logger = logging.getLogger(__name__)
@@ -71,3 +71,6 @@ class IncidentService:
         resolved = lifecycle.resolve(incident)
         self._repository.save(resolved)
         return resolved
+
+    def add_note(self, tenant: Tenant, incident_id: str, note: Note) -> Incident:
+        raise NotImplementedError
