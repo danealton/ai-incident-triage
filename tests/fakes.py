@@ -9,7 +9,13 @@ from typing import Any
 from triage.domain.agent import AgentMessage, LLMReply, ToolResult, ToolSpec
 from triage.domain.errors import ModelError
 from triage.domain.events import TriageEvent
-from triage.domain.knowledge import GroundedAnswer, RetrievedChunk, SearchQuery
+from triage.domain.knowledge import (
+    GroundedAnswer,
+    RetrievedChunk,
+    SearchQuery,
+    ServiceScope,
+    ServiceStats,
+)
 from triage.domain.models import Category, Incident, Tenant, TriageResult, TriagerKind
 from triage.domain.ports import Triager
 
@@ -145,6 +151,9 @@ class FakeRetriever:
         if self._error:
             raise self._error
         return deepcopy(self._chunks)
+
+    def stats(self, tenant: Tenant, services: ServiceScope) -> list[ServiceStats]:
+        raise NotImplementedError
 
 
 class FakeAnswerer:

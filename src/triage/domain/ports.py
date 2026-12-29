@@ -5,7 +5,13 @@ from typing import Any, Protocol
 
 from triage.domain.agent import AgentMessage, LLMReply, ToolResult, ToolSpec
 from triage.domain.events import TriageEvent
-from triage.domain.knowledge import GroundedAnswer, RetrievedChunk, SearchQuery
+from triage.domain.knowledge import (
+    GroundedAnswer,
+    RetrievedChunk,
+    SearchQuery,
+    ServiceScope,
+    ServiceStats,
+)
 from triage.domain.models import Incident, Tenant, TriageResult
 
 
@@ -48,6 +54,9 @@ class RetrieverPort(Protocol):
 
     def retrieve(self, query: SearchQuery) -> list[RetrievedChunk]:
         """До `top_k` фрагментов из области запроса, лучшие — первыми."""
+
+    def stats(self, tenant: Tenant, services: ServiceScope) -> list[ServiceStats]:
+        """Числа сервисов области и `shared`, по имени; сервиса без документов в списке нет. Область — из `search_scope`."""
 
 
 class AnswererPort(Protocol):

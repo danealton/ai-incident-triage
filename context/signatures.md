@@ -183,10 +183,14 @@
   - `content: str`
   - `score: float`
   - `metadata: ChunkMetadata`
-- **`class Citation(BaseModel)`** (L102)
+- **`class ServiceStats(BaseModel)`** (L102) — Сколько документов и фрагментов у сервиса.
+  - `service: str`
+  - `documents: int`
+  - `chunks: int`
+- **`class Citation(BaseModel)`** (L110)
   - `chunk_id: str`
   - `quote: str`
-- **`class GroundedAnswer(BaseModel)`** (L107)
+- **`class GroundedAnswer(BaseModel)`** (L115)
   - `answer: str`
   - `citations: list[Citation]`
   - `insufficient_evidence: bool`
@@ -196,7 +200,7 @@
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `search_scope` | `search_scope(allowed: ServiceScope \| None, requested: str \| None) -> ServiceScope` | — | L56 |
-| `citation_errors` | `citation_errors(answer: GroundedAnswer, chunks: Sequence[RetrievedChunk]) -> list[str]` | — | L113 |
+| `citation_errors` | `citation_errors(answer: GroundedAnswer, chunks: Sequence[RetrievedChunk]) -> list[str]` | — | L121 |
 
 ## `triage.domain.lifecycle` — [src/triage/domain/lifecycle.py](../src/triage/domain/lifecycle.py)
 
@@ -272,30 +276,31 @@
 
 ### Классы
 
-- **`class Triager(Protocol)`** (L12) — Оценивает категорию, серьёзность и действия; адаптеры — эвристики и LLM.
-- **`class IncidentRepository(Protocol)`** (L19) — Хранение инцидентов без правил жизненного цикла; чужих инцидентов для тенанта нет.
-- **`class EmbeddingPort(Protocol)`** (L32) — Векторы текстов базы знаний.
-- **`class RetrieverPort(Protocol)`** (L46) — Поиск по базе знаний тенанта.
-- **`class AnswererPort(Protocol)`** (L53) — Ответ на вопрос по найденным фрагментам.
-- **`class LLMPort(Protocol)`** (L60) — Модель агента.
-- **`class ToolExecutorPort(Protocol)`** (L67) — Инструменты агента. Источник недоступен — `ToolUnavailableError`.
+- **`class Triager(Protocol)`** (L18) — Оценивает категорию, серьёзность и действия; адаптеры — эвристики и LLM.
+- **`class IncidentRepository(Protocol)`** (L25) — Хранение инцидентов без правил жизненного цикла; чужих инцидентов для тенанта нет.
+- **`class EmbeddingPort(Protocol)`** (L38) — Векторы текстов базы знаний.
+- **`class RetrieverPort(Protocol)`** (L52) — Поиск по базе знаний тенанта.
+- **`class AnswererPort(Protocol)`** (L62) — Ответ на вопрос по найденным фрагментам.
+- **`class LLMPort(Protocol)`** (L69) — Модель агента.
+- **`class ToolExecutorPort(Protocol)`** (L76) — Инструменты агента. Источник недоступен — `ToolUnavailableError`.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `Triager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L15 |
-| `IncidentRepository.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L22 |
-| `IncidentRepository.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L25 |
-| `IncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L28 |
-| `EmbeddingPort.model` | `model(self) -> str` | `@property` | L36 |
-| `EmbeddingPort.embed_documents` | `embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]` | — | L39 |
-| `EmbeddingPort.embed_query` | `embed_query(self, text: str) -> Sequence[float]` | — | L42 |
-| `RetrieverPort.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L49 |
-| `AnswererPort.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L56 |
-| `LLMPort.generate` | `generate(self, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]) -> LLMReply` | — | L63 |
-| `ToolExecutorPort.list_tools` | `list_tools(self) -> list[ToolSpec]` | — | L70 |
-| `ToolExecutorPort.execute` | `execute(self, name: str, arguments: dict[str, Any]) -> ToolResult` | — | L73 |
+| `Triager.stream` | `stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]` | — | L21 |
+| `IncidentRepository.get` | `get(self, tenant: Tenant, incident_id: str) -> Incident \| None` | — | L28 |
+| `IncidentRepository.list` | `list(self, tenant: Tenant) -> list[Incident]` | — | L31 |
+| `IncidentRepository.save` | `save(self, incident: Incident) -> None` | — | L34 |
+| `EmbeddingPort.model` | `model(self) -> str` | `@property` | L42 |
+| `EmbeddingPort.embed_documents` | `embed_documents(self, texts: Sequence[str]) -> Sequence[Sequence[float]]` | — | L45 |
+| `EmbeddingPort.embed_query` | `embed_query(self, text: str) -> Sequence[float]` | — | L48 |
+| `RetrieverPort.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L55 |
+| `RetrieverPort.stats` | `stats(self, tenant: Tenant, services: ServiceScope) -> list[ServiceStats]` | — | L58 |
+| `AnswererPort.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L65 |
+| `LLMPort.generate` | `generate(self, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]) -> LLMReply` | — | L72 |
+| `ToolExecutorPort.list_tools` | `list_tools(self) -> list[ToolSpec]` | — | L79 |
+| `ToolExecutorPort.execute` | `execute(self, name: str, arguments: dict[str, Any]) -> ToolResult` | — | L82 |
 
 ## `triage.infrastructure` — [src/triage/infrastructure/__init__.py](../src/triage/infrastructure/__init__.py)
 
@@ -652,15 +657,16 @@
 
 ### Классы
 
-- **`class SqliteHybridRetriever`** (L41)
+- **`class SqliteHybridRetriever`** (L42)
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `SqliteHybridRetriever.__init__` | `__init__(self, index_dir: Path, embeddings: EmbeddingPort) -> None` | — | L42 |
-| `SqliteHybridRetriever.check` | `check(self, tenant: Tenant) -> None` | — | L46 |
-| `SqliteHybridRetriever.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L53 |
+| `SqliteHybridRetriever.__init__` | `__init__(self, index_dir: Path, embeddings: EmbeddingPort) -> None` | — | L43 |
+| `SqliteHybridRetriever.check` | `check(self, tenant: Tenant) -> None` | — | L47 |
+| `SqliteHybridRetriever.retrieve` | `retrieve(self, query: SearchQuery) -> list[RetrievedChunk]` | — | L54 |
+| `SqliteHybridRetriever.stats` | `stats(self, tenant: Tenant, services: ServiceScope) -> list[ServiceStats]` | — | L57 |
 
 ## `triage.main` — [src/triage/main.py](../src/triage/main.py)
 

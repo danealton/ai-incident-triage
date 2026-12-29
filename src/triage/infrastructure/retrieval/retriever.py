@@ -17,6 +17,7 @@ from triage.domain.knowledge import (
     RetrievedChunk,
     SearchQuery,
     ServiceScope,
+    ServiceStats,
 )
 from triage.domain.models import Tenant
 from triage.domain.ports import EmbeddingPort
@@ -52,6 +53,9 @@ class SqliteHybridRetriever:
 
     def retrieve(self, query: SearchQuery) -> list[RetrievedChunk]:
         return self._read(query.tenant, lambda db: self._search(db, query))
+
+    def stats(self, tenant: Tenant, services: ServiceScope) -> list[ServiceStats]:
+        raise NotImplementedError
 
     def _read[T](self, tenant: Tenant, use: Callable[[sqlite3.Connection], T]) -> T:
         """Метку сверяет и отвечает одно соединение: файл могли заменить."""
