@@ -9,7 +9,7 @@ from triage.domain.errors import IncidentNotFoundError, ModelError
 from triage.domain.events import Created, Fallback, ServiceEvent
 from triage.domain.models import Incident, IncidentIn, Note, Tenant, TriageResult
 from triage.domain.ports import IncidentRepository, Triager
-from triage.domain.similarity import IncidentQuery
+from triage.domain.similarity import IncidentQuery, similar
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +63,7 @@ class IncidentService:
         return self._repository.get(tenant, incident_id)
 
     def search(self, tenant: Tenant, query: IncidentQuery) -> list[Incident]:
-        raise NotImplementedError
+        return similar(self._repository.list(tenant), query)
 
     def list(self, tenant: Tenant) -> list[Incident]:
         return self._repository.list(tenant)
