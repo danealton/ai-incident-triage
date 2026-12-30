@@ -51,6 +51,7 @@ def test_closed_routes_are_found() -> None:
         ("POST", "/incidents/{incident_id}/investigate"),
         ("GET", "/incidents/{incident_id}/investigation"),
         ("POST", "/approvals/{approval_id}"),
+        ("POST", "/mcp"),
     } <= set(CLOSED)
 
 

@@ -157,3 +157,7 @@ def test_used_approval_is_documented() -> None:
     [line] = [line for line in description.splitlines() if f"`{StopReason.AWAITING_APPROVAL}`" in line]
     assert "`approval`" in line
     assert "already used" in line
+
+
+def test_mcp_is_not_in_openapi() -> None:
+    assert "/mcp" not in app.openapi()["paths"]
