@@ -6,9 +6,11 @@ from typing import Any
 
 from mcp import Client
 from mcp.server.lowlevel.server import Server
+from mcp.shared.exceptions import MCPError
 from mcp_types import CallToolResult, TextContent, Tool
 
 from triage.domain.agent import ToolResult, ToolSpec
+from triage.domain.errors import ToolUnavailableError
 
 
 class McpToolExecutorAdapter:
@@ -29,15 +31,22 @@ class McpToolExecutorAdapter:
                 raise TypeError("tool output is not a single text")
 
     def _ask[T](self, request: Callable[[Client], Awaitable[T]]) -> T:
-        return asyncio.run(self._answer(request))
+        answer = asyncio.run(self._answer(request))
+        if not isinstance(answer, MCPError):
+            return answer
+        raise ToolUnavailableError(answer.message)
 
-    async def _answer[T](self, request: Callable[[Client], Awaitable[T]]) -> T:
+    async def _answer[T](self, request: Callable[[Client], Awaitable[T]]) -> T | MCPError:
         # Схем вывода у сервера нет, а проверка по ним добавила бы к вызову `tools/list`.
         async with Client(
             self._server,
             validate_tool_results=False,  # pragma: no mutate — None ложно, как False
         ) as client:
-            return await request(client)
+            try:
+                return await request(client)
+            except MCPError as error:
+                # Из `async with` она вышла бы в `ExceptionGroup`.
+                return error
 
 
 def _spec(tool: Tool) -> ToolSpec:
