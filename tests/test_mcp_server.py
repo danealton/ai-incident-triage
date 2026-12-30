@@ -527,6 +527,15 @@ class TestAddIncidentNote:
         assert site.refusal("add_incident_note", incident_id=incident.id, note=note) == f"invalid arguments: note: {problem}"
         assert site.repository.touched == []
 
+    def test_no_such_incident(self, site: Site) -> None:
+        own = site.created("Pool is empty")
+        stranger = site.created("Pool of a stranger", tenant=GLOBEX)
+        for incident_id in (stranger.id, "missing", f"../globex/{stranger.id}", f"../acme/{own.id}", f"{own.id}/", ""):
+            refusal = site.refusal("add_incident_note", incident_id=incident_id, note="plan")
+            assert refusal == "incident not found, use search_incidents"
+        assert "save" not in site.repository.touched
+        assert site.incidents.get(GLOBEX, stranger.id) == stranger
+
     @staticmethod
     def notes(site: Site, incident: Incident) -> list[str]:
         stored = site.incidents.get(ACME, incident.id)
