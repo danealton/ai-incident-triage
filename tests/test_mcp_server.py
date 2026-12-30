@@ -10,7 +10,8 @@ from leaks import leaked_parts
 from mcp import Client
 from mcp.shared.exceptions import MCPError
 from mcp_fakes import ACTIONS, Site, chunk, rated, text_of
-from mcp_types import Tool
+from mcp_types import INTERNAL_ERROR, INVALID_PARAMS, Tool
+from pydantic import ValidationError
 
 from triage.domain.errors import KnowledgeUnavailableError, ModelError
 from triage.domain.knowledge import ALL_SERVICES, DocType, SearchQuery
@@ -70,6 +71,12 @@ def interruption(site: Site, name: str = "", **arguments: Any) -> MCPError:
             site.call(name, arguments)
         else:
             site.stats()
+    return caught.value
+
+
+def invalid() -> ValidationError:
+    with pytest.raises(ValidationError) as caught:
+        SearchQuery(tenant=ACME, services=ALL_SERVICES, text="", top_k=1)
     return caught.value
 
 
@@ -389,6 +396,48 @@ class TestInterruption:
         assert (raised.code, raised.message, raised.data) == (-32050, text, None)
         self.check_only_class_is_seen(raised, error, log, capfd)
         assert site.sources_asked == 1
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            RuntimeError(MARK),
+            invalid(),
+            MCPError(1, MARK, MARK),
+            MCPError(INVALID_PARAMS, MARK, MARK),
+            MCPError(-32050, MARK, MARK),
+        ],
+        ids=["runtime", "validation", "protocol", "protocol-invalid", "protocol-unavailable"],
+    )
+    @pytest.mark.parametrize(
+        ("name", "arguments"),
+        [
+            ("search_knowledge_base", {"query": MARK}),
+            ("search_incidents", {"query": MARK}),
+        ],
+        ids=["knowledge", "incidents"],
+    )
+    @pytest.mark.parametrize("where", ["source", "access"])
+    def test_bug(
+        self,
+        site: Site,
+        log: pytest.LogCaptureFixture,
+        capfd: pytest.CaptureFixture[str],
+        name: str,
+        arguments: dict[str, Any],
+        error: Exception,
+        where: str,
+    ) -> None:
+        def broken(_ctx: object) -> Access:
+            raise error
+
+        if where == "access":
+            site.access_of = broken
+        else:
+            site.repository.error = site.knowledge.error = error
+        raised = interruption(site, name, **arguments)
+        assert (raised.code, raised.message, raised.data) == (INTERNAL_ERROR, "internal error", None)
+        assert site.sources_asked == (0 if where == "access" else 1)
+        self.check_only_class_is_seen(raised, error, log, capfd)
 
     @staticmethod
     def check_only_class_is_seen(
