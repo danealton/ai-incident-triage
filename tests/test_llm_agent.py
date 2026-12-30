@@ -256,3 +256,36 @@ def test_call_is_read_with_text_beside_it() -> None:
         "Ищу.",
         [ToolCall(id="c1", name="search", arguments={"query": "пул", "limit": 3})],
     )
+
+
+INVALID = "invalid tool arguments"
+GOOD = '{"query": "pool"}'
+
+
+def nested(levels: int) -> str:
+    """JSON-объект аргументов глубиной `levels` вместе с самим объектом; внутри — число."""
+    return '{"query":' + "[" * (levels - 1) + "1" + "]" * (levels - 1) + "}"
+
+
+NOT_JSON = [
+    pytest.param("", id="empty"),
+    pytest.param('{"query": "pool"', id="cut"),
+    pytest.param('{"query": "pool"} x', id="tail"),
+    pytest.param('{"query": "a"}{"query": "b"}', id="two-objects"),
+    pytest.param("{'query': 'pool'}", id="single-quotes"),
+    pytest.param('{"query": "pool",}', id="trailing-comma"),
+    pytest.param('{"query": "\\ud800"}', id="lone-surrogate"),
+    pytest.param('{"limit": ' + "7" * 4301 + "}", id="long-integer"),
+    pytest.param(nested(201), id="201-levels"),
+    pytest.param(nested(256), id="256-levels"),
+    pytest.param(nested(100_000), id="100000-levels"),
+]
+
+
+@pytest.mark.parametrize("arguments", NOT_JSON)
+def test_arguments_that_are_not_json_break_the_run(arguments: str) -> None:
+    assert failed(replied(called(arguments))) == contract(INVALID)
+
+
+def test_second_call_with_invalid_arguments_breaks_the_run() -> None:
+    assert failed(replied(called('{"query": "pool"}', '{"query": '))) == contract(INVALID)
