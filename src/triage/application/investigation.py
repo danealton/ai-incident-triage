@@ -1,8 +1,9 @@
-"""Расследование инцидента: запуск агента и последний результат."""
+"""Расследование инцидента: запуск агента, последний результат, одобрение ожидающего вызова."""
 
 import logging
 import uuid
 from collections.abc import Callable
+from threading import Lock
 from typing import NamedTuple
 
 from pydantic import ValidationError
@@ -11,6 +12,8 @@ from triage.application.agent import AgentRunner
 from triage.application.service import IncidentService
 from triage.domain.agent import Approval, Investigation, ToolCall
 from triage.domain.errors import (
+    ApprovalNotFoundError,
+    ApprovalRefusedError,
     IncidentNotFoundError,
     InvalidTransitionError,
     InvestigationNotFoundError,
@@ -34,10 +37,15 @@ class _Key(NamedTuple):
     incident_id: str
 
 
+class _Waiting(NamedTuple):
+    key: _Key
+    approval: Approval
+
+
 class InvestigationService:
     """Запускает агента и хранит последний результат инцидента, в памяти.
 
-    Фабрики: `model_of` — на каждый запуск, по id инцидента, `tools_of` — на каждый запуск, по доступу ключа.
+    Фабрики: `model_of` — на каждый запуск, по id инцидента, `tools_of` — на каждый запуск и одобрение, по доступу ключа.
     `instructions` — доверенные указания, `task_of` — сообщение с инцидентом.
     """
 
@@ -54,10 +62,13 @@ class InvestigationService:
         self._tools_of = tools_of
         self._instructions = instructions
         self._task_of = task_of
+        # Оба словаря меняются вместе, под `_lock`; агент и инструменты работают вне его.
+        self._lock = Lock()
         self._latest: dict[_Key, Investigation] = {}
+        self._waiting: dict[str, _Waiting] = {}
 
     def investigate(self, tenant: Tenant, services: ServiceScope, incident_id: str) -> Investigation:
-        """Запуск агента; законченный заменяет прежний результат, прерванный ошибкой — нет."""
+        """Запуск агента; законченный заменяет прежний результат вместе с его вызовом, прерванный ошибкой — нет."""
         incident = self._existing(tenant, incident_id)
         if incident.triage is None:
             raise InvalidTransitionError("triage is not finished")
@@ -71,7 +82,7 @@ class InvestigationService:
             tool_calls=result.tool_calls,
             approval=None if result.pending is None else _approval(incident_id, result.pending),
         )
-        self._latest[_Key(tenant, services, incident_id)] = found
+        self._replace(_Key(tenant, services, incident_id), found)
         logger.info(
             "investigation incident_id=%s stop_reason=%s steps=%d tokens=%d",
             incident_id,
@@ -88,13 +99,36 @@ class InvestigationService:
         return found
 
     def approve(self, tenant: Tenant, services: ServiceScope | None, approval_id: str) -> Incident:
-        raise NotImplementedError
+        """Исполняет показанный вызов не больше одного раза: он погашен до исполнения, чем бы оно ни кончилось."""
+        key, approval = self._take(tenant, services, approval_id)
+        result = self._tools_of(tenant, services).execute(approval.tool, approval.arguments)
+        if result.is_error:
+            raise ApprovalRefusedError(result.content)
+        return self._existing(tenant, key.incident_id)
 
     def _existing(self, tenant: Tenant, incident_id: str) -> Incident:
         incident = self._incidents.get(tenant, incident_id)
         if incident is None:
             raise IncidentNotFoundError(incident_id)
         return incident
+
+    def _replace(self, key: _Key, found: Investigation) -> None:
+        with self._lock:
+            replaced = self._latest.get(key)
+            if replaced and replaced.approval:
+                del self._waiting[replaced.approval.id]
+            self._latest[key] = found
+            if found.approval:
+                self._waiting[found.approval.id] = _Waiting(key, found.approval)
+
+    def _take(self, tenant: Tenant, services: ServiceScope | None, approval_id: str) -> _Waiting:
+        with self._lock:
+            waiting = self._waiting.get(approval_id)
+            if waiting is None or (waiting.key.tenant, waiting.key.services) != (tenant, services):
+                raise ApprovalNotFoundError(approval_id)
+            del self._waiting[approval_id]
+            self._latest[waiting.key] = self._latest[waiting.key].model_copy(update={"approval": None})
+        return waiting
 
 
 def _approval(incident_id: str, call: ToolCall) -> Approval:
