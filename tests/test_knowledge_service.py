@@ -25,6 +25,7 @@ from triage.domain.knowledge import (
     RetrievedChunk,
     SearchQuery,
     ServiceScope,
+    ServiceStats,
 )
 from triage.domain.models import Tenant
 
@@ -250,6 +251,9 @@ def test_two_tenants_at_once_get_their_own_answers() -> None:
         def retrieve(self, query: SearchQuery) -> list[RetrievedChunk]:
             self.meeting.wait(5)
             return [chunk("pg-pool#recovery", f"Runbook of {query.tenant}.")]
+
+        def stats(self, tenant: Tenant, services: ServiceScope) -> list[ServiceStats]:
+            raise NotImplementedError
 
     class Model:
         def __init__(self) -> None:

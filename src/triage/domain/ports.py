@@ -1,10 +1,17 @@
-"""Порты домена: триажёр (AI-порт), репозиторий инцидентов, эмбеддинги, поиск по базе знаний и ответ на вопрос."""
+"""Порты домена: триажёр (AI-порт), репозиторий инцидентов, эмбеддинги, поиск по базе знаний, ответ на вопрос, модель и инструменты агента."""
 
 from collections.abc import Generator, Sequence
-from typing import Protocol
+from typing import Any, Protocol
 
+from triage.domain.agent import AgentMessage, LLMReply, ToolResult, ToolSpec
 from triage.domain.events import TriageEvent
-from triage.domain.knowledge import GroundedAnswer, RetrievedChunk, SearchQuery
+from triage.domain.knowledge import (
+    GroundedAnswer,
+    RetrievedChunk,
+    SearchQuery,
+    ServiceScope,
+    ServiceStats,
+)
 from triage.domain.models import Incident, Tenant, TriageResult
 
 
@@ -48,9 +55,29 @@ class RetrieverPort(Protocol):
     def retrieve(self, query: SearchQuery) -> list[RetrievedChunk]:
         """До `top_k` фрагментов из области запроса, лучшие — первыми."""
 
+    def stats(self, tenant: Tenant, services: ServiceScope) -> list[ServiceStats]:
+        """Числа сервисов области и `shared`, по имени; сервиса без документов в списке нет. Область — из `search_scope`."""
+
 
 class AnswererPort(Protocol):
     """Ответ на вопрос по найденным фрагментам."""
 
     def answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer:
         """Ответ с цитатами из `chunks`; список непустой. Отказ модели — `ModelError`."""
+
+
+class LLMPort(Protocol):
+    """Модель агента."""
+
+    def generate(self, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]) -> LLMReply:
+        """Следующий ход модели: вызовы инструментов или готовый ответ. Отказ модели — `ModelError`."""
+
+
+class ToolExecutorPort(Protocol):
+    """Инструменты агента. Источник недоступен — `ToolUnavailableError`."""
+
+    def list_tools(self) -> list[ToolSpec]:
+        """Инструменты, открытые этому запуску."""
+
+    def execute(self, name: str, arguments: dict[str, Any]) -> ToolResult:
+        """Вызов инструмента из `list_tools`; ошибка, которую модель может исправить, — `is_error`."""

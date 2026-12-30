@@ -1,4 +1,4 @@
-"""Доменные сущности и DTO (pydantic): инцидент, вход, результат триажа."""
+"""Доменные сущности и DTO (pydantic): инцидент, вход, результат триажа, заметка."""
 
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -59,9 +59,15 @@ class IncidentStatus(StrEnum):
     RESOLVED = "resolved"
 
 
+class Note(BaseModel):
+    text: str = Field(min_length=1, max_length=2000)
+    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+
+
 class Incident(IncidentIn):
     id: str
     tenant: Tenant
     status: IncidentStatus = IncidentStatus.NEW
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
     triage: TriageResult | None = None
+    notes: list[Note] = []

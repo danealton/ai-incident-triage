@@ -1,11 +1,12 @@
 import logging
+from datetime import UTC, datetime
 
 import pytest
 from apps import TEST_TENANT, app, client_of
 from fakes import GLOBEX
 
 from triage.application.service import IncidentService
-from triage.domain.models import IncidentIn
+from triage.domain.models import Incident, IncidentIn, Note
 
 client = client_of(app)
 
@@ -165,6 +166,7 @@ class TestForeignIncident:
 
     @pytest.mark.parametrize(("method", "path"), [("GET", "/incidents/{}"), ("POST", "/incidents/{}/resolve")])
     @pytest.mark.parametrize("closed", [False, True], ids=["open", "closed"])
+    @pytest.mark.parametrize("noted", [False, True], ids=["no-note", "noted"])
     def test_answers_as_unknown_id(
         self,
         service: IncidentService,
@@ -172,11 +174,14 @@ class TestForeignIncident:
         method: str,
         path: str,
         closed: bool,
+        noted: bool,
         caplog: pytest.LogCaptureFixture,
     ) -> None:
         if has_own:
             service.create(TEST_TENANT, LOGIN_FAILS)
         foreign = service.create(GLOBEX, LOGIN_FAILS)
+        if noted:
+            foreign = service.add_note(GLOBEX, foreign.id, Note(text="Restart the gateway"))
         if closed:
             foreign = service.resolve(GLOBEX, foreign.id)
 
@@ -191,3 +196,77 @@ class TestForeignIncident:
         )
         assert [record for record in caplog.records if record.name.startswith("triage")] == []
         assert service.get(GLOBEX, foreign.id) == foreign
+
+
+# Не по датам и не по алфавиту, в обе стороны; текст и время такие, что видны обрезка, экранирование и округление.
+MARKUP = f" <b>Restart</b> & check\n{'я' * 1900} "
+NOTES = [
+    Note(text=MARKUP, created_at=datetime(2020, 1, 2, 3, 4, 5, 678901, tzinfo=UTC)),
+    Note(text="Gateway is back", created_at=datetime(2020, 1, 1, tzinfo=UTC)),
+    Note(text="All clear", created_at=datetime(2020, 1, 3, tzinfo=UTC)),
+]
+SHOWN_NOTES = [
+    {"text": MARKUP, "created_at": "2020-01-02T03:04:05.678901Z"},
+    {"text": "Gateway is back", "created_at": "2020-01-01T00:00:00Z"},
+    {"text": "All clear", "created_at": "2020-01-03T00:00:00Z"},
+]
+
+
+def logged_notes(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """Заметки `NOTES`, попавшие в лог, — по узнаваемому слову каждой."""
+    return [word for word in ("Restart", "Gateway", "All clear") if word in caplog.text]
+
+
+class TestNotes:
+    """Заметки пишет только сервис: клиент HTTP их читает, но не задаёт; в лог они не попадают."""
+
+    @pytest.fixture(autouse=True)
+    def debug_log(self, caplog: pytest.LogCaptureFixture) -> None:
+        caplog.set_level(logging.DEBUG)
+
+    @pytest.fixture
+    def noted(self, service: IncidentService) -> Incident:
+        incident = service.create(TEST_TENANT, LOGIN_FAILS)
+        for note in NOTES:
+            service.add_note(TEST_TENANT, incident.id, note)
+        return incident
+
+    def test_are_shown_when_reading_incident(self, noted: Incident, caplog: pytest.LogCaptureFixture) -> None:
+        response = client.get(f"/incidents/{noted.id}")
+
+        assert (response.status_code, response.json()["notes"]) == (200, SHOWN_NOTES)
+        assert logged_notes(caplog) == []
+
+    def test_are_listed_only_at_their_incident(
+        self, service: IncidentService, noted: Incident, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        other = service.create(TEST_TENANT, LOGIN_FAILS)
+        foreign = service.create(GLOBEX, LOGIN_FAILS)
+        service.add_note(GLOBEX, foreign.id, NOTES[0])
+
+        listed = client.get("/incidents").json()
+
+        assert [(incident["id"], incident["notes"]) for incident in listed] == [(noted.id, SHOWN_NOTES), (other.id, [])]
+        assert logged_notes(caplog) == []
+
+    def test_stay_with_resolved_incident(self, noted: Incident, caplog: pytest.LogCaptureFixture) -> None:
+        response = client.post(f"/incidents/{noted.id}/resolve")
+
+        resolved = response.json()
+        assert (response.status_code, resolved["status"], resolved["notes"]) == (200, "resolved", SHOWN_NOTES)
+        assert client.get(f"/incidents/{noted.id}").json() == resolved
+        assert client.get("/incidents").json() == [resolved]
+        assert logged_notes(caplog) == []
+
+    # Ответ потока — события, а не JSON: его `notes` сверяет test_api_stream.
+    @pytest.mark.parametrize(("path", "code"), [("/incidents", 201), ("/incidents/stream", 200)])
+    def test_named_in_body_are_ignored(self, service: IncidentService, path: str, code: int) -> None:
+        response = client.post(path, json={**LOGIN_FAILS.model_dump(), "notes": SHOWN_NOTES})
+
+        assert (response.status_code, "Gateway is back" in response.text) == (code, False)
+        assert [incident.notes for incident in service.list(TEST_TENANT)] == [[]]
+
+    def test_created_incident_has_empty_notes(self, service: IncidentService) -> None:
+        body = client.post("/incidents", json=LOGIN_FAILS.model_dump()).json()
+
+        assert body["notes"] == []

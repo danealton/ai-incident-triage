@@ -1,4 +1,4 @@
-"""Сценарии инцидентов: создание с триажем, чтение, закрытие."""
+"""Сценарии инцидентов: создание с триажем, чтение, поиск похожих, закрытие, заметки."""
 
 import logging
 import uuid
@@ -7,8 +7,9 @@ from collections.abc import Generator
 from triage.domain import lifecycle
 from triage.domain.errors import IncidentNotFoundError, ModelError
 from triage.domain.events import Created, Fallback, ServiceEvent
-from triage.domain.models import Incident, IncidentIn, Tenant, TriageResult
+from triage.domain.models import Incident, IncidentIn, Note, Tenant, TriageResult
 from triage.domain.ports import IncidentRepository, Triager
+from triage.domain.similarity import IncidentQuery, similar
 
 logger = logging.getLogger(__name__)
 
@@ -61,13 +62,24 @@ class IncidentService:
     def get(self, tenant: Tenant, incident_id: str) -> Incident | None:
         return self._repository.get(tenant, incident_id)
 
+    def search(self, tenant: Tenant, query: IncidentQuery) -> list[Incident]:
+        return similar(self._repository.list(tenant), query)
+
     def list(self, tenant: Tenant) -> list[Incident]:
         return self._repository.list(tenant)
 
     def resolve(self, tenant: Tenant, incident_id: str) -> Incident:
+        resolved = lifecycle.resolve(self._existing(tenant, incident_id))
+        self._repository.save(resolved)
+        return resolved
+
+    def add_note(self, tenant: Tenant, incident_id: str, note: Note) -> Incident:
+        noted = lifecycle.add_note(self._existing(tenant, incident_id), note)
+        self._repository.save(noted)
+        return noted
+
+    def _existing(self, tenant: Tenant, incident_id: str) -> Incident:
         incident = self._repository.get(tenant, incident_id)
         if incident is None:
             raise IncidentNotFoundError(incident_id)
-        resolved = lifecycle.resolve(incident)
-        self._repository.save(resolved)
-        return resolved
+        return incident

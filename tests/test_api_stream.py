@@ -3,7 +3,7 @@
 import json
 import logging
 import threading
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from typing import Any
 
 import anyio
@@ -28,8 +28,8 @@ from llm_fakes import (
 from llm_records import llm_values
 
 from triage.application.service import IncidentService
-from triage.domain.events import Delta
-from triage.domain.models import TriagerKind
+from triage.domain.events import Delta, ToolFinished, ToolStarted, TriageEvent
+from triage.domain.models import Incident, TriageResult, TriagerKind
 from triage.infrastructure.heuristic import HeuristicTriager
 from triage.infrastructure.memory import InMemoryIncidentRepository
 from triage.main import create_app, get_service
@@ -135,8 +135,64 @@ def test_bug_ends_stream_without_done(broken_service: IncidentService) -> None:
     response = client_of(app, raise_server_exceptions=False).post(STREAM, json=INCIDENT)
 
     # Код уже отправлен, ответ завершён штатно: признак сбоя для клиента — нет `done`.
-    assert (response.status_code, parsed(response.text)) == (200, [("delta", {"text": "Draft"})])
+    # Отданную перед багом часть FastAPI может потерять: исключение отменяет и пересылку.
+    assert response.status_code == 200
+    events = parsed(response.text) if response.text else []
+    assert events in ([], [("delta", {"text": "Draft"})])
     assert [incident.status for incident in broken_service.list(TEST_TENANT)] == ["triaging"]
+
+
+class BugAfterShownEvents:
+    """Триажёр ждёт, пока клиент получит каждое событие; баг — после последнего."""
+
+    def __init__(self) -> None:
+        self.shown = threading.Event()
+
+    def stream(self, incident: Incident) -> Generator[TriageEvent, None, TriageResult]:
+        events: list[TriageEvent] = [
+            ToolStarted(name="search"),
+            ToolFinished(name="search", ok=True),
+            Delta(text="Dra"),
+            Delta(text="ft"),
+        ]
+        for event in events:
+            yield event
+            assert self.shown.wait(5), "event is held back"
+            self.shown.clear()
+        raise RuntimeError("bug")
+
+
+def test_each_event_is_sent_before_next_one() -> None:
+    triager = BugAfterShownEvents()
+    service = IncidentService(InMemoryIncidentRepository(), triager, HeuristicTriager())
+    application = llm_app(FakeLLM())
+    application.dependency_overrides[get_service] = lambda: service
+    requests = [{"type": "http.request", "body": json.dumps(INCIDENT).encode(), "more_body": False}]
+    body = bytearray()
+
+    async def receive() -> dict[str, Any]:
+        if not requests:
+            await anyio.sleep_forever()
+        return requests.pop()
+
+    async def send(message: Any) -> None:
+        body.extend(message.get("body", b""))
+        if message.get("body"):
+            triager.shown.set()
+
+    async def post() -> None:
+        with anyio.fail_after(10):
+            await application(stream_scope("2.3"), receive, send)
+
+    with pytest.RaisesGroup(pytest.RaisesExc(RuntimeError, match="bug"), flatten_subgroups=True):
+        anyio.run(post)
+
+    assert parsed(body.decode()) == [
+        ("tool_start", {"tool": "search"}),
+        ("tool_result", {"tool": "search", "ok": True}),
+        ("delta", {"text": "Dra"}),
+        ("delta", {"text": "ft"}),
+    ]
 
 
 @pytest.mark.usefixtures("broken_service")
@@ -169,6 +225,24 @@ class LongAnswer(httpx2.SyncByteStream):
         self.threads.add(threading.get_ident())
 
 
+def stream_scope(spec_version: str) -> dict[str, Any]:
+    """Запрос потока для прямого вызова приложения: ответ виден по частям, без буферов тестового клиента."""
+    return {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": spec_version},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": STREAM,
+        "raw_path": STREAM.encode(),
+        "root_path": "",
+        "query_string": b"",
+        "headers": [(b"content-type", b"application/json"), (b"authorization", AUTH["Authorization"].encode())],
+        "client": ("client", 1),
+        "server": ("server", 80),
+    }
+
+
 async def post_and_leave(app: FastAPI, spec_version: str) -> None:
     """Клиент читает первое событие и уходит: сервер узнаёт из `receive` (ASGI до 2.4) или из ошибки `send`."""
     body = json.dumps(INCIDENT).encode()
@@ -189,22 +263,8 @@ async def post_and_leave(app: FastAPI, spec_version: str) -> None:
                 raise OSError("client left")
             await anyio.sleep_forever()
 
-    scope = {
-        "type": "http",
-        "asgi": {"version": "3.0", "spec_version": spec_version},
-        "http_version": "1.1",
-        "method": "POST",
-        "scheme": "http",
-        "path": STREAM,
-        "raw_path": STREAM.encode(),
-        "root_path": "",
-        "query_string": b"",
-        "headers": [(b"content-type", b"application/json"), (b"authorization", AUTH["Authorization"].encode())],
-        "client": ("client", 1),
-        "server": ("server", 80),
-    }
     with anyio.fail_after(10):
-        await app(scope, receive, send)
+        await app(stream_scope(spec_version), receive, send)
 
 
 @pytest.mark.parametrize("spec_version", ["2.3", "2.4"])
@@ -232,3 +292,10 @@ def test_client_that_leaves_cancels_model_and_incident_is_still_triaged(
 def test_stream_takes_nothing_but_body() -> None:
     # При `422` из-за другого параметра зависимость уже выполнена: инцидент был бы создан.
     assert "parameters" not in app.openapi()["paths"][STREAM]["post"]
+
+
+def test_done_event_has_empty_notes() -> None:
+    response = client_of(llm_app(FakeLLM())).post(STREAM, json=INCIDENT)
+
+    kind, incident = parsed(response.text)[-1]
+    assert (kind, incident["notes"]) == ("done", [])

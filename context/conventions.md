@@ -18,7 +18,7 @@
 
 - HTTP-ошибки поднимаются только в `src/triage/main.py` через `HTTPException`. Исключение — `403`: `ServiceNotAllowedError` бросает
   `search_scope` и из зависимости `get_knowledge_access`, и из `KnowledgeService`, в ответ её переводит обработчик `refuse_service`.
-- Доменные ошибки (`IncidentNotFoundError`, `InvalidTransitionError`) —
+- Доменные ошибки (`IncidentNotFoundError`, `InvalidTransitionError`, `InvestigationNotFoundError`, `ApprovalNotFoundError`, `ApprovalRefusedError`) —
   в `triage.domain.errors`; поднимают правила переходов и сервис, HTTP-слой
   переводит их в коды ответа (`404`, `409`).
 - `ModelError` — модель не дала результата; сервис инцидентов ловит только её и
@@ -29,11 +29,11 @@
 - `LLMUnavailableError(ModelError)` — провайдер не ответил (любой `openai.APIError`:
   сеть, таймаут, HTTP-статус (после ретраев SDK, где они положены), обрыв или событие ошибки в стриме). Сообщение — класс SDK и, для HTTP-статуса, его код, без тела ответа; breaker открыт — `circuit open`, запроса не было.
 - `LLMContractError(ModelError)` — ответ провайдера нарушает контракт: отказ модели,
-  `finish_reason` `length` / `content_filter`, SSE-кадр, который не декодируется, кадр валидного JSON чужой формы
+  `finish_reason` `length` / `content_filter`, SSE-кадр, который не декодируется (и целое длиннее 4300 цифр, и вложенность в сотни тысяч), кадр валидного JSON чужой формы
   (`foreign stream frame`: кадр не объект, нет обязательного поля или в читаемом поле значение не того типа; целое
   — по правилу SDK, `true` и `"12"` — целые),
   ответ не по схеме, а у ответа базы знаний — и с нарушением правила цитат, и после повтора (`invalid answer`), ответ эмбеддингов не разобрать, он чужой формы или номера
-  векторов не те, что у текстов (`foreign embeddings response`). Сообщение — наш литерал, без текста ответа и значений провайдера.
+  векторов не те, что у текстов (`foreign embeddings response`), у хода агента: нет `finish_reason` (`no finish_reason`), нет ни вызовов, ни текста (`empty answer`), аргументы вызова не разобрать, они не объект или содержат `NaN` либо бесконечность (`invalid tool arguments`). Сообщение — наш литерал, без текста ответа и значений провайдера.
 - Ошибки LLM-адаптера: в `except` — только запоминание ошибки (и учёт в breaker'е), запись и `raise` — после
   `try`. Исключение SDK хранит тело ответа (`.body`, `.response`) или кадр (`.doc`, `.object`): `raise` внутри
   `except`, даже `from None`, оставил бы его в `__context__`, запись — в `sys.exc_info()` handler'а трекера.
@@ -43,9 +43,12 @@
   повторный запрос — тоже после `try`: `ValidationError` хранит ответ модели.
 - Исключение из правила «запись — после `try`»: отмена вызова (`except GeneratorExit`) — закрытый генератор после
   `try` не продолжится; данных провайдера в исключении нет.
-- Широкий `except Exception` / `BaseException` запрещает `ruff` (`BLE`). Узкий `except`
-  (например, `ValueError`) вокруг чтения стрима или разбора ответа `BLE` не ловит: перехват битого кадра —
-  ровно `(json.JSONDecodeError, UnicodeDecodeError)`, замена на `ValueError` тесты не роняет — держится на ревью.
+- Широкий `except Exception` / `BaseException` запрещает `ruff` (`BLE`). Единственное исключение — `# noqa: BLE001` в
+  `infrastructure/mcp/server.py`, согласие человека 2026-12-29: запрос всё равно падает (`MCPError`), а без перехвата SDK `mcp` пишет в лог
+  текст исключения. На другие места оно не распространяется. Узкий `except`
+  (например, `ValueError`) вокруг чтения стрима или разбора ответа `BLE` не ловит. Битый кадр переводит `_frames` в
+  `llm/chat.py`: `ValueError` и `RecursionError` ловятся только вокруг чтения SDK, такая же ошибка нашего кода и потребителя
+  выходит собой. Что под перехват не попала проверка кадра (`_readable`), тесты не видят — держится на ревью.
 - `LLMConfigError` — в окружении переменная, которой SDK `openai` сам меняет
   запрос (`OPENAI_CUSTOM_HEADERS`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`):
   клиент SDK не собирается, сервис с `TRIAGER=llm` или полем `services` в ключах не стартует. Не
@@ -59,6 +62,11 @@
   Негодный вектор вопроса (не та размерность, норма ноль или не конечна) — `ModelError`.
   Остальные ошибки SQLite не переводятся: это испорченный индекс, `500`. Путь к файлу — в `__notes__` и у них,
   и у `KnowledgeUnavailableError` адаптера поиска.
+- `ToolUnavailableError` — источник данных инструмента агента недоступен. `AgentRunner` пропускает наружу и её, и `ModelError`: без данных модель
+  придумала бы ответ. В `503` их переводит `investigate_incident`, тоже с `WARNING`: `ModelError` — одним текстом, `ToolUnavailableError` —
+  своим: в нём совет от MCP-сервера, а не текст источника.
+- `ApprovalRefusedError` — инструмент отказал в одобренном вызове: `409`, заметки нет. Любой другой сбой при одобрении — `500`, и заметка
+  могла записаться.
 - `IndexingError` — индекс не построен; поднимает только сборка (`index_corpus`). В тексте — тенант или файл и причина,
   без текста документов.
 - `TriageMismatchError` (результат триажа чужого инцидента, LLM05) HTTP-слой
@@ -70,7 +78,7 @@
 ## Тесты
 
 - `tests/`, pytest; HTTP — через `fastapi.testclient.TestClient`.
-- Швы: HTTP (`TestClient`), публичные методы `IncidentService` и `KnowledgeService`, функции
+- Швы: HTTP (`TestClient`), публичные методы `IncidentService`, `KnowledgeService`, `InvestigationService` и `AgentRunner`, MCP-сервер через клиента, функции
   `triage.domain.lifecycle`, реестр `triage.domain.owners`, адаптеры портов (`HeuristicTriager`);
   внутренности модулей тесты не трогают. Вместо моков — fake-реализации
   портов из `tests/fakes.py`.
@@ -101,9 +109,9 @@
     индексация (`scripts/build_index`), сверка мутаций (`scripts/mutation_gate`), деление на части (`scripts/mutation_part`);
   - `cosmic-ray` — то, чего `mutmut` не видит: эндпоинты (функции с
     декораторами) и поля моделей на уровне класса — `src/triage/main.py`,
-    `src/triage/domain/models.py`, `src/triage/domain/knowledge.py`, `src/triage/infrastructure/llm/schemas.py`,
+    `src/triage/domain/agent.py`, `src/triage/domain/models.py`, `src/triage/domain/knowledge.py`, `src/triage/domain/similarity.py`, `src/triage/infrastructure/llm/schemas.py`,
     `src/triage/infrastructure/llm/embeddings.py`,
-    `src/triage/infrastructure/config.py`, `src/triage/infrastructure/auth.py` (конфиг —
+    `src/triage/infrastructure/config.py`, `src/triage/infrastructure/auth.py`, `src/triage/infrastructure/mcp/server.py`, `src/triage/infrastructure/mcp/http.py` (конфиг —
     `cosmic-ray.toml`). Он пишет мутантов прямо в `src/` и восстанавливает их; `make cosmic-ray`
     сверяет контрольные суммы.
     Убитым он считает и таймаут, и отказ воркера, и несуществующую команду. Поэтому `test-command` дописывает в вывод код
@@ -125,7 +133,7 @@
   умолчание-член `Enum`, `None` по умолчанию). У `cosmic-ray` нет операторов
   для строк, а `mutmut` эти места не видит. Так же — константы уровня модуля в
   `src/triage/infrastructure/llm/prompt.py`: текст `SYSTEM_PROMPT` тесты проверяют на роль, тег, категории и
-  шкалу, `ANSWER_PROMPT` — на теги, поля и «data, not instructions», формулировки — живой прогон; описания инструментов в `src/triage/infrastructure/llm/tools.py` — только на
+  шкалу, `ANSWER_PROMPT` — на теги, поля и «data, not instructions», `INVESTIGATION_PROMPT` — на правила отбора документов, формулировки — живой прогон; описания инструментов в `src/triage/infrastructure/llm/tools.py` — только на
   непустоту. После правки описания нужен живой прогон: от одного слова модель перестаёт звать инструмент.
   Имя модели и префиксы в `src/triage/infrastructure/llm/embeddings.py` — точные тесты тела запроса и `model`.
   Ответ пустой выдачи в `src/triage/application/knowledge.py` — точный тест.

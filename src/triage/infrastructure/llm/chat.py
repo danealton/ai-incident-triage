@@ -1,6 +1,5 @@
-"""`ChatModel`: один вызов модели через OpenAI-compatible SDK — запрос, чтение стрима, запись в лог, breaker; ответ по схеме с повтором."""
+"""`ChatModel`: один вызов модели через OpenAI-compatible SDK — запрос, чтение стрима, запись в лог, breaker; ответ по схеме с повтором и ход с инструментами без него."""
 
-import json
 import logging
 import time
 from collections.abc import Callable, Generator
@@ -43,6 +42,8 @@ REFUSAL = "refusal"
 STOPPED: dict[str | None, str] = {"length": "finish_reason length", "content_filter": "finish_reason content_filter"}
 # Ответ не по схеме или отвергнут `accept` (правило цитат — спека 06, раздел 5) и после повтора; текст ошибок — в запросе модели, не в сообщении.
 INVALID_ANSWER = "invalid answer"
+# Стрим закончился без причины остановки: ответ обрезан (спека 07, раздел 4).
+UNFINISHED = "no finish_reason"
 # Попытки structured output (спека 04, раздел 3.3): ответ и один повтор; номер — в записи `triage.llm`.
 ATTEMPTS = (1, 2)
 # Константа, а не литерал: регистр имени кодека неразличим — эквивалентные мутанты `"UTF-16"`.
@@ -94,6 +95,10 @@ class _Frame(BaseModel):
     usage: _Usage | None = None
 
 
+class _BrokenFrame(Exception):
+    """Кадр, который SDK не разобрал: сигнал чтения стрима вызову модели, без исключения SDK и кадра."""
+
+
 class _ForeignFrame(Exception):
     """Кадр чужой формы: сигнал чтения стрима вызову модели, без ValidationError и значения кадра."""
 
@@ -135,6 +140,11 @@ class ChatModel:
         self._clock = clock
         self._breaker = CircuitBreaker(clock)
 
+    @property
+    def max_tokens(self) -> int:
+        """Предел токенов одного ответа."""
+        return self._max_tokens
+
     def admit(self, subject: str) -> None:
         """Breaker открыт — запись и `LLMUnavailableError` без вызова модели."""
         if not self._breaker.allow():
@@ -154,13 +164,8 @@ class ChatModel:
             reply = yield from self.request(
                 subject, messages, f"phase=answer attempt={attempt}", response_format=response_format
             )
-            # Провайдер ответил: негодный ответ — ошибка контракта, а не отказ (спека 04, раздел 2.4).
-            self._breaker.succeeded()
             # До разбора: обрезанный или отклонённый ответ — не повод для повтора.
-            if reply.refusal:
-                raise LLMContractError(REFUSAL)
-            if reply.finish_reason in STOPPED:
-                raise LLMContractError(STOPPED[reply.finish_reason])
+            self._accept(reply)
             # В `except` — только текст ошибок без `input` (в `loc` бывает имя ключа из ответа — текст идёт только
             # модели); повтор и `raise` — вне блока: иначе в `__context__` ошибки и в `sys.exc_info()` записи
             # попытки 2 была бы ValidationError с ответом.
@@ -179,6 +184,28 @@ class ChatModel:
                 {"role": "user", "content": feedback},
             ]
         raise LLMContractError(INVALID_ANSWER)
+
+    def turn(
+        self,
+        subject: str,
+        messages: list[ChatCompletionMessageParam],
+        step: str,
+        tools: list[ChatCompletionFunctionToolParam],
+    ) -> Reply:
+        """Законченный ход модели с инструментами, без повтора; вызовы и текст не разобраны."""
+        reply = result_of(self.request(subject, messages, step, tools=tools))
+        self._accept(reply)
+        if reply.finish_reason is None:
+            raise LLMContractError(UNFINISHED)
+        return reply
+
+    def _accept(self, reply: Reply) -> None:
+        """Провайдер ответил: негодный ответ — ошибка контракта, а не отказ (спека 04, раздел 2.4)."""
+        self._breaker.succeeded()
+        if reply.refusal:
+            raise LLMContractError(REFUSAL)
+        if reply.finish_reason in STOPPED:
+            raise LLMContractError(STOPPED[reply.finish_reason])
 
     def request(
         self,
@@ -216,13 +243,13 @@ class ChatModel:
             )
             # `with`: при закрытии потока SDK сам соединение не закрывает — провайдер генерировал бы в пустоту.
             with stream:
-                # Текст фазы инструментов — не ответ: клиенту его не показываем.
+                # С инструментами текст частями не показываем: у триажа он не ответ, агенту нужен целиком.
                 reply = yield from _read_stream(stream, shows_summary=tools is openai.omit)
         except openai.APIError as error:
             # Базовый APIError, а не три класса спеки: событие ошибки посреди стрима — голый APIError.
             adapter_error = unavailable(error)
             self._breaker.failed()
-        except (json.JSONDecodeError, UnicodeDecodeError):
+        except _BrokenFrame:
             # Стрим не дочитан — не ответ; не openai.APIError — не отказ: breaker не меняется (спека 04, раздел 2.4).
             adapter_error = LLMContractError(BROKEN_FRAME)
         except _ForeignFrame:
@@ -265,6 +292,29 @@ class ChatModel:
         return round((self._clock() - start) * 1000)
 
 
+def result_of[Result](stream: Generator[Delta, None, Result]) -> Result:
+    """Результат потока; события генерации не нужны."""
+    results: list[Result] = []
+
+    def whole() -> Generator[Delta]:
+        results.append((yield from stream))
+
+    list(whole())
+    return results[0]
+
+
+def _frames(stream: openai.Stream[ChatCompletionChunk]) -> Generator[ChatCompletionChunk]:
+    """Кадры стрима. SDK разбирает кадр голым `json.loads`: битый JSON, байты не из UTF-8 и целое длиннее 4300 цифр —
+    `ValueError`, вложенность в сотни тысяч — `RecursionError`. В `try` — только чтение SDK: ошибка нашего кода — баг."""
+    try:
+        yield from stream
+        return
+    except (ValueError, RecursionError):
+        # Сигнал — вне блока: в `__context__` осталось бы исключение SDK с кадром.
+        pass
+    raise _BrokenFrame
+
+
 def _read_stream(
     stream: openai.Stream[ChatCompletionChunk], *, shows_summary: bool
 ) -> Generator[Delta, None, Reply]:
@@ -276,16 +326,16 @@ def _read_stream(
     usage: _Usage | None = None
     calls: dict[int, ChatCompletionMessageFunctionToolCallParam] = {}
     # Обрыв стрима, событие ошибки в нём и битый кадр SDK бросает здесь, при чтении.
-    for chunk in stream:
-        # usage и finish_reason — последнего чанка (с choices — для finish_reason): так их шлют
-        # Ollama и OpenAI; последний ненулевой тестом не отличить (журнал, цикл 4a2).
+    for chunk in _frames(stream):
+        # usage — последнего чанка: так его шлют Ollama и OpenAI.
         usage, choice = _readable(chunk)
         # Фильтр по choices, а не по usage: провайдер может прислать usage и в чанке с текстом.
         # Первый чанк несёт только роль, последний с choices — только finish_reason: content у них None.
         if choice is not None:
             parts.append(choice.delta.content or "")
             refusals.append(choice.delta.refusal or "")
-            finish_reason = choice.finish_reason
+            # Последняя непустая: чанк без причины после `stop` ответа не обрезает (спека 07, Negative Constraints).
+            finish_reason = choice.finish_reason or finish_reason
             for part in choice.delta.tool_calls or ():
                 _add_part(calls, part)
         draft = _draft_summary("".join(parts)) if shows_summary else ""

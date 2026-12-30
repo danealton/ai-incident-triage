@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 from fakes import DEFAULT
 
@@ -7,6 +9,7 @@ from triage.domain.models import (
     Category,
     Incident,
     IncidentStatus,
+    Note,
     Severity,
     TriageResult,
     TriagerKind,
@@ -92,3 +95,52 @@ class TestResolve:
             lifecycle.resolve(incident)
 
         assert incident.status == "resolved"
+
+
+def note(text: str, year: int) -> Note:
+    return Note(text=text, created_at=datetime(year, 1, 1, tzinfo=UTC))
+
+
+def noted_in(status: IncidentStatus) -> Incident:
+    """Инцидент с двумя заметками, старая — первой."""
+    return incident_in(status).model_copy(update={"notes": [note("Earlier", 2021), note("Later", 2022)]})
+
+
+class TestAddNote:
+    @pytest.mark.parametrize("status", ["triaged", "resolved"])
+    def test_puts_note_after_existing_ones_and_changes_nothing_else(self, status: IncidentStatus) -> None:
+        incident = noted_in(IncidentStatus(status))
+        before = incident.model_copy(deep=True)
+        # Раньше прежних и по дате, и по алфавиту: место даёт только порядок добавления.
+        added = note(" Added ", 2020)
+
+        noted = lifecycle.add_note(incident, added)
+
+        assert noted == before.model_copy(update={"notes": [*before.notes, added]})
+        assert incident == before
+
+    def test_same_note_twice_is_two_notes(self) -> None:
+        incident = incident_in(IncidentStatus.TRIAGED)
+        repeated = note("Restart the gateway", 2020)
+
+        noted = lifecycle.add_note(lifecycle.add_note(incident, repeated), repeated)
+
+        assert noted.notes == [repeated, repeated]
+
+    # `resolved` без триажа — закрыт, пока триаж шёл: по одному статусу его не отличить от закрытого после.
+    @pytest.mark.parametrize("status", ["new", "triaging", "resolved"])
+    def test_rejects_note_until_triage_is_finished(self, status: IncidentStatus) -> None:
+        incident = incident_in(IncidentStatus(status)).model_copy(update={"triage": None})
+
+        with pytest.raises(InvalidTransitionError, match="^triage is not finished$"):
+            lifecycle.add_note(incident, note("Restart the gateway", 2020))
+
+        assert (incident.status, incident.notes) == (status, [])
+
+    def test_resolve_keeps_notes(self) -> None:
+        incident = noted_in(IncidentStatus.TRIAGED)
+        before = incident.model_copy(deep=True)
+
+        resolved = lifecycle.resolve(incident)
+
+        assert (incident, resolved) == (before, before.model_copy(update={"status": "resolved"}))

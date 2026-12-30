@@ -1,9 +1,10 @@
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 from pydantic import ValidationError
 
-from triage.domain.models import Incident, TriageResult
+from triage.domain.models import Incident, Note, Tenant, TriageResult
 
 
 def make_result(**overrides: Any) -> TriageResult:
@@ -47,3 +48,43 @@ def test_incident_without_tenant_is_invalid() -> None:
         Incident.model_validate({"id": "inc-1", "title": "T", "description": "D"})
 
     assert [(error["loc"], error["type"]) for error in invalid.value.errors()] == [(("tenant",), "missing")]
+
+
+@pytest.mark.parametrize("length", [0, 2001])
+def test_note_rejects_text_out_of_bounds(length: int) -> None:
+    with pytest.raises(ValidationError) as invalid:
+        Note(text="x" * length)
+
+    assert [error["loc"] for error in invalid.value.errors()] == [("text",)]
+
+
+# Предел — в символах, а не в байтах; пробелы по краям — часть текста.
+@pytest.mark.parametrize("text", [" ", f" {'я' * 1998}\n"], ids=["1-char", "2000-chars"])
+def test_note_keeps_text_on_bounds(text: str) -> None:
+    assert Note(text=text).text == text
+
+
+def test_note_is_stamped_with_creation_time_in_utc() -> None:
+    before = datetime.now(UTC)
+
+    note = Note(text="Restarted the gateway")
+
+    after = datetime.now(UTC)
+    assert before <= note.created_at <= after
+    assert note.created_at.utcoffset() == timedelta(0)
+
+
+def test_new_incident_has_no_notes() -> None:
+    incident = Incident(id="inc-1", tenant=Tenant("acme"), title="T", description="D")
+
+    assert incident.notes == []
+
+
+def test_incident_keeps_given_notes() -> None:
+    # Не по датам ни по возрастанию, ни по убыванию.
+    given = [(f"Note of {year}", datetime(year, 1, 1, tzinfo=UTC)) for year in (2022, 2021, 2023)]
+    notes = [Note(text=text, created_at=created_at) for text, created_at in given]
+
+    incident = Incident(id="inc-1", tenant=Tenant("acme"), title="T", description="D", notes=notes)
+
+    assert [(note.text, note.created_at) for note in incident.notes] == given

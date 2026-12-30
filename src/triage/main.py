@@ -1,9 +1,9 @@
-"""Точка входа: FastAPI-приложение, эндпоинты инцидентов и базы знаний, сборка зависимостей."""
+"""Точка входа: FastAPI-приложение, эндпоинты инцидентов, базы знаний, расследований и MCP, сборка зависимостей."""
 
 import json
 import logging
-from collections.abc import Callable, Iterator
-from contextlib import closing
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, closing
 from functools import cache
 from pathlib import Path
 from typing import Annotated, Any, NamedTuple
@@ -17,14 +17,20 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 from pydantic import BaseModel, ConfigDict
 
+from triage.application.investigation import InvestigationService
 from triage.application.knowledge import KnowledgeService
 from triage.application.service import IncidentService
+from triage.domain.agent import Investigation
 from triage.domain.errors import (
+    ApprovalNotFoundError,
+    ApprovalRefusedError,
     IncidentNotFoundError,
     InvalidTransitionError,
+    InvestigationNotFoundError,
     KnowledgeUnavailableError,
     ModelError,
     ServiceNotAllowedError,
+    ToolUnavailableError,
 )
 from triage.domain.events import (
     Delta,
@@ -45,10 +51,22 @@ from triage.domain.models import Incident, IncidentIn, Tenant, TriagerKind
 from triage.infrastructure.auth import ApiKey, ApiKeys
 from triage.infrastructure.config import Settings
 from triage.infrastructure.heuristic import HeuristicTriager
+from triage.infrastructure.llm.agent import ChatAgentModel
 from triage.infrastructure.llm.answerer import LLMAnswerer
 from triage.infrastructure.llm.chat import ChatModel
 from triage.infrastructure.llm.client import LLMTriager
 from triage.infrastructure.llm.embeddings import NomicEmbeddings
+from triage.infrastructure.llm.prompt import (
+    INVESTIGATION_PROMPT,
+    investigation_message,
+)
+from triage.infrastructure.mcp.client_adapter import McpToolExecutorAdapter
+from triage.infrastructure.mcp.http import (
+    McpResponse,
+    access_of_request,
+    mcp_over_http,
+)
+from triage.infrastructure.mcp.server import Access, build_server
 from triage.infrastructure.memory import InMemoryIncidentRepository
 from triage.infrastructure.retrieval.retriever import SqliteHybridRetriever
 
@@ -72,10 +90,11 @@ def create_app(
         title=settings.app_name,
         version="0.1.0",  # pragma: no mutate — без аргумента FastAPI ставит тот же "0.1.0"
         max_body_size=MAX_BODY_BYTES,
+        lifespan=_serve_mcp,
     )
     # Один на сервис и адаптер: инструмент модели ищет прошлые инциденты там, куда их пишет сервис.
     repository = InMemoryIncidentRepository()
-    # Один на триаж и ответ — у них общий breaker; собирается, только если нужен: окружение SDK проверяет конструктор.
+    # Один на триаж, ответ и агента — у них общий breaker; собирается, только если нужен: окружение SDK проверяет конструктор.
     chat = cache(lambda: ChatModel(settings, llm_http_client))
     triager = (
         LLMTriager(chat(), repository)
@@ -87,23 +106,41 @@ def create_app(
         else HeuristicTriager()
     )
     app.state.api_keys = ApiKeys(settings.api_keys)
-    app.state.service = IncidentService(
+    incidents = IncidentService(
         repository,
         triager,
         HeuristicTriager(),
     )
-    app.state.knowledge = _knowledge_service(settings, chat, llm_http_client)
+    retriever = _retriever(settings, llm_http_client)
+    app.state.service = incidents
+    app.state.knowledge = retriever and KnowledgeService(retriever, LLMAnswerer(chat()))
+    # Модель и инструменты — на каждый запуск. `chat()` здесь не зовём: без базы знаний запусков нет, и окружение SDK проверять незачем.
+    app.state.investigations = InvestigationService(
+        incidents,
+        lambda incident_id: ChatAgentModel(chat(), incident_id),
+        lambda tenant, services: McpToolExecutorAdapter(
+            build_server(incidents, retriever, lambda _ctx: Access(tenant, services))
+        ),
+        INVESTIGATION_PROMPT,
+        investigation_message,
+    )
+    app.state.mcp_server = build_server(incidents, retriever, access_of_request)
     app.exception_handler(RequestValidationError)(reject_invalid_request)
     app.exception_handler(ServiceNotAllowedError)(refuse_service)
     app.include_router(router)
     return app
 
 
-def _knowledge_service(
+@asynccontextmanager  # pragma: no mutate — без него FastAPI сам обернёт генератор
+async def _serve_mcp(app: FastAPI) -> AsyncIterator[None]:
+    async with mcp_over_http(app.state.mcp_server) as app.state.mcp:
+        yield
+
+
+def _retriever(
     settings: Settings,
-    chat: Callable[[], ChatModel],
     http_client: httpx2.Client | None,  # pragma: no mutate — аннотация не вычисляется (PEP 649)
-) -> KnowledgeService | None:  # pragma: no mutate — см. выше
+) -> SqliteHybridRetriever | None:  # pragma: no mutate — см. выше
     """База знаний нужна ключам с `services`, без них — `None`. Без индекса сервис не стартует, а не отказывает на первом вопросе."""
     tenants = [entry.tenant for entry in settings.api_keys if entry.services is not None]
     if not tenants:
@@ -113,7 +150,7 @@ def _knowledge_service(
     retriever = SqliteHybridRetriever(Path(settings.knowledge_dir), NomicEmbeddings(settings, http_client))
     for tenant in tenants:
         retriever.check(tenant)
-    return KnowledgeService(retriever, LLMAnswerer(chat()))
+    return retriever
 
 
 def app_from_env() -> FastAPI:
@@ -189,6 +226,14 @@ def get_knowledge(request: Request) -> KnowledgeService:
     return knowledge
 
 
+def get_investigations(request: Request) -> InvestigationService:
+    investigations: InvestigationService = request.app.state.investigations
+    return investigations
+
+
+InjectedInvestigations = Annotated[InvestigationService, Depends(get_investigations)]
+
+
 class ErrorMessage(BaseModel):
     """Тело ошибки с одним сообщением: `{"detail": "..."}`."""
 
@@ -231,6 +276,22 @@ FORBIDDEN: dict[int | str, dict[str, Any]] = {  # pragma: no mutate — см. в
 UNAVAILABLE: dict[int | str, dict[str, Any]] = {  # pragma: no mutate — см. выше
     503: {"model": ErrorMessage, "description": "The knowledge base cannot answer now"}
 }
+
+
+# Причины остановки и что делать человеку; полноту держит tests/test_api_contract.py.
+INVESTIGATION = """Agent run: it reads similar incidents and the knowledge base, and never changes data itself.
+
+What to do next depends on `stop_reason`:
+- `completed` — read `answer`; nothing was changed.
+- `awaiting_approval` — check `approval.arguments`, then `POST /approvals/{id}` executes exactly this call. To decline, do nothing. \
+`approval` is null when the call was already used: see the notes of the incident.
+- `max_steps_reached`, `budget_exceeded`, `loop_detected` — there is no plan: check `tool_calls` and run again, or investigate by hand."""
+NO_INCIDENT = "incident not found"
+NO_INVESTIGATION = "investigation not found: run it with this key first"
+NO_APPROVAL = (
+    "approval not found: it was already used, replaced by a newer run or created by a key with other services; "
+    "check the notes of the incident"
+)
 
 
 def refuse_service(request: Request, error: ServiceNotAllowedError) -> JSONResponse:
@@ -308,6 +369,72 @@ def ask_knowledge(
     except (ModelError, KnowledgeUnavailableError) as error:
         logger.warning("knowledge base cannot answer: %s: %s", type(error).__name__, error)
         raise HTTPException(status_code=503, detail="knowledge base is unavailable") from error
+
+
+@router.post(
+    "/incidents/{incident_id}/investigate",
+    description=INVESTIGATION,
+    responses={
+        **UNAUTHORIZED,
+        **FORBIDDEN,
+        **NOT_FOUND,
+        409: {"model": ErrorMessage, "description": "Triage is not finished"},
+        503: {"model": ErrorMessage, "description": "The model, the embeddings or the index is unavailable: `detail` says what to do"},
+    },
+)
+def investigate_incident(
+    incident_id: str,
+    access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)],
+    investigations: InjectedInvestigations,
+) -> Investigation:
+    try:
+        return investigations.investigate(access.tenant, access.services, incident_id)
+    except IncidentNotFoundError as error:
+        raise HTTPException(status_code=404, detail=NO_INCIDENT) from error
+    except InvalidTransitionError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except ModelError as error:
+        logger.warning("investigation failed: %s: %s", type(error).__name__, error)
+        raise HTTPException(status_code=503, detail="model is unavailable, try again later") from error
+    except ToolUnavailableError as error:
+        logger.warning("investigation failed: %s: %s", type(error).__name__, error)
+        raise HTTPException(status_code=503, detail=str(error)) from error
+
+
+@router.get(
+    "/incidents/{incident_id}/investigation",
+    description=f"Last finished run of this key's services.\n\n{INVESTIGATION}",
+    responses={**UNAUTHORIZED, 404: {"model": ErrorMessage, "description": "No result for this key"}},
+)
+def get_investigation(incident_id: str, entry: InjectedApiKey, investigations: InjectedInvestigations) -> Investigation:
+    try:
+        return investigations.latest(entry.tenant, entry.services, incident_id)
+    except InvestigationNotFoundError as error:
+        raise HTTPException(status_code=404, detail=NO_INVESTIGATION) from error
+
+
+@router.post(
+    "/approvals/{approval_id}",
+    description="Executes the shown call once. After `500` check the notes of the incident before a new run: the note may be saved.",
+    responses={
+        **UNAUTHORIZED,
+        404: {"model": ErrorMessage, "description": "No such approval for this key"},
+        409: {"model": ErrorMessage, "description": "The tool refused the call: no note was saved and the approval is used, start a new run"},
+    },
+)
+def approve_call(approval_id: str, entry: InjectedApiKey, investigations: InjectedInvestigations) -> Incident:
+    try:
+        return investigations.approve(entry.tenant, entry.services, approval_id)
+    except ApprovalNotFoundError as error:
+        raise HTTPException(status_code=404, detail=NO_APPROVAL) from error
+    except ApprovalRefusedError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+# Тело описывает протокол MCP, а не OpenAPI.
+@router.post("/mcp", include_in_schema=False)
+def serve_mcp(request: Request, entry: InjectedApiKey) -> McpResponse:
+    return McpResponse(request.app.state.mcp, Access(entry.tenant, entry.services))
 
 
 def _sse(event: ServiceEvent) -> ServerSentEvent:

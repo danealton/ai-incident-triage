@@ -12,7 +12,8 @@ and the incident repository. Week 3: LLM triager (cloud or Ollama) with structur
 read-only tools and an SSE endpoint; heuristics are the default and the fallback.
 Before week 4 (spec 05): API keys — every incident request belongs to the tenant that owns the key;
 `/health` and the API docs stay open. Spec 06: knowledge base — `POST /knowledge/ask`, hybrid search over runbooks
-and postmortems, answers with citations checked by code.
+and postmortems, answers with citations checked by code. Week 4 (spec 07): investigation agent — `POST /incidents/{id}/investigate`,
+stops before its only mutation until a human approves it; the same tools for external clients at `/mcp`.
 
 ## Codebase context
 
@@ -36,17 +37,25 @@ Module roles come from module docstrings.
 | File | Role | Type |
 | --- | --- | --- |
 | `src/triage/main.py` | HTTP layer: FastAPI app and routes | Entrypoint |
-| `src/triage/application/service.py` | `IncidentService`: create with triage, get, list, resolve | Use cases |
+| `src/triage/application/service.py` | `IncidentService`: create with triage, get, list, search similar, resolve, add a note | Use cases |
 | `src/triage/application/knowledge.py` | `KnowledgeService`: access, search, answer, citation check | Use cases |
+| `src/triage/application/agent.py` | `AgentRunner`: agent loop, step, token and repeat limits, stop before a mutation | Use cases |
+| `src/triage/application/investigation.py` | `InvestigationService`: run the agent, keep the last result, execute an approved call once | Use cases |
 | `src/triage/domain/models.py` | Domain entities and DTOs (pydantic) | Core hub |
-| `src/triage/domain/lifecycle.py` | Lifecycle transitions `new → triaging → triaged → resolved` | Domain logic |
-| `src/triage/domain/ports.py` | Ports: `Triager` (AI), `IncidentRepository`, `EmbeddingPort`, `RetrieverPort`, `AnswererPort` | Domain contracts |
+| `src/triage/domain/lifecycle.py` | Lifecycle transitions `new → triaging → triaged → resolved`; notes only after triage | Domain logic |
+| `src/triage/domain/similarity.py` | Similar incidents: shared words, common words ignored | Domain logic |
+| `src/triage/domain/agent.py` | Agent types: tool spec, call, messages, `StopReason`, `Investigation` | Domain models |
+| `src/triage/domain/ports.py` | Ports: `Triager` (AI), `IncidentRepository`, `EmbeddingPort`, `RetrieverPort`, `AnswererPort`, `LLMPort`, `ToolExecutorPort` | Domain contracts |
 | `src/triage/infrastructure/memory.py` | In-memory `IncidentRepository` adapter | Persistence |
 | `src/triage/infrastructure/heuristic.py` | Rule-based `Triager` adapter, also the fallback | Adapter |
-| `src/triage/infrastructure/llm/chat.py` | `ChatModel`: model calls, one retry, circuit breaker, log records; one per app, shared by triage and the knowledge base | Adapter |
+| `src/triage/infrastructure/llm/chat.py` | `ChatModel`: model calls, one retry, circuit breaker, log records; one per app, shared by triage, the knowledge base and the agent | Adapter |
 | `src/triage/infrastructure/llm/client.py` | `LLMTriager`: tool rounds, answer by schema, triage result | Adapter |
 | `src/triage/infrastructure/llm/answerer.py` | `LLMAnswerer`: knowledge base answer with citations | Adapter |
-| `src/triage/infrastructure/llm/tools.py` | Tool allowlist, argument validation, output truncation | Adapter |
+| `src/triage/infrastructure/llm/agent.py` | `ChatAgentModel`: one agent turn over `ChatModel.turn`, strict tool arguments | Adapter |
+| `src/triage/infrastructure/llm/tools.py` | Triage tools: allowlist, argument validation, output truncation | Adapter |
+| `src/triage/infrastructure/mcp/server.py` | MCP server: agent tools with annotations, `kb://stats`, errors with a next step | Adapter |
+| `src/triage/infrastructure/mcp/client_adapter.py` | `McpToolExecutorAdapter`: in-memory MCP client; no explicit `readOnlyHint` — a mutation | Adapter |
+| `src/triage/infrastructure/mcp/http.py` | `/mcp` over HTTP: stateless, access from the key of each request | Adapter |
 | `src/triage/infrastructure/auth.py` | `ApiKeys`: API key → its entry (tenant, services), no FastAPI | Adapter |
 
 ### Architecture decisions
@@ -55,15 +64,16 @@ Module roles come from module docstrings.
 (`Triager`) and boundary checks. [ADR-0002](docs/adr/0002-llm-adapter.md): the LLM adapter, the port as
 a stream, two-phase tool calling, breaker, fallback. [ADR-0003](docs/adr/0003-api-keys.md): API keys,
 the tenant and the services from the key, JWT later. [ADR-0004](docs/adr/0004-knowledge-base.md): the knowledge base,
-one SQLite file per tenant, citations, no breaker for embeddings. Read before changing layers, ports,
-`import-linter` contracts, the LLM adapter, retrieval or authentication;
+one SQLite file per tenant, citations, no breaker for embeddings. [ADR-0005](docs/adr/0005-agent-and-mcp.md): the investigation agent,
+human approval, the MCP server; it limits the read-only tools rule of ADR-0002 to triage. Read before changing layers, ports,
+`import-linter` contracts, the LLM adapter, the agent, MCP tools, retrieval or authentication;
 a decision that contradicts an ADR needs a new ADR.
 
 ### Security
 
 [`docs/security/threat-model.md`](docs/security/threat-model.md) — trust boundaries, OWASP LLM threats
-(LLM01, LLM02, LLM05, LLM10) and what closes each. Read before touching input handling, config and
-secrets, authentication or the LLM adapter; update it when a new external channel or data store appears.
+(LLM01, LLM02, LLM05, LLM06, LLM10) and what closes each. Read before touching input handling, config and
+secrets, authentication, the LLM adapter, the agent or MCP tools; update it when a new external channel or data store appears.
 
 ### Deferred review items
 
@@ -172,12 +182,14 @@ Security rules (the threat model explains why):
   the file), so the rule above still applies.
 - No `shell=True`, `eval`/`exec`, `pickle`, `yaml.load` without `SafeLoader`.
 - The tenant comes only from the entry found by `main.get_api_key` (the API key), never named by the client — body, other
-  headers, query or cookie; no test can enumerate those names, so this rests on that function and
-  on `get_tenant` and `get_knowledge_access`, which only take the tenant from the entry.
+  headers, query, cookie or tool arguments; no test can enumerate those names, so this rests on that function and
+  on its users (`get_tenant`, `get_knowledge_access`, the investigation, approval and `/mcp` routes), which only take the tenant from the entry.
   Every repository read takes the tenant (`Tenant` is a `NewType`: `mypy` catches a missing one).
-- LLM tools are read-only, take no addresses or free-form paths, and come only from the allowlist in
-  `llm/tools.py`; they read only the current incident's tenant. Never log incident text, model answers, tool arguments or tool output,
-  knowledge base questions or documents.
+- Triage tools are read-only and come only from the allowlist in `llm/tools.py`; they read only the current incident's tenant.
+  Agent tools come only from the allowlist in `mcp/server.py`; the tenant and services come from the key. The agent never executes a mutation:
+  only `POST /approvals/{id}` does, exactly the shown call, once (ADR-0005). External MCP clients are not held back — so a new
+  mutating tool needs a new ADR. Every agent tool declares its annotations. No tool takes addresses or free-form paths. Never log incident text, model answers, tool arguments or tool output,
+  notes, knowledge base questions or documents. Never set the `mcp` SDK loggers to `DEBUG`: they write the content of an invalid request.
 - `make check` and CI never call a real model. After changing the prompt or a tool description run the
   service against Ollama by hand: tests do not check their meaning.
 - Never suppress a security finding (`# noqa: S…`, `# nosec`, `--ignore-vuln`, a gitleaks allowlist)

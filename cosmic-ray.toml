@@ -1,8 +1,8 @@
 # Мутанты для мест, которые mutmut не видит: функции с декораторами (эндпоинты)
 # и поля моделей на уровне класса. Запуск — make mutants.
 [cosmic-ray]
-module-path = ["src/triage/main.py", "src/triage/domain/models.py", "src/triage/domain/knowledge.py", "src/triage/infrastructure/llm/schemas.py", "src/triage/infrastructure/llm/embeddings.py", "src/triage/infrastructure/config.py", "src/triage/infrastructure/auth.py"]
-# Набор без мутанта идёт 25–38 с. Таймаут — не «убит»: его отвергает scripts/mutation_gate.
+module-path = ["src/triage/main.py", "src/triage/domain/agent.py", "src/triage/domain/models.py", "src/triage/domain/knowledge.py", "src/triage/domain/similarity.py", "src/triage/infrastructure/llm/schemas.py", "src/triage/infrastructure/llm/embeddings.py", "src/triage/infrastructure/config.py", "src/triage/infrastructure/auth.py", "src/triage/infrastructure/mcp/server.py", "src/triage/infrastructure/mcp/http.py"]
+# Набор без мутанта идёт 21–31 с. Таймаут — не «убит»: его отвергает scripts/mutation_gate.
 timeout = 120.0
 excluded-modules = []
 # Без .pyc из src/: мутант той же длины в ту же секунду иначе подхватил бы устаревший байткод

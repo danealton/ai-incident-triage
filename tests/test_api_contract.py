@@ -5,6 +5,8 @@ from typing import Any
 import pytest
 from apps import app
 
+from triage.domain.agent import StopReason
+
 
 # Все коды ответов — в схеме, включая те, до которых фаззер без состояния не
 # дотягивается: 409 — повторный resolve, 413 — тело больше лимита.
@@ -17,6 +19,9 @@ from apps import app
         ("get", "/incidents/{incident_id}", {"200", "401", "404", "422"}),
         ("post", "/incidents/{incident_id}/resolve", {"200", "401", "404", "409", "422"}),
         ("post", "/knowledge/ask", {"200", "400", "401", "403", "413", "422", "503"}),
+        ("post", "/incidents/{incident_id}/investigate", {"200", "401", "403", "404", "409", "422", "503"}),
+        ("get", "/incidents/{incident_id}/investigation", {"200", "401", "404", "422"}),
+        ("post", "/approvals/{approval_id}", {"200", "401", "404", "409", "422"}),
         ("get", "/health", {"200"}),
     ],
 )
@@ -47,6 +52,9 @@ CLOSED = [
     ("get", "/incidents/{incident_id}"),
     ("post", "/incidents/{incident_id}/resolve"),
     ("post", "/knowledge/ask"),
+    ("post", "/incidents/{incident_id}/investigate"),
+    ("get", "/incidents/{incident_id}/investigation"),
+    ("post", "/approvals/{approval_id}"),
 ]
 
 
@@ -119,3 +127,37 @@ def test_bearer_key_is_required_on_closed_endpoints_only() -> None:
 
     # Список — целиком: пустой `{}` рядом со схемой сделал бы ключ необязательным.
     assert declared == {endpoint: [{name: []}] for endpoint in CLOSED}
+
+
+NEXT_STEP = {
+    StopReason.COMPLETED: "`answer`",
+    StopReason.AWAITING_APPROVAL: "/approvals/",
+    StopReason.MAX_STEPS_REACHED: "again",
+    StopReason.BUDGET_EXCEEDED: "again",
+    StopReason.LOOP_DETECTED: "again",
+}
+
+
+@pytest.mark.parametrize(("method", "path"), [("post", "investigate"), ("get", "investigation")])
+def test_result_of_investigation_is_documented_with_next_step(method: str, path: str) -> None:
+    operation = app.openapi()["paths"][f"/incidents/{{incident_id}}/{path}"][method]
+    lines = operation["description"].splitlines()
+
+    assert operation["responses"]["200"]["content"]["application/json"]["schema"] == {"$ref": "#/components/schemas/Investigation"}
+    assert NEXT_STEP.keys() == set(StopReason)
+    for reason, step in NEXT_STEP.items():
+        # Причина — в одной строке: два совета об одной могли бы разойтись.
+        [line] = [line for line in lines if f"`{reason}`" in line]
+        assert step in line
+
+
+def test_used_approval_is_documented() -> None:
+    description = app.openapi()["paths"]["/incidents/{incident_id}/investigation"]["get"]["description"]
+
+    [line] = [line for line in description.splitlines() if f"`{StopReason.AWAITING_APPROVAL}`" in line]
+    assert "`approval`" in line
+    assert "already used" in line
+
+
+def test_mcp_is_not_in_openapi() -> None:
+    assert "/mcp" not in app.openapi()["paths"]

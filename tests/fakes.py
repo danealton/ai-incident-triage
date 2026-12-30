@@ -4,10 +4,18 @@ import hashlib
 from collections.abc import Generator, Sequence
 from copy import deepcopy
 from threading import Barrier
+from typing import Any
 
+from triage.domain.agent import AgentMessage, LLMReply, ToolResult, ToolSpec
 from triage.domain.errors import ModelError
 from triage.domain.events import TriageEvent
-from triage.domain.knowledge import GroundedAnswer, RetrievedChunk, SearchQuery
+from triage.domain.knowledge import (
+    GroundedAnswer,
+    RetrievedChunk,
+    SearchQuery,
+    ServiceScope,
+    ServiceStats,
+)
 from triage.domain.models import Category, Incident, Tenant, TriageResult, TriagerKind
 from triage.domain.ports import Triager
 
@@ -144,6 +152,9 @@ class FakeRetriever:
             raise self._error
         return deepcopy(self._chunks)
 
+    def stats(self, tenant: Tenant, services: ServiceScope) -> list[ServiceStats]:
+        raise NotImplementedError
+
 
 class FakeAnswerer:
     """Отдаёт готовый ответ или бросает `error`; `asked` — вопросы с фрагментами по порядку."""
@@ -158,3 +169,42 @@ class FakeAnswerer:
         if self._error:
             raise self._error
         return deepcopy(self._answer)
+
+
+class FakeAgentModel:
+    """Отвечает `replies` по порядку, лишний запрос — `IndexError`; `requests` — сообщения и инструменты каждого запроса."""
+
+    def __init__(self, *replies: LLMReply) -> None:
+        self.requests: list[tuple[list[AgentMessage], list[ToolSpec]]] = []
+        self._replies = replies
+
+    def generate(self, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]) -> LLMReply:
+        # Копия: агент дописывает историю после запроса.
+        self.requests.append(deepcopy((list(messages), list(tools))))
+        return deepcopy(self._replies[len(self.requests) - 1])
+
+
+def tool_output(number: int, name: str) -> str:
+    """Вывод вызова `number` в `FakeTools`: номер отличает вызовы, длина и пробелы — от обрезанного и схлопнутого."""
+    return f"output {number} of {name}\n\n" + "  504 from  gateway\n" * 10
+
+
+class FakeTools:
+    """Инструменты агента с готовым списком `specs`; `executed` — исполненные вызовы по порядку, `listed` — сколько раз спросили список.
+
+    Инструмент из `failing` отвечает ошибкой, текст вывода — тот же.
+    """
+
+    def __init__(self, *specs: ToolSpec) -> None:
+        self.specs = specs
+        self.executed: list[tuple[str, dict[str, Any]]] = []
+        self.listed = 0
+        self.failing: set[str] = set()
+
+    def list_tools(self) -> list[ToolSpec]:
+        self.listed += 1
+        return deepcopy(list(self.specs))
+
+    def execute(self, name: str, arguments: dict[str, Any]) -> ToolResult:
+        self.executed.append((name, deepcopy(arguments)))
+        return ToolResult(content=tool_output(len(self.executed), name), is_error=name in self.failing)

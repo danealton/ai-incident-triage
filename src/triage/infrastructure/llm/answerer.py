@@ -1,19 +1,18 @@
 """`LLMAnswerer`: ответ на вопрос по найденным фрагментам — моделью; вызов модели — `ChatModel`."""
 
 import re
-from collections.abc import Generator, Sequence
+from collections.abc import Sequence
 
 from openai.types.chat import ChatCompletionMessageParam
 from openai.types.shared_params import ResponseFormatJSONSchema
 
-from triage.domain.events import Delta
 from triage.domain.knowledge import (
     Citation,
     GroundedAnswer,
     RetrievedChunk,
     citation_errors,
 )
-from triage.infrastructure.llm.chat import ChatModel, Rejected
+from triage.infrastructure.llm.chat import ChatModel, Rejected, result_of
 from triage.infrastructure.llm.prompt import ANSWER_PROMPT, question_message
 from triage.infrastructure.llm.schemas import LLMAnswer
 
@@ -49,7 +48,7 @@ class LLMAnswerer:
             errors = citation_errors(grounded, chunks)
             return Rejected("\n".join(errors)) if errors else grounded
 
-        return _result_of(
+        return result_of(
             self._chat.answer(subject, messages, RESPONSE_FORMAT, LLMAnswer.model_validate_json, accept)
         )
 
@@ -89,14 +88,3 @@ def _similar(text: str, content: str) -> str | None:
     first, last = places[found], places[found + len(text) - 1]
     pieces = re.finditer(r"\w+|\W", content)
     return "".join(piece.group() for piece in pieces if piece.end() > first and piece.start() <= last)
-
-
-def _result_of(stream: Generator[Delta, None, GroundedAnswer]) -> GroundedAnswer:
-    """Результат потока; события генерации порту не нужны."""
-    results: list[GroundedAnswer] = []
-
-    def whole() -> Generator[Delta]:
-        results.append((yield from stream))
-
-    list(whole())
-    return results[0]

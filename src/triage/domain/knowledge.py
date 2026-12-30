@@ -1,4 +1,4 @@
-"""База знаний: тип документа, имя сервиса, область поиска, запрос, найденный фрагмент, ответ и правило цитат."""
+"""База знаний: тип документа, имя сервиса, область поиска, запрос, найденный фрагмент, числа, ответ и правило цитат."""
 
 import re
 from collections.abc import Sequence
@@ -97,6 +97,14 @@ class RetrievedChunk(BaseModel):
     content: str
     score: float
     metadata: ChunkMetadata
+
+
+class ServiceStats(BaseModel):
+    """Сколько документов и фрагментов у сервиса."""
+
+    service: str  # не `ServiceName`: он отвергает `shared`
+    documents: int
+    chunks: int
 
 
 class Citation(BaseModel):
