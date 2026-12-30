@@ -18,6 +18,7 @@ from triage.infrastructure.mcp.server import Access
 MARK = "Zq7marker"
 NO_INCIDENTS = "No incidents share words with the query. Use other words or search_knowledge_base."
 NO_CHUNKS = "Nothing found. Use other words, drop the filters or use search_incidents."
+NOT_ALLOWED = "service is not allowed: search without service or use search_incidents"
 SERVICE = {"anyOf": [{"not": {"const": "shared"}, "pattern": "^[a-z0-9-]{1,50}$", "type": "string"}, {"type": "null"}]}
 
 # Эти тексты проверены с живой моделью: с короткими она передавала неверные аргументы.
@@ -310,10 +311,33 @@ class TestSearchKnowledgeBase:
 
 
 class TestKnowledgeAccess:
+    @pytest.mark.parametrize(
+        ("services", "service"), [(frozenset({"billing"}), "checkout"), (None, None), (None, "billing")]
+    )
+    def test_refusal_is_the_same(self, site: Site, services: frozenset[str] | None, service: str | None) -> None:
+        site.access = Access(ACME, services)
+        assert site.refusal("search_knowledge_base", query="pool", service=service) == NOT_ALLOWED
+        assert site.knowledge.queries == []
+
+    @pytest.mark.parametrize("services", [frozenset({"billing", "checkout"}), ALL_SERVICES], ids=["named", "all"])
+    def test_service_narrows(self, site: Site, services: Any) -> None:
+        site.access = Access(ACME, services)
+        site.report("search_knowledge_base", query="pool", service="checkout")
+        assert site.knowledge.queries[0].services == frozenset({"checkout"})
+
     @pytest.mark.parametrize("service", ["shared", "../billing", ""])
     def test_not_a_service(self, site: Site, service: str) -> None:
         refusal = site.refusal("search_knowledge_base", query="pool", service=service)
         assert refusal == "invalid arguments: service: Value error, invalid service"
+
+    def test_closed_service_is_not_named(
+        self, site: Site, log: pytest.LogCaptureFixture, capfd: pytest.CaptureFixture[str]
+    ) -> None:
+        site.access = Access(ACME, frozenset({"billing"}))
+        result = site.call("search_knowledge_base", {"query": "pool", "service": "zq7closed"})
+        assert result.is_error
+        assert served(log) == []
+        assert leaked_parts(("zq7closed",), str(result), log, capfd) == []
 
     def test_incidents_need_no_services(self, site: Site) -> None:
         site.access = Access(ACME, None)
