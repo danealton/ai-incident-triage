@@ -24,6 +24,8 @@ class McpToolExecutorAdapter:
 
 
 def _spec(tool: Tool) -> ToolSpec:
+    hints = tool.annotations
+    reads = hints is not None and hints.read_only_hint is True and hints.destructive_hint is not True
     return ToolSpec(
-        name=tool.name, description=tool.description or "", parameters=tool.input_schema, is_destructive=True
+        name=tool.name, description=tool.description or "", parameters=tool.input_schema, is_destructive=not reads
     )
