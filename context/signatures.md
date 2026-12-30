@@ -562,15 +562,15 @@
 - `ESCAPED_LT = '\\u003c'`
 - `SYSTEM_PROMPT = …`
 - `ANSWER_PROMPT = …`
-- `INVESTIGATION_PROMPT = ''`
+- `INVESTIGATION_PROMPT = …`
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
 | `incident_message` | `incident_message(incident: Incident) -> str` | — | L32 |
-| `question_message` | `question_message(question: str, chunks: Sequence[RetrievedChunk]) -> str` | — | L56 |
-| `investigation_message` | `investigation_message(incident: Incident) -> str` | — | L73 |
+| `question_message` | `question_message(question: str, chunks: Sequence[RetrievedChunk]) -> str` | — | L55 |
+| `investigation_message` | `investigation_message(incident: Incident) -> str` | — | L91 |
 
 ## `triage.infrastructure.llm.schemas` — [src/triage/infrastructure/llm/schemas.py](../src/triage/infrastructure/llm/schemas.py)
 
