@@ -299,6 +299,15 @@ class TestSearchKnowledgeBase:
         site.knowledge.chunks = []
         assert site.report("search_knowledge_base", query="pool") == {"chunks": [], "hint": NO_CHUNKS}
 
+    def test_long_text_is_cut(self, site: Site) -> None:
+        site.knowledge.chunks = [chunk("a", "я" * 4013), chunk("b", "ю" * 2000), chunk("c", "э" * 2001)]
+        found = site.report("search_knowledge_base", query="pool")["chunks"]
+        assert [(item["chunk_id"], item["text"]) for item in found] == [
+            ("a", "я" * 2000 + "...[truncated 2013 chars]"),
+            ("b", "ю" * 2000),
+            ("c", "э" * 2000 + "...[truncated 1 chars]"),
+        ]
+
 
 class TestKnowledgeAccess:
     @pytest.mark.parametrize("service", ["shared", "../billing", ""])
