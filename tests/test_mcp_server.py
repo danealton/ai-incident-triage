@@ -536,6 +536,13 @@ class TestAddIncidentNote:
         assert "save" not in site.repository.touched
         assert site.incidents.get(GLOBEX, stranger.id) == stranger
 
+    @pytest.mark.parametrize("status", [IncidentStatus.TRIAGING, IncidentStatus.RESOLVED])
+    def test_triage_is_not_finished(self, site: Site, status: IncidentStatus) -> None:
+        site.stored(Incident(id="i1", tenant=ACME, title="Pool", description="d", status=status))
+        refusal = site.refusal("add_incident_note", incident_id="i1", note="plan")
+        assert refusal == "triage is not finished, a note cannot be added yet"
+        assert "save" not in site.repository.touched
+
     @staticmethod
     def notes(site: Site, incident: Incident) -> list[str]:
         stored = site.incidents.get(ACME, incident.id)
