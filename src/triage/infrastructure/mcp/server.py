@@ -16,7 +16,7 @@ from mcp_types import (
     Tool,
     ToolAnnotations,
 )
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, ValidationError
 
 from triage.application.service import IncidentService
 from triage.domain.knowledge import (
@@ -40,15 +40,20 @@ class Access(NamedTuple):
 type AccessOf = Callable[[ServerRequestContext[Any, Any]], Access]
 
 
-# Без докстринга: pydantic отдал бы его модели в схеме.
-class _IncidentSearch(BaseModel):
+# Без докстрингов: pydantic отдал бы их модели в схеме.
+class _Arguments(BaseModel):
+    # Отброшенная опечатка в `service` молча расширила бы поиск.
+    model_config = ConfigDict(extra="forbid")
+
+
+class _IncidentSearch(_Arguments):
     query: Question
     limit: int = 5
 
 
 class _Tool(NamedTuple):
     description: str
-    arguments: type[BaseModel]
+    arguments: type[_Arguments]
     annotations: ToolAnnotations
     run: Callable[[Access, Any], dict[str, object]]
 
@@ -79,7 +84,10 @@ class _Handlers:
 
     async def call_tool(self, ctx: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
         tool = self._tools[params.name]
-        arguments = tool.arguments.model_validate(params.arguments or {})
+        try:
+            arguments = tool.arguments.model_validate(params.arguments or {})
+        except ValidationError:
+            return _result("invalid arguments: unknown argument", is_error=True)
         # Доступ — до потока: он принадлежит этому запросу.
         report = await anyio.to_thread.run_sync(tool.run, self._access_of(ctx), arguments)
         text = json.dumps(report, ensure_ascii=False)  # pragma: no mutate — None ложно, как False
