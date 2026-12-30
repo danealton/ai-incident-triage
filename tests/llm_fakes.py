@@ -252,6 +252,7 @@ class ReplayLLM:
     вложенные вызовы получают следующие заготовки — ответы идут в порядке поступления запросов.
     Запросы фазы инструментов заготовок и номеров не тратят: они в `tool_requests`, ответы на них — `tools` по
     порядку, сверх них модель инструментов не просит; `on_tool_request[k]` — то же, что `on_request`, для них.
+    `strict_tools` — запрос с инструментами сверх `tools` роняет тест: у агента «инструменты не нужны» — готовый ответ.
     """
 
     def __init__(
@@ -260,6 +261,7 @@ class ReplayLLM:
         on_request: dict[int, Callable[[], None]] | None = None,
         tools: Sequence[httpx2.Response] = (),
         on_tool_request: dict[int, Callable[[], None]] | None = None,
+        strict_tools: bool = False,
     ) -> None:
         self.requests: list[httpx2.Request] = []
         self.tool_requests: list[httpx2.Request] = []
@@ -267,6 +269,7 @@ class ReplayLLM:
         self._tools = iter(tools)
         self._on_request = on_request or {}
         self._on_tool_request = on_tool_request or {}
+        self._strict_tools = strict_tools
 
     def client(self) -> httpx2.Client:
         return httpx2.Client(transport=httpx2.MockTransport(self._respond))
@@ -274,7 +277,11 @@ class ReplayLLM:
     def _respond(self, request: httpx2.Request) -> httpx2.Response:
         if asks_tools(request):
             self.tool_requests.append(request)
-            reply = next(self._tools, None) or no_tool_calls()
+            reply = next(self._tools, None)
+            if reply is None:
+                if self._strict_tools:
+                    pytest.fail(f"no response for tool request {len(self.tool_requests)}")
+                reply = no_tool_calls()
             self._on_tool_request.get(len(self.tool_requests), lambda: None)()
             return reply
         self.requests.append(request)
