@@ -80,6 +80,11 @@ def _call(call: ChatCompletionMessageFunctionToolCallParam) -> ToolCall:
     try:
         # Предел вложенности — у парсера, 200 уровней: вызов инструмента и результат запуска держат 255.
         arguments = from_json(call["function"]["arguments"])
+        # `NaN` и `1e999` парсер пропускает, а в JSON результата они стали бы `null`.
+        json.dumps(
+            arguments,
+            allow_nan=False,  # pragma: no mutate — None ложно, как False
+        )
     except ValueError:
         # `raise` — вне блока: в цепочке остался бы текст ошибки парсера.
         arguments = None  # pragma: no mutate — годится любое значение, кроме объекта
