@@ -2,8 +2,13 @@
 
 from collections.abc import Callable
 
+from triage.application.agent import AgentRunner
 from triage.application.service import IncidentService
 from triage.domain.agent import Investigation
+from triage.domain.errors import (
+    IncidentNotFoundError,
+    InvalidTransitionError,
+)
 from triage.domain.knowledge import ServiceScope
 from triage.domain.models import Incident, Tenant
 from triage.domain.ports import LLMPort, ToolExecutorPort
@@ -32,4 +37,22 @@ class InvestigationService:
 
     def investigate(self, tenant: Tenant, services: ServiceScope, incident_id: str) -> Investigation:
         """Запуск агента по инциденту с оценкой."""
-        raise NotImplementedError
+        incident = self._existing(tenant, incident_id)
+        if incident.triage is None:
+            raise InvalidTransitionError("triage is not finished")
+        runner = AgentRunner(self._model_of(incident_id), self._tools_of(tenant, services))
+        result = runner.run(self._instructions, self._task_of(incident))
+        return Investigation(
+            stop_reason=result.stop_reason,
+            answer=result.answer,
+            step_count=result.step_count,
+            total_tokens=result.total_tokens,
+            tool_calls=result.tool_calls,
+            approval=None,
+        )
+
+    def _existing(self, tenant: Tenant, incident_id: str) -> Incident:
+        incident = self._incidents.get(tenant, incident_id)
+        if incident is None:
+            raise IncidentNotFoundError(incident_id)
+        return incident
