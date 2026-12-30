@@ -466,3 +466,38 @@ def test_call_without_text_is_an_answer() -> None:
 
 def test_tokens_are_prompt_and_completion() -> None:
     assert (ask(replied(text_items())).total_tokens, ask(replied(called(GOOD))).total_tokens) == (340, 340)
+
+
+SMALL = ToolSpec(name="t", description="ы", parameters={}, is_destructive=False)
+# `[[{"role": "user", "content": "ёж"}], [{"type": "function", "function": {"name": "t", "description": "ы", "parameters": {}}}]]`
+# — JSON сообщений и инструментов; кириллические буквы — по два байта.
+REQUEST_BYTES = len('[[{"role": "user", "content": "ёж"}], [{"type": "function", "function": {"name": "t", "description": "ы", "parameters": {}}}]]') + 3
+
+
+@pytest.mark.parametrize(
+    ("counted", "total"),
+    [
+        pytest.param([usage(prompt_tokens=300)], 300 + 700, id="no-completion"),
+        pytest.param([usage(completion_tokens=40)], REQUEST_BYTES + 40, id="no-prompt"),
+        pytest.param([usage(total_tokens=9999)], REQUEST_BYTES + 700, id="only-total"),
+        pytest.param([], REQUEST_BYTES + 700, id="no-usage"),
+        pytest.param([usage(prompt_tokens=0, completion_tokens=40)], 40, id="zero-prompt"),
+        pytest.param([usage(prompt_tokens=300, completion_tokens=0)], 300, id="zero-completion"),
+    ],
+)
+def test_missing_usage_is_estimated_from_above(counted: list[dict[str, Any]], total: int) -> None:
+    fake = fake_of(replied([*text_items()[:-1], *counted]))
+
+    reply = agent(fake, llm_max_tokens=700).generate([UserMessage(content="ёж")], [SMALL])
+
+    assert reply.total_tokens == total
+
+
+def test_estimate_counts_every_message_and_tool() -> None:
+    fake = fake_of(replied(text_items()[:-1]))
+    messages = [*turns("a", "ё"), ToolMessage(call_id="z", content="я" * 3000)]
+
+    reply = agent(fake, llm_max_tokens=900).generate(messages, [SEARCH, ERASE])
+
+    [body] = bodies(fake)
+    assert reply.total_tokens == 900 + len(json.dumps([body["messages"], body["tools"]], ensure_ascii=False).encode())
