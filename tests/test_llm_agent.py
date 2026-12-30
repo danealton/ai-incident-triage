@@ -10,12 +10,14 @@ import pytest
 from apps import ExplicitSettings
 from llm_fakes import (
     DONE,
+    REFUSAL_TEXT,
     SSE,
     ReplayLLM,
     call_part,
     calling,
     chunk,
     sse_events,
+    with_delta,
 )
 from mcp_fakes import Site
 
@@ -389,3 +391,30 @@ def test_accepted_nesting_passes_tool_call_and_result() -> None:
     output = McpToolExecutorAdapter(Site().built()).execute("search_incidents", call.arguments)
 
     assert (json.loads(result.model_dump_json())["pending"]["arguments"], output.is_error) == (call.arguments, True)
+
+
+@pytest.mark.parametrize("arguments", [[GOOD], ["{"], []], ids=["valid-call", "cut-call", "nothing"])
+@pytest.mark.parametrize(
+    ("reason", "text"),
+    [("length", "finish_reason length"), ("content_filter", "finish_reason content_filter")],
+    ids=["length", "content-filter"],
+)
+def test_cut_answer_breaks_the_run(arguments: list[str], reason: str, text: str) -> None:
+    assert failed(replied(called(*arguments, reason=reason))) == contract(text)
+
+
+REFUSED = [
+    pytest.param(text_items(), id="text"),
+    pytest.param(called(GOOD), id="valid-call"),
+    pytest.param(called("{"), id="cut-call"),
+    pytest.param([chunk(finish_reason="stop")], id="nothing"),
+    pytest.param([chunk(finish_reason="content_filter")], id="content-filter"),
+    pytest.param([], id="unfinished"),
+]
+
+
+@pytest.mark.parametrize("items", REFUSED)
+def test_refusal_breaks_the_run(items: list[dict[str, Any]]) -> None:
+    refusal = with_delta(chunk(), refusal=REFUSAL_TEXT)
+
+    assert failed(replied([refusal, *items])) == contract("refusal")
