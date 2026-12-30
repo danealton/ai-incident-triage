@@ -11,6 +11,7 @@ from mcp_types import CallToolResult, TextContent, Tool
 
 from triage.domain.agent import ToolResult, ToolSpec
 from triage.domain.errors import ToolUnavailableError
+from triage.infrastructure.mcp.server import SOURCE_UNAVAILABLE
 
 
 class McpToolExecutorAdapter:
@@ -34,7 +35,9 @@ class McpToolExecutorAdapter:
         answer = asyncio.run(self._answer(request))
         if not isinstance(answer, MCPError):
             return answer
-        raise ToolUnavailableError(answer.message)
+        if answer.code == SOURCE_UNAVAILABLE:
+            raise ToolUnavailableError(answer.message)
+        raise answer
 
     async def _answer[T](self, request: Callable[[Client], Awaitable[T]]) -> T | MCPError:
         # Схем вывода у сервера нет, а проверка по ним добавила бы к вызову `tools/list`.
