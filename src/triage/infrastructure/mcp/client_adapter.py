@@ -23,7 +23,7 @@ class McpToolExecutorAdapter:
         result = asyncio.run(self._called(name, arguments))
         match result:
             case CallToolResult(content=[TextContent(text=text)], structured_content=None):
-                return ToolResult(content=text, is_error=False)
+                return ToolResult(content=text, is_error=result.is_error)
             case _:
                 raise TypeError("tool output is not a single text")
 
