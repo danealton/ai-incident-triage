@@ -39,13 +39,13 @@ def desk() -> Desk:
 SEARCH = [calls("search_incidents", 5, query=str(number)) for number in range(6)]
 
 
-def refused(desk: Desk, approval: str, tenant: Tenant = ACME, services: ServiceScope | None = ALL_SERVICES) -> str:
-    """Такого вызова нет, и инструменты не тронуты; текст отказа без `id`."""
+def refused(desk: Desk, approval: str, tenant: Tenant = ACME, services: ServiceScope | None = ALL_SERVICES) -> None:
+    """Такого вызова нет, и инструменты не тронуты; в тексте — только `id`, а не причина."""
     before = (len(desk.opened), len(desk.tools.executed))
     with pytest.raises(ApprovalNotFoundError) as raised:
         desk.service.approve(tenant, services, approval)
     assert (len(desk.opened), len(desk.tools.executed)) == before
-    return str(raised.value).replace(approval, "<id>")
+    assert str(raised.value) == approval
 
 
 def test_approval_executes_exactly_shown_call(desk: Desk) -> None:
@@ -153,10 +153,11 @@ def test_refusal_does_not_say_why(desk: Desk) -> None:
     replaced = desk.run(incident, plans(incident))
     live = desk.run(incident, plans(incident))
 
-    texts = {refused(desk, approval) for approval in ("missing", used, replaced)}
-    texts |= {refused(desk, live, GLOBEX), refused(desk, live, ACME, DB), refused(desk, live, ACME, None)}
-
-    assert len(texts) == 1
+    for approval in ("missing", used, replaced):
+        refused(desk, approval)
+    refused(desk, live, GLOBEX)
+    refused(desk, live, ACME, DB)
+    refused(desk, live, ACME, None)
 
 
 def test_approvals_of_other_scope_and_incident_stay(desk: Desk) -> None:

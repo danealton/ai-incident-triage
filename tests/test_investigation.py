@@ -114,7 +114,7 @@ def test_missing_and_foreign_incident_is_not_investigated(desk: Desk, caplog: py
     caplog.clear()
 
     for incident_id in ("missing", foreign.id):
-        with pytest.raises(IncidentNotFoundError):
+        with pytest.raises(IncidentNotFoundError, match=f"^{incident_id}$"):
             desk.service.investigate(ACME, ALL_SERVICES, incident_id)
 
     assert (desk.models_for, desk.opened, caplog.records) == ([], [], [])
@@ -388,7 +388,6 @@ def test_equal_scope_opens_result(desk: Desk) -> None:
 def test_missing_result_does_not_say_why(desk: Desk) -> None:
     incident = desk.created()
     desk.run(incident, says("closed"), services=DB)
-    texts = set()
 
     for tenant, services, asked in [
         (GLOBEX, DB, incident.id),
@@ -398,6 +397,4 @@ def test_missing_result_does_not_say_why(desk: Desk) -> None:
     ]:
         with pytest.raises(InvestigationNotFoundError) as raised:
             desk.service.latest(tenant, services, asked)
-        texts.add(str(raised.value).replace(asked, "<id>"))
-
-    assert len(texts) == 1
+        assert str(raised.value) == asked
