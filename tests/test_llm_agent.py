@@ -440,3 +440,8 @@ def test_blank_finish_reason_is_no_reason() -> None:
 
 def test_chunk_without_reason_after_stop_does_not_spoil_the_answer() -> None:
     assert ask(replied([*text_items()[:-1], chunk(), SPENT])).content == FINAL
+
+
+@pytest.mark.parametrize("text", ["", " ", " \n\t\u00a0"], ids=["empty", "space", "blank"])
+def test_answer_without_text_and_calls_breaks_the_run(text: str) -> None:
+    assert failed(replied(text_items(text))) == contract("empty answer")
