@@ -22,6 +22,7 @@ from llm_fakes import (
     sse_events,
     with_delta,
 )
+from llm_records import llm_values
 from mcp_fakes import Site
 from test_llm_breaker import FAILED, REJECTED, outcomes
 
@@ -587,3 +588,22 @@ def test_breaker_opened_by_others_stops_the_run_between_steps() -> None:
     steps.append(outcome(model, [*TASK, turn, ToolMessage(call_id="c0", content="x")]))
 
     assert (steps, len(fake.tool_requests)) == (["ok", FAILED, FAILED, FAILED, REJECTED], 4)
+
+
+def test_record_names_incident_and_step(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(1)
+    fake = fake_of(replied(called(GOOD)), replied(called(GOOD)), replied(text_items()))
+    chat = ChatModel(ExplicitSettings(), fake.client())
+
+    ChatAgentModel(chat, "inc-8").generate(TASK, [SEARCH])
+    ChatAgentModel(chat, "inc-9").generate(turns("a"), [SEARCH])
+    ChatAgentModel(chat, "inc-9").generate(turns("a", "b"), [SEARCH])
+
+    assert llm_values(caplog.records, "incident_id", "step", "finish_reason", "input_tokens", phase="agent") == [
+        ("INFO", "llm call", {"incident_id": incident, "step": step, "finish_reason": reason, "input_tokens": "300"})
+        for incident, step, reason in (
+            ("inc-8", "1", "'tool_calls'"),
+            ("inc-9", "2", "'tool_calls'"),
+            ("inc-9", "3", "'stop'"),
+        )
+    ]
