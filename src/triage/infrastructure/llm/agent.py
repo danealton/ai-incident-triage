@@ -46,10 +46,12 @@ class ChatAgentModel:
         calls = [_call(call) for call in reply.tool_calls]
         if not calls and not reply.content.strip():
             raise LLMContractError(EMPTY_ANSWER)
+        prompt = reply.usage.prompt_tokens if reply.usage else None
+        completion = reply.usage.completion_tokens if reply.usage else None
         return LLMReply(
             content=reply.content,
             tool_calls=calls,
-            total_tokens=0,
+            total_tokens=(prompt or 0) + (completion or 0),
         )
 
 
