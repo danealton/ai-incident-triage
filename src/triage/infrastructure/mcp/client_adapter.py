@@ -5,7 +5,7 @@ from typing import Any
 
 from mcp import Client
 from mcp.server.lowlevel.server import Server
-from mcp_types import Tool
+from mcp_types import CallToolResult, TextContent, Tool
 
 from triage.domain.agent import ToolResult, ToolSpec
 
@@ -20,11 +20,20 @@ class McpToolExecutorAdapter:
         return [_spec(tool) for tool in asyncio.run(self._listed())]
 
     def execute(self, name: str, arguments: dict[str, Any]) -> ToolResult:
-        raise NotImplementedError
+        result = asyncio.run(self._called(name, arguments))
+        match result:
+            case CallToolResult(content=[TextContent(text=text)], structured_content=None):
+                return ToolResult(content=text, is_error=False)
+            case _:
+                raise TypeError("tool output is not a single text")
 
     async def _listed(self) -> list[Tool]:
         async with Client(self._server) as client:
             return (await client.list_tools()).tools
+
+    async def _called(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
+        async with Client(self._server) as client:
+            return await client.call_tool(name, arguments)
 
 
 def _spec(tool: Tool) -> ToolSpec:
