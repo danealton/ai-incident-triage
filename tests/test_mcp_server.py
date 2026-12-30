@@ -397,7 +397,7 @@ class TestInterruption:
         ],
         ids=["index", "index-subclass", "model", "model-subclass"],
     )
-    @pytest.mark.parametrize("name", ["search_knowledge_base"], ids=["tool"])
+    @pytest.mark.parametrize("name", ["search_knowledge_base", ""], ids=["tool", "resource"])
     def test_source_is_unavailable(
         self,
         site: Site,
@@ -430,8 +430,9 @@ class TestInterruption:
             ("search_knowledge_base", {"query": MARK}),
             ("search_incidents", {"query": MARK}),
             ("add_incident_note", {"incident_id": MARK, "note": MARK}),
+            ("", {}),
         ],
-        ids=["knowledge", "incidents", "note"],
+        ids=["knowledge", "incidents", "note", "resource"],
     )
     @pytest.mark.parametrize("where", ["source", "access"])
     def test_bug(
@@ -548,3 +549,27 @@ class TestAddIncidentNote:
         stored = site.incidents.get(ACME, incident.id)
         assert stored is not None
         return [note.text for note in stored.notes]
+
+
+class TestStats:
+    def test_is_listed(self, site: Site) -> None:
+        [resource] = site.ask(lambda client: client.list_resources()).resources
+        assert (resource.uri, resource.name, resource.mime_type) == ("kb://stats", "stats", "application/json")
+        assert resource.description == "Number of documents and fragments per service of the knowledge base."
+
+    def test_names_itself_in_the_answer(self, site: Site) -> None:
+        [content] = site.ask(lambda client: client.read_resource("kb://stats")).contents
+        assert (content.uri, content.mime_type) == ("kb://stats", "application/json")
+
+    @pytest.mark.parametrize(
+        ("access", "service"),
+        [(Access(ACME, frozenset({"billing", "auth"})), "acme/auth+billing"), (Access(GLOBEX, ALL_SERVICES), "globex/*")],
+    )
+    def test_numbers_of_the_key(self, site: Site, access: Access, service: str) -> None:
+        site.access = access
+        assert site.stats() == [
+            {"service": service, "documents": 2, "chunks": 7},
+            {"service": "shared", "documents": 1, "chunks": 3},
+        ]
+        assert site.knowledge.asked == [(access.tenant, access.services)]
+        assert site.access_calls == 1
