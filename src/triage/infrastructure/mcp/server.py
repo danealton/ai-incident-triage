@@ -11,6 +11,7 @@ from mcp.server.lowlevel.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import (
     INTERNAL_ERROR,
+    INVALID_PARAMS,
     CallToolRequestParams,
     CallToolResult,
     ListResourcesResult,
@@ -171,7 +172,12 @@ class _Handlers:
         return ListResourcesResult(resources=[_STATS])
 
     async def read_resource(self, ctx: ServerRequestContext, params: ReadResourceRequestParams) -> ReadResourceResult:
-        text = await self._run(ctx, self._stats)
+        if params.uri != STATS_URI:
+            raise MCPError(INVALID_PARAMS, "unknown resource")
+        try:
+            text = await self._run(ctx, self._stats)
+        except ServiceNotAllowedError as error:
+            raise MCPError(INVALID_PARAMS, str(error)) from error
         return ReadResourceResult(contents=[TextResourceContents(uri=STATS_URI, text=text, mime_type="application/json")])
 
     def _stats(self, access: Access) -> str:
