@@ -36,7 +36,7 @@ from triage.domain.knowledge import (
     ServiceScope,
     search_scope,
 )
-from triage.domain.models import Incident, Tenant
+from triage.domain.models import Incident, Note, Tenant
 from triage.domain.ports import RetrieverPort
 from triage.domain.similarity import IncidentQuery
 
@@ -48,6 +48,7 @@ SOURCE_UNAVAILABLE = -32050
 MAX_TEXT_CHARS = 2000
 
 _READS = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True)
+_WRITES = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False)
 
 _UNKNOWN_TOOL = "unknown tool, use one of the listed tools"
 _NOT_ALLOWED = "service is not allowed: search without service or use search_incidents"
@@ -81,6 +82,11 @@ class _KnowledgeSearch(_Arguments):
     service: ServiceName | None = None
     doc_type: DocType | None = None
     limit: int = Field(default=3, ge=1, le=10)
+
+
+class _NewNote(_Arguments):
+    incident_id: str
+    note: str = Field(min_length=1, max_length=2000)
 
 
 class _Tool(NamedTuple):
@@ -169,6 +175,10 @@ def _tools(incidents: IncidentService, retriever: RetrieverPort) -> dict[str, _T
         )
         return _found("chunks", [_chunk(chunk) for chunk in retriever.retrieve(query)], _NO_CHUNKS)
 
+    def add_incident_note(access: Access, arguments: _NewNote) -> dict[str, object]:
+        incidents.add_note(access.tenant, arguments.incident_id, Note(text=arguments.note))
+        return {"status": "note added"}
+
     return {
         "search_incidents": _Tool(
             "Find incidents of your team whose title or description shares words with the query; more shared words come first. "
@@ -183,6 +193,13 @@ def _tools(incidents: IncidentService, retriever: RetrieverPort) -> dict[str, _T
             _KnowledgeSearch,
             _READS,
             search_knowledge_base,
+        ),
+        "add_incident_note": _Tool(
+            "Save an action plan as a note on the incident. Changes data. "
+            "Name the title and chunk_id of the sources in the note.",
+            _NewNote,
+            _WRITES,
+            add_incident_note,
         ),
     }
 
