@@ -82,8 +82,8 @@ def _call(call: ChatCompletionMessageFunctionToolCallParam) -> ToolCall:
         arguments = from_json(call["function"]["arguments"])
     except ValueError:
         # `raise` — вне блока: в цепочке остался бы текст ошибки парсера.
-        arguments = None
-    if arguments is None:
+        arguments = None  # pragma: no mutate — годится любое значение, кроме объекта
+    if not isinstance(arguments, dict):
         raise LLMContractError(INVALID_ARGUMENTS)
     return ToolCall(id=call["id"], name=call["function"]["name"], arguments=arguments)
 
