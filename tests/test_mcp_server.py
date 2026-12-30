@@ -2,6 +2,7 @@
 
 import json
 import logging
+from datetime import UTC, datetime
 from typing import Any
 
 import pytest
@@ -33,6 +34,10 @@ DESCRIPTIONS = {
     "search_knowledge_base": (
         "Search the knowledge base. Returns fragments with chunk_id. For step-by-step fixes set doc_type to runbook. "
         "Leave service out unless you know its exact name: it only narrows the search."
+    ),
+    "add_incident_note": (
+        "Save an action plan as a note on the incident. Changes data. "
+        "Name the title and chunk_id of the sources in the note."
     ),
 }
 
@@ -94,6 +99,11 @@ def test_server_names_itself(site: Site) -> None:
         return client.server_info.name if client.server_info else None
 
     assert site.ask(ask) == "triage"
+
+
+def test_lists_only_three_tools(site: Site) -> None:
+    tools = site.ask(lambda client: client.list_tools()).tools
+    assert {tool.name: tool.description for tool in tools} == DESCRIPTIONS
 
 
 class TestSearchIncidents:
@@ -171,6 +181,7 @@ class TestArguments:
         [
             ("search_incidents", {"query": "pool"}),
             ("search_knowledge_base", {"query": "pool"}),
+            ("add_incident_note", {"incident_id": "i1", "note": "plan"}),
         ],
     )
     def test_unknown_argument(self, site: Site, name: str, arguments: dict[str, Any]) -> None:
@@ -367,6 +378,11 @@ class TestKnowledgeAccess:
         incident = site.created("Pool is empty")
         assert site.report("search_incidents", query="pool")["incidents"][0]["id"] == incident.id
 
+    def test_note_needs_no_services(self, site: Site) -> None:
+        site.access = Access(ACME, None)
+        incident = site.created("Pool is empty")
+        assert site.report("add_incident_note", incident_id=incident.id, note="plan") == {"status": "note added"}
+
 
 class TestInterruption:
     """Сбой источника и баг — `MCPError`, а не ошибка для модели: иначе она придумает ответ без данных."""
@@ -413,8 +429,9 @@ class TestInterruption:
         [
             ("search_knowledge_base", {"query": MARK}),
             ("search_incidents", {"query": MARK}),
+            ("add_incident_note", {"incident_id": MARK, "note": MARK}),
         ],
-        ids=["knowledge", "incidents"],
+        ids=["knowledge", "incidents", "note"],
     )
     @pytest.mark.parametrize("where", ["source", "access"])
     def test_bug(
@@ -447,3 +464,71 @@ class TestInterruption:
         # `from None` лишь прячет исходную ошибку: в `__context__` она осталась бы.
         assert (raised.__cause__, raised.__context__) == (None, None)
         assert leaked_parts((MARK,), "", log, capfd) == []
+
+
+class TestAddIncidentNote:
+    def test_is_listed_as_destructive(self, site: Site) -> None:
+        tool = listed(site, "add_incident_note")
+        assert tool.description == DESCRIPTIONS["add_incident_note"]
+        schema = tool.input_schema
+        schema.pop("title")
+        assert hints(tool) == (False, True, False)
+        assert schema == {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["incident_id", "note"],
+            "properties": {
+                "incident_id": {"type": "string", "title": "Incident Id"},
+                "note": {"type": "string", "minLength": 1, "maxLength": 2000, "title": "Note"},
+            },
+        }
+
+    @pytest.mark.parametrize("closed", [False, True], ids=["open", "closed"])
+    def test_notes_are_kept_in_order(self, site: Site, closed: bool) -> None:
+        texts = ["  Шаг <2> & 3\n", "x", "ж" * 2000]
+        incident, other = site.created("Pool is empty"), site.created("Printer jam")
+        if closed:
+            site.incidents.resolve(ACME, incident.id)
+        for text in texts:
+            assert site.report("add_incident_note", incident_id=incident.id, note=text) == {"status": "note added"}
+        assert self.notes(site, incident) == texts
+        assert self.notes(site, other) == []
+
+    def test_note_is_saved_before_the_answer(self, site: Site) -> None:
+        incident = site.created("Pool is empty")
+        site.repository.save_seconds = 0.05
+
+        async def ask(client: Client) -> tuple[datetime, list[str]]:
+            started = datetime.now(UTC)
+            await client.call_tool("add_incident_note", {"incident_id": incident.id, "note": "plan"})
+            # Здесь, а не после клиента: его закрытие дождалось бы и записи в фоне.
+            return started, self.notes(site, incident)
+
+        started, notes = site.ask(ask)
+        assert notes == ["plan"]
+        stored = site.incidents.get(ACME, incident.id)
+        assert stored is not None
+        assert started <= stored.notes[0].created_at <= datetime.now(UTC)
+
+    def test_failed_save_is_not_hidden_or_repeated(self, site: Site) -> None:
+        incident = site.created("Pool is empty")
+        site.repository.save_error = RuntimeError("disk is full")
+        raised = interruption(site, "add_incident_note", incident_id=incident.id, note="plan")
+        assert raised.code == INTERNAL_ERROR
+        assert site.repository.touched.count("save") == 1
+
+    @pytest.mark.parametrize(
+        ("note", "problem"),
+        [("", "String should have at least 1 character"), ("ж" * 2001, "String should have at most 2000 characters")],
+        ids=["empty", "long"],
+    )
+    def test_invalid_note(self, site: Site, note: str, problem: str) -> None:
+        incident = site.created("Pool is empty")
+        assert site.refusal("add_incident_note", incident_id=incident.id, note=note) == f"invalid arguments: note: {problem}"
+        assert site.repository.touched == []
+
+    @staticmethod
+    def notes(site: Site, incident: Incident) -> list[str]:
+        stored = site.incidents.get(ACME, incident.id)
+        assert stored is not None
+        return [note.text for note in stored.notes]
