@@ -380,17 +380,18 @@
 ### Объекты модуля
 
 - `INVALID_ARGUMENTS = 'invalid tool arguments'`
+- `EMPTY_ANSWER = 'empty answer'`
 
 ### Классы
 
-- **`class ChatAgentModel`** (L29) — Адаптер порта `LLMPort` на модели, на один запуск; `chat` — готовый, breaker — в нём.
+- **`class ChatAgentModel`** (L31) — Адаптер порта `LLMPort` на модели, на один запуск; `chat` — готовый, breaker — в нём.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `ChatAgentModel.__init__` | `__init__(self, chat: ChatModel, incident_id: str) -> None` | — | L35 |
-| `ChatAgentModel.generate` | `generate(self, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]) -> LLMReply` | — | L39 |
+| `ChatAgentModel.__init__` | `__init__(self, chat: ChatModel, incident_id: str) -> None` | — | L37 |
+| `ChatAgentModel.generate` | `generate(self, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]) -> LLMReply` | — | L41 |
 
 ## `triage.infrastructure.llm.answerer` — [src/triage/infrastructure/llm/answerer.py](../src/triage/infrastructure/llm/answerer.py)
 
@@ -516,7 +517,7 @@
 
 - **`class LLMConfigError(Exception)`** (L7) — Окружение меняет запрос SDK в обход `Settings`: адаптер не собирается.
 - **`class LLMUnavailableError(ModelError)`** (L11) — Провайдер не ответил (`openai.APIError`): сеть, таймаут, HTTP-статус (после ретраев SDK, где они положены), обрыв или событие ошибки в стриме; без тела ответа.
-- **`class LLMContractError(ModelError)`** (L15) — Ответ провайдера нарушает контракт: отказ модели, `finish_reason` `length` / `content_filter`, кадр стрима не декодируется или чужой формы, ответ не по схеме и после validation retry, векторы чужой формы или с чужими номерами, негодный ход агента (нет `finish_reason`, аргументы вызова не разобрать, они не объект или содержат `NaN` либо бесконечность); без текста ответа.
+- **`class LLMContractError(ModelError)`** (L15) — Ответ провайдера нарушает контракт: отказ модели, `finish_reason` `length` / `content_filter`, кадр стрима не декодируется или чужой формы, ответ не по схеме и после validation retry, векторы чужой формы или с чужими номерами, негодный ход агента (нет `finish_reason`, нет ни вызовов, ни текста, аргументы вызова не разобрать, они не объект или содержат `NaN` либо бесконечность); без текста ответа.
 
 ## `triage.infrastructure.llm.prompt` — [src/triage/infrastructure/llm/prompt.py](../src/triage/infrastructure/llm/prompt.py)
 

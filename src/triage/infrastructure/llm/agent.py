@@ -24,6 +24,8 @@ from triage.infrastructure.llm.errors import LLMContractError
 
 # Аргументы, которых нельзя ни исполнить, ни показать человеку (спека 07, раздел 4); текста модели в сообщении нет.
 INVALID_ARGUMENTS = "invalid tool arguments"
+# Ни вызовов, ни текста: без проверки сбой провайдера выглядел бы законченным расследованием.
+EMPTY_ANSWER = "empty answer"
 
 
 class ChatAgentModel:
@@ -41,9 +43,12 @@ class ChatAgentModel:
         history = [_message(message) for message in messages]
         functions = [_function(tool) for tool in tools]
         reply = self._chat.turn(self._subject, history, "phase=agent step=1", functions)
+        calls = [_call(call) for call in reply.tool_calls]
+        if not calls and not reply.content.strip():
+            raise LLMContractError(EMPTY_ANSWER)
         return LLMReply(
             content=reply.content,
-            tool_calls=[_call(call) for call in reply.tool_calls],
+            tool_calls=calls,
             total_tokens=0,
         )
 
