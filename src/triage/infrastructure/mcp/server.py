@@ -20,8 +20,13 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from triage.application.service import IncidentService
 from triage.domain.knowledge import (
+    DocType,
     Question,
+    RetrievedChunk,
+    SearchQuery,
+    ServiceName,
     ServiceScope,
+    search_scope,
 )
 from triage.domain.models import Incident, Tenant
 from triage.domain.ports import RetrieverPort
@@ -54,6 +59,13 @@ class _IncidentSearch(_Arguments):
     limit: int = Field(default=5, ge=1, le=10)
 
 
+class _KnowledgeSearch(_Arguments):
+    query: Question
+    service: ServiceName | None = None
+    doc_type: DocType | None = None
+    limit: int = Field(default=3, ge=1, le=10)
+
+
 class _Tool(NamedTuple):
     description: str
     arguments: type[_Arguments]
@@ -63,7 +75,7 @@ class _Tool(NamedTuple):
 
 def build_server(incidents: IncidentService, retriever: RetrieverPort, access_of: AccessOf) -> Server:
     """`access_of` зовётся заново на каждый запрос, который дошёл до сценария: у одного сервера бывают клиенты с разными ключами."""
-    handlers = _Handlers(_tools(incidents), access_of)
+    handlers = _Handlers(_tools(incidents, retriever), access_of)
     return Server(
         "triage",
         on_list_tools=handlers.list_tools,
@@ -99,12 +111,22 @@ class _Handlers:
         return _result(text, is_error=False)
 
 
-def _tools(incidents: IncidentService) -> dict[str, _Tool]:
+def _tools(incidents: IncidentService, retriever: RetrieverPort) -> dict[str, _Tool]:
     """Allowlist: имя не отсюда — неизвестный инструмент."""
 
     def search_incidents(access: Access, arguments: _IncidentSearch) -> dict[str, object]:
         found = incidents.search(access.tenant, IncidentQuery(text=arguments.query, limit=arguments.limit))
         return _found("incidents", [_incident(incident) for incident in found], _NO_INCIDENTS)
+
+    def search_knowledge_base(access: Access, arguments: _KnowledgeSearch) -> dict[str, object]:
+        query = SearchQuery(
+            tenant=access.tenant,
+            services=search_scope(access.services, None),
+            text=arguments.query,
+            doc_type=arguments.doc_type,
+            top_k=arguments.limit,
+        )
+        return {"chunks": [_chunk(chunk) for chunk in retriever.retrieve(query)]}
 
     return {
         "search_incidents": _Tool(
@@ -113,6 +135,13 @@ def _tools(incidents: IncidentService) -> dict[str, _Tool]:
             _IncidentSearch,
             _READS,
             search_incidents,
+        ),
+        "search_knowledge_base": _Tool(
+            "Search the knowledge base. Returns fragments with chunk_id. For step-by-step fixes set doc_type to runbook. "
+            "Leave service out unless you know its exact name: it only narrows the search.",
+            _KnowledgeSearch,
+            _READS,
+            search_knowledge_base,
         ),
     }
 
@@ -154,4 +183,14 @@ def _incident(incident: Incident) -> dict[str, object]:
         "severity": triage.severity if triage else incident.severity,
         "status": incident.status,
         "suggested_actions": triage.suggested_actions if triage else [],
+    }
+
+
+def _chunk(chunk: RetrievedChunk) -> dict[str, object]:
+    return {
+        "chunk_id": chunk.chunk_id,
+        "title": chunk.metadata.title,
+        "section": chunk.metadata.section,
+        "service": chunk.metadata.service,
+        "text": chunk.content,
     }
