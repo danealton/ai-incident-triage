@@ -418,3 +418,17 @@ def test_refusal_breaks_the_run(items: list[dict[str, Any]]) -> None:
     refusal = with_delta(chunk(), refusal=REFUSAL_TEXT)
 
     assert failed(replied([refusal, *items])) == contract("refusal")
+
+
+UNFINISHED = [
+    pytest.param(replied(text_items()[:2]), id="text"),
+    pytest.param(replied(text_items()[:2], tail=b""), id="text-without-done"),
+    pytest.param(replied([*called(GOOD)[:-2], SPENT]), id="call"),
+    pytest.param(replied(called("{")[:-2]), id="cut-call"),
+    pytest.param(replied([]), id="nothing"),
+]
+
+
+@pytest.mark.parametrize("response", UNFINISHED)
+def test_answer_without_finish_reason_breaks_the_run(response: httpx2.Response) -> None:
+    assert failed(response) == contract("no finish_reason")
