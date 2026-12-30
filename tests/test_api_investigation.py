@@ -387,6 +387,53 @@ def test_bug_while_saving_note_is_internal_error(client: TestClient, repository:
     assert result_of_run(client, incident_id).json()["approval"] is None
 
 
+def test_simultaneous_approvals_save_one_note(client: TestClient) -> None:
+    incident_id = created(client)
+    approval_id = planned(client, incident_id)
+
+    with ThreadPoolExecutor(8) as pool:
+        codes = [response.status_code for response in pool.map(lambda _: approve(client, approval_id), range(8))]
+
+    assert sorted(codes) == [200, *[404] * 7]
+    assert notes(client, incident_id) == [PLAN]
+
+
+def test_more_runs_than_threads_finish(client: TestClient, provider: Provider) -> None:
+    """40 — предел потоков `anyio`: все они заняты запусками, а инструментам нужны ещё."""
+    incident_ids = [created(client) for _ in range(45)]
+    meeting = Barrier(40)
+
+    def together(body: Any) -> httpx2.Response:
+        if len(turns(provider)) <= 40 and len(body["messages"]) == 2:
+            meeting.wait(20)
+        return search_then_note(body)
+
+    provider.agent = together
+
+    with ThreadPoolExecutor(45) as pool:
+        runs = [pool.submit(investigate, client, incident_id) for incident_id in incident_ids]
+        bodies = [run.result(30).json() for run in runs]
+
+    assert [body["approval"]["arguments"]["incident_id"] for body in bodies] == incident_ids
+
+
+def test_breaker_is_shared_with_question_and_triage(tmp_path: Path) -> None:
+    provider = Provider()
+    with TestClient(knowledge_app(tmp_path, provider, triager="llm")) as client:
+        incident_id = created(client)
+        provider.agent = lambda _body: error_event_response()
+        for _ in range(3):
+            investigate(client, incident_id)
+        asked = len(provider.calls)
+
+        question = client.post("/knowledge/ask", json={"question": "ERR_POOL_429?"}, headers=bearer("acme-all"))
+        created(client)
+
+    assert question.status_code == 503
+    # Вопрос дошёл до эмбеддингов: у них своего breaker'а нет. Триаж к модели не ходил.
+    assert [kind for kind, _ in provider.calls[asked:]] == ["embed"]
+
+
 MARKERS = ("acme-all", "Secret-Title", "Secret-Query", "Secret-Plan", "Secret-Tool", "Secret-Argument", "Secret-Answer", "Secret-Body", "Secret-Id", "Secret-Note", "ERR_POOL_429")
 
 
