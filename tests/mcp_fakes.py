@@ -3,9 +3,13 @@
 import asyncio
 import json
 import time
-from collections.abc import Awaitable, Callable, Generator
+from collections.abc import Awaitable, Callable, Coroutine, Generator
+from threading import Barrier
 from typing import Any, Self
 
+import anyio
+import anyio.lowlevel
+import anyio.to_thread
 from fakes import ACME
 from mcp import Client
 from mcp.server.context import ServerRequestContext
@@ -58,7 +62,7 @@ class Rater:
 
 
 class Repository(InMemoryIncidentRepository):
-    """`touched` — обращения по порядку; `error` — отказ чтения, `save_error` — записи."""
+    """`touched` — обращения по порядку; `error` — отказ чтения, `save_error` — записи; `meeting` — встреча одновременных чтений."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -66,11 +70,14 @@ class Repository(InMemoryIncidentRepository):
         self.error: Exception | None = None
         self.save_error: Exception | None = None
         self.save_seconds = 0.0
+        self.meeting: Barrier | None = None
 
     def _touch(self, what: str) -> None:
         self.touched.append(what)
         if self.error:
             raise self.error
+        if self.meeting:
+            self.meeting.wait(5)
 
     def get(self, tenant: Tenant, incident_id: str) -> Incident | None:
         self._touch("get")
@@ -128,6 +135,7 @@ class Knowledge:
         self.asked: list[tuple[Tenant, ServiceScope]] = []
         self.chunks: list[RetrievedChunk] | None = None
         self.error: Exception | None = None
+        self.meeting: Barrier | None = None
 
     def retrieve(self, query: SearchQuery) -> list[RetrievedChunk]:
         self.queries.append(query)
@@ -145,6 +153,8 @@ class Knowledge:
     def _answer(self) -> None:
         if self.error:
             raise self.error
+        if self.meeting:
+            self.meeting.wait(5)
 
 
 class Site:
@@ -229,3 +239,24 @@ async def read_stats(client: Client) -> str:
     [content] = (await client.read_resource("kb://stats")).contents
     assert isinstance(content, TextResourceContents)
     return content.text
+
+
+async def when_all_threads_are_busy(
+    started: Callable[[], bool], sources_asked: Callable[[], int], *work: Callable[[], Coroutine[Any, Any, None]]
+) -> None:
+    """Запускает `work` вместе; потоки свободны, только когда `started()`: всё, что до потока, у всех уже позади."""
+    limiter = anyio.to_thread.current_default_thread_limiter()
+    holders = [object() for _ in range(int(limiter.total_tokens))]
+    for holder in holders:
+        limiter.acquire_on_behalf_of_nowait(holder)
+    async with anyio.create_task_group() as group:
+        for task in work:
+            group.start_soon(task)
+        with anyio.fail_after(5):
+            while not started():
+                await anyio.lowlevel.checkpoint()
+        # Сценарий в другом пуле ждать не стал бы, и гонки в тесте не было бы.
+        await anyio.sleep(0.05)
+        assert sources_asked() == 0
+        for holder in holders:
+            limiter.release_on_behalf_of(holder)

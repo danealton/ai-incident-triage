@@ -10,7 +10,7 @@ from fakes import ACME, GLOBEX, ModelDown
 from leaks import leaked_parts
 from mcp import Client
 from mcp.shared.exceptions import MCPError
-from mcp_fakes import ACTIONS, Site, chunk, rated, text_of
+from mcp_fakes import ACTIONS, Site, chunk, rated, read_stats, text_of
 from mcp_types import INTERNAL_ERROR, INVALID_PARAMS, Tool
 from pydantic import ValidationError
 
@@ -239,6 +239,10 @@ class TestArguments:
             ("search_incidents", {"query": [MARK]}),
             ("search_incidents", {"query": "pool", "limit": MARK}),
             (MARK, {}),
+            ("search_knowledge_base", {"query": "pool", "service": f"{MARK}!"}),
+            ("search_knowledge_base", {"query": "pool", "doc_type": MARK}),
+            ("add_incident_note", {"incident_id": [MARK], "note": "plan"}),
+            ("add_incident_note", {"incident_id": "i1", "note": MARK * 300}),
         ],
     )
     def test_does_not_repeat_what_was_sent(
@@ -457,6 +461,16 @@ class TestInterruption:
         assert site.sources_asked == (0 if where == "access" else 1)
         self.check_only_class_is_seen(raised, error, log, capfd)
 
+    def test_next_call_succeeds(self, site: Site) -> None:
+        async def ask(client: Client) -> str:
+            site.knowledge.error = KnowledgeUnavailableError("gone")
+            with pytest.raises(MCPError):
+                await client.call_tool("search_knowledge_base", {"query": "pool"})
+            site.knowledge.error = None
+            return str((await client.call_tool("search_knowledge_base", {"query": "pool"})).content)
+
+        assert "acme/*" in site.ask(ask)
+
     @staticmethod
     def check_only_class_is_seen(
         raised: MCPError, error: Exception, log: pytest.LogCaptureFixture, capfd: pytest.CaptureFixture[str]
@@ -591,3 +605,24 @@ class TestStats:
         assert (site.access_calls, site.sources_asked) == (0, 0)
         assert served(log) == []
         assert leaked_parts((MARK,), "", log, capfd) == []
+
+
+def test_answers_are_not_logged(site: Site, log: pytest.LogCaptureFixture, capfd: pytest.CaptureFixture[str]) -> None:
+    site.stored(rated(MARK, Severity.LOW, Severity.LOW, [f"Restart {MARK}"], title=f"Pool {MARK}"))
+    site.stored(Incident(id=f"{MARK}-new", tenant=ACME, title="Printer", description="d"))
+    site.knowledge.chunks = [chunk(MARK, f"Restart {MARK}")]
+
+    async def ask(client: Client) -> list[bool | None]:
+        await read_stats(client)
+        calls: list[tuple[str, dict[str, Any]]] = [
+            ("search_incidents", {"query": MARK}),
+            ("search_knowledge_base", {"query": MARK}),
+            ("add_incident_note", {"incident_id": MARK, "note": MARK}),
+            ("add_incident_note", {"incident_id": f"{MARK}-gone", "note": MARK}),
+            ("add_incident_note", {"incident_id": f"{MARK}-new", "note": MARK}),
+        ]
+        return [(await client.call_tool(name, arguments)).is_error for name, arguments in calls]
+
+    assert site.ask(ask) == [False, False, False, True, True]
+    assert served(log) == []
+    assert leaked_parts((MARK,), "", log, capfd) == []
