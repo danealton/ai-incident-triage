@@ -5,7 +5,7 @@
 | Модуль | Назначение | Импортирует | Используется в | Тесты |
 | :--- | :--- | :--- | :--- | :--- |
 | [`triage`](../src/triage/__init__.py) | Пакет сервиса триажа; `main()` — запуск uvicorn (CLI `triage`). | — | — | — |
-| [`triage.application`](../src/triage/application/__init__.py) | Приложение: сценарии инцидентов и вопроса к базе знаний поверх доменных портов. | — | — | — |
+| [`triage.application`](../src/triage/application/__init__.py) | Приложение: сценарии инцидентов, вопроса к базе знаний и расследования агентом поверх доменных портов. | — | — | — |
 | [`triage.application.agent`](../src/triage/application/agent.py) | Агент: цикл запросов к модели с инструментами. | `triage.domain.agent`, `triage.domain.ports` | `triage.application.investigation` | `test_agent_runner.py`, `test_llm_agent.py`, `test_mcp_client_adapter.py` |
 | [`triage.application.investigation`](../src/triage/application/investigation.py) | Расследование инцидента: запуск агента, последний результат, одобрение ожидающего вызова. | `triage.application.agent`, `triage.application.service`, `triage.domain.agent`, `triage.domain.errors`, `triage.domain.knowledge`, `triage.domain.models`, `triage.domain.ports` | `triage.main` | `investigation_fakes.py`, `test_investigation.py`, `test_investigation_approval.py` |
 | [`triage.application.knowledge`](../src/triage/application/knowledge.py) | Вопрос к базе знаний: доступ, поиск, ответ модели и проверка его цитат. | `triage.domain.errors`, `triage.domain.knowledge`, `triage.domain.models`, `triage.domain.ports` | `triage.main` | `test_api_knowledge_isolation.py`, `test_knowledge_service.py` |

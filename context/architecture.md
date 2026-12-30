@@ -10,7 +10,8 @@
 зависимости идут только вниз, к домену. Решение и отвергнутые
 альтернативы — [ADR-0001](../docs/adr/0001-architecture-and-ai-boundary.md),
 LLM-адаптер — [ADR-0002](../docs/adr/0002-llm-adapter.md), база знаний —
-[ADR-0004](../docs/adr/0004-knowledge-base.md).
+[ADR-0004](../docs/adr/0004-knowledge-base.md), агент и MCP —
+[ADR-0005](../docs/adr/0005-agent-and-mcp.md).
 
 ```mermaid
 graph TD
@@ -23,10 +24,10 @@ graph TD
 
 | Слой | Модули | Ответственность |
 | --- | --- | --- |
-| Вход | `src/triage/main.py` | маршруты, запись ключа запроса (`get_api_key`, без ключа — `401`) и его тенант (`get_tenant`), доступ ключа к базе знаний (`get_knowledge_access`), коды ответов (`403`, `404`, `409`, `422` от pydantic через свой обработчик, `503` у базы знаний); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
-| Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama), `LLMAnswerer` (`llm/answerer.py`, ответ базы знаний с цитатами; `ChatModel` получает готовым, как `LLMTriager`), `NomicEmbeddings` (`llm/embeddings.py`, эмбеддинги базы знаний — свой адрес, без ключа); база знаний (`retrieval/`): чтение и нарезка корпуса, индекс SQLite на тенанта, поиск `SqliteHybridRetriever` (`retriever.py`); поиск записи по API-ключу (`auth.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
-| Приложение | `src/triage/application/` | `IncidentService` (`service.py`): сценарии `create`, `create_stream`, `get`, `list`, `resolve`; `KnowledgeService` (`knowledge.py`): `ask` — доступ, поиск, ответ модели, повторная проверка цитат; `create_app` собирает его, если хотя бы у одного ключа есть `services` |
-| Домен | `src/triage/domain/` | сущности и DTO (`models.py`), вопрос к базе знаний, найденные чанки, ответ и правило цитат (`knowledge.py`), события хода триажа (`events.py`), правила переходов (`lifecycle.py`), реестр владельцев (`owners.py`), порты (`ports.py`), ошибки (`errors.py`) |
+| Вход | `src/triage/main.py` | маршруты, запись ключа запроса (`get_api_key`, без ключа — `401`) и его тенант (`get_tenant`), доступ ключа к базе знаний (`get_knowledge_access`), коды ответов (`403`, `404`, `409`, `422` от pydantic через свой обработчик, `503` у базы знаний и расследования); `/mcp` — обычный маршрут, ответ в нём пишет приложение протокола (`McpResponse`); лимит тела `FastAPI(max_body_size=...)` (`413`); сборка приложения (`create_app`, `app_from_env`, `get_service`) |
+| Инфраструктура | `src/triage/infrastructure/` | адаптеры портов: `InMemoryIncidentRepository` (`memory.py`), `HeuristicTriager` (`heuristic.py`), `LLMTriager` (`llm/`, OpenAI-compatible SDK — облако или Ollama), `LLMAnswerer` (`llm/answerer.py`, ответ базы знаний с цитатами; `ChatModel` получает готовым, как `LLMTriager`), `ChatAgentModel` (`llm/agent.py`, ход агента), `NomicEmbeddings` (`llm/embeddings.py`, эмбеддинги базы знаний — свой адрес, без ключа); MCP (`mcp/`): сервер с инструментами и ресурсом (`server.py`), HTTP без сессий (`http.py`), клиент в памяти для агента `McpToolExecutorAdapter` (`client_adapter.py`); база знаний (`retrieval/`): чтение и нарезка корпуса, индекс SQLite на тенанта, поиск `SqliteHybridRetriever` (`retriever.py`); поиск записи по API-ключу (`auth.py`); настройки (`config.py`, `TRIAGE_*` из окружения и `.env`) |
+| Приложение | `src/triage/application/` | `IncidentService` (`service.py`): сценарии `create`, `create_stream`, `get`, `list`, `search` (похожие по словам), `resolve`, `add_note`; `KnowledgeService` (`knowledge.py`): `ask` — доступ, поиск, ответ модели, повторная проверка цитат; `create_app` собирает его, если хотя бы у одного ключа есть `services`; `AgentRunner` (`agent.py`): цикл агента с пределами и остановкой перед мутацией; `InvestigationService` (`investigation.py`): `investigate`, `latest`, `approve`, последние результаты и ожидающие вызовы — в памяти |
+| Домен | `src/triage/domain/` | сущности и DTO (`models.py`), вопрос к базе знаний, найденные чанки, ответ и правило цитат (`knowledge.py`), события хода триажа (`events.py`), инструменты, сообщения и итог агента (`agent.py`), правила переходов и заметок (`lifecycle.py`), правило похожих инцидентов (`similarity.py`), реестр владельцев (`owners.py`), порты (`ports.py`), ошибки (`errors.py`) |
 
 Контракт ядра — [спека](../docs/specs/01-core-module.md).
 
@@ -52,7 +53,8 @@ graph TD
   (контракт `import-linter`).
 - `IncidentRepository` — `get` и `list` по тенанту, `save` (вставка или
   замена по тенанту и `id`), без правил жизненного цикла.
-- `RetrieverPort` — `retrieve(query)`: до `top_k` чанков тенанта, лучшие первыми. Адаптер `SqliteHybridRetriever`: два
+- `RetrieverPort` — `retrieve(query)`: до `top_k` чанков тенанта, лучшие первыми; `stats(tenant, services)`: числа документов и чанков
+  по сервисам области, `shared` — отдельной строкой. Адаптер `SqliteHybridRetriever`: два
   канала, векторы и слова (FTS5), сливает RRF. Метка файла (тенант, модель, формат) сверяется на каждом запросе и до
   обращения к провайдеру эмбеддингов; оба канала читают одно соединение. При старте `create_app` открывает индексы и сверяет метки
   тенантов, у чьих ключей есть `services`: негоден — сервис не стартует, а испортился после старта — `503` или `500` на запросе (ниже). Индексы собирает
@@ -60,11 +62,19 @@ graph TD
 - `EmbeddingPort` — векторы документов и вопроса; `model` — модель вместе с префиксом документа. Адаптер —
   `NomicEmbeddings`; в тестах — `FakeEmbeddings`.
 - `AnswererPort` — `answer(question, chunks)`: ответ с цитатами по найденным чанкам. Адаптер — `LLMAnswerer`; `ChatModel`
-  у него с триажем один на приложение, поэтому и серия отказов breaker'а общая: отказы на инцидентах закрывают чат и вопросам, и наоборот.
+  у него с триажем и агентом один на приложение, поэтому и серия отказов breaker'а общая: отказы на инцидентах закрывают чат и вопросам, и наоборот.
+- `LLMPort` — `generate(messages, tools)`: следующий ход модели агента, вызовы или готовый ответ. Адаптер `ChatAgentModel` — на один
+  запуск, поверх `ChatModel.turn`: законченный ответ без схемы и без повтора. Перед каждым ходом — `admit()`. Обрезанный или пустой ответ и негодные
+  аргументы вызова — `LLMContractError`; нет `usage` — верхняя оценка токенов (спека 07, раздел 4).
+- `ToolExecutorPort` — `list_tools()`, `execute(name, arguments)`: ошибка, которую модель может исправить, — в результате, недоступный
+  источник — `ToolUnavailableError`. Адаптер `McpToolExecutorAdapter` ходит к MCP-серверу в памяти; на каждый запрос — свой клиент и свой цикл
+  событий, поэтому звать его можно только из потока без цикла. Мутирующим он считает любой инструмент без явного `readOnlyHint=True` или с `destructiveHint=True`.
 
 Сборка — фабрика `create_app(settings, llm_http_client=None)`: своё
-приложение, сервис, репозиторий и ключи на каждый вызов; сервисы инцидентов и базы знаний, ключи — в `app.state`;
+приложение, сервис, репозиторий и ключи на каждый вызов; сервисы инцидентов, базы знаний и расследований, MCP-сервер, ключи — в `app.state`;
 `ChatModel` — один, собирается только при `TRIAGER=llm` или ключах с `services`;
+MCP-сервер для агента собирается на каждый запуск и одобрение, с доступом ключа; сервер для `/mcp` — один, доступ берёт из запроса, а менеджер
+протокола живёт в `lifespan` приложения;
 `llm_http_client` — шов для тестов (фейк транспорта `httpx2.MockTransport`). Импорт модулей
 окружение не читает: `uvicorn --factory triage.main:app_from_env`
 собирает `Settings()` при запуске (`make dev`). Эндпоинты (`APIRouter`)
@@ -83,6 +93,8 @@ graph TD
 `resolve` переводит её в `409`. `IncidentService.resolve` по неизвестному
 или чужому `id` → `IncidentNotFoundError`, эндпоинт отдаёт `404`. Переход не мутирует
 инцидент — возвращает копию, сервис сохраняет её в репозиторий.
+`lifecycle.add_note` добавляет заметку, статуса не меняет: до конца триажа (`triage` пуст) — `InvalidTransitionError`, у закрытого
+инцидента — можно. По HTTP отдельного эндпоинта у заметки нет: её пишут одобрение и инструмент MCP.
 `complete_triage` сверяет `result.incident_id` с `id` инцидента (LLM05):
 расхождение → `TriageMismatchError`, инцидент не меняется.
 
@@ -130,9 +142,31 @@ graph TD
 текстом ошибки; эвристического ответа, в отличие от триажа, нет. Breaker открыт — тоже `503`, эмбеддинг запрошен, чат нет. Другие исключения (испорченный индекс,
 `UngroundedAnswerError`) — `500`.
 
+## Путь запроса `POST /incidents/{id}/investigate`
+
+1. Ключ, затем `get_knowledge_access`: нет `services` → `403`.
+2. `InvestigationService.investigate`: инцидента нет или он чужой → `404`, триаж не закончен → `409`; модель не вызывается.
+3. `AgentRunner`: запрос к модели → чтения через MCP → следующий запрос. Останавливают готовый ответ, мутирующий вызов, шесть ответов модели, 20 000
+   токенов, третий одинаковый вызов подряд.
+4. Ожидающий вызов проверяется до показа: только `add_incident_note` этому инциденту с годным текстом, иначе — `ModelError`.
+5. Результат заменяет прежний — по тенанту, области `services` и инциденту; ответ — `200 Investigation`, у `awaiting_approval` — с `approval`.
+
+`ModelError` и `ToolUnavailableError` → `503` и `WARNING`, прежний результат цел. Прочесть его снова — `GET /incidents/{id}/investigation`.
+
+## Путь запроса `POST /approvals/{id}`
+
+Вызов гасится под `Lock`, затем исполняется через такой же MCP-сервер, собранный с доступом ключа: `200 Incident` с заметкой. Нет такого, уже исполнен, заменён или у ключа другая
+область → `404`; инструмент отказал → `409`; другой сбой → `500`, и заметка могла записаться. Вызов не возвращается ни в одном случае.
+
+## Путь запроса `POST /mcp`
+
+Ключ (`401`), затем доступ — в `scope` запроса, тело читает приложение протокола. Инструменты — `search_incidents`, `search_knowledge_base`,
+`add_incident_note`, ресурс — `kb://stats`. Отказ, который можно исправить, — `isError` с подсказкой; недоступный источник и баг — ошибки протокола с
+разными кодами, в логе — только класс. Мутация исполняется сразу, без одобрения.
+
 ## Ограничения текущего состояния
 
-- Репозиторий in-memory: данные живут до рестарта процесса, один процесс uvicorn.
+- Репозиторий, результаты расследований и ожидающие вызовы — in-memory: данные живут до рестарта процесса, один процесс uvicorn.
 - Триаж синхронный внутри запроса; пока он идёт, параллельный `GET /incidents` видит инцидент в `triaging`.
 - Баг триажёра (исключение не `ModelError`) или чужой `incident_id`
   оставляют инцидент в `triaging` без пути повторить триаж.

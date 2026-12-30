@@ -43,7 +43,9 @@
   повторный запрос — тоже после `try`: `ValidationError` хранит ответ модели.
 - Исключение из правила «запись — после `try`»: отмена вызова (`except GeneratorExit`) — закрытый генератор после
   `try` не продолжится; данных провайдера в исключении нет.
-- Широкий `except Exception` / `BaseException` запрещает `ruff` (`BLE`). Узкий `except`
+- Широкий `except Exception` / `BaseException` запрещает `ruff` (`BLE`). Единственное исключение — `# noqa: BLE001` в
+  `infrastructure/mcp/server.py`, согласие человека 2026-12-29: запрос всё равно падает (`MCPError`), а без перехвата SDK `mcp` пишет в лог
+  текст исключения. На другие места оно не распространяется. Узкий `except`
   (например, `ValueError`) вокруг чтения стрима или разбора ответа `BLE` не ловит. Битый кадр переводит `_frames` в
   `llm/chat.py`: `ValueError` и `RecursionError` ловятся только вокруг чтения SDK, такая же ошибка нашего кода и потребителя
   выходит собой. Что под перехват не попала проверка кадра (`_readable`), тесты не видят — держится на ревью.
@@ -76,7 +78,7 @@
 ## Тесты
 
 - `tests/`, pytest; HTTP — через `fastapi.testclient.TestClient`.
-- Швы: HTTP (`TestClient`), публичные методы `IncidentService` и `KnowledgeService`, функции
+- Швы: HTTP (`TestClient`), публичные методы `IncidentService`, `KnowledgeService`, `InvestigationService` и `AgentRunner`, MCP-сервер через клиента, функции
   `triage.domain.lifecycle`, реестр `triage.domain.owners`, адаптеры портов (`HeuristicTriager`);
   внутренности модулей тесты не трогают. Вместо моков — fake-реализации
   портов из `tests/fakes.py`.
