@@ -29,9 +29,7 @@ class ChatAgentModel:
     def generate(self, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]) -> LLMReply:
         """Следующий ход модели; `tools` непуст. Повтора нет."""
         history = [_message(message) for message in messages]
-        functions: list[ChatCompletionFunctionToolParam] = [
-            {"type": "function", "function": {"name": tool.name}} for tool in tools
-        ]
+        functions = [_function(tool) for tool in tools]
         reply = self._chat.turn(self._subject, history, "phase=agent step=1", functions)
         return LLMReply(
             content=reply.content,
@@ -44,3 +42,11 @@ def _message(message: AgentMessage) -> ChatCompletionMessageParam:
     if isinstance(message, SystemMessage):
         return {"role": "system", "content": message.content}
     return {"role": "user", "content": message.content}
+
+
+def _function(tool: ToolSpec) -> ChatCompletionFunctionToolParam:
+    """Без `is_destructive`: остановка перед мутацией — правило кода, а не подсказка модели."""
+    return {
+        "type": "function",
+        "function": {"name": tool.name, "description": tool.description, "parameters": tool.parameters},
+    }
