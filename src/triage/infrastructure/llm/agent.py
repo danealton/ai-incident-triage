@@ -52,7 +52,7 @@ def _message(message: AgentMessage) -> ChatCompletionMessageParam:
                 "role": "assistant",
                 "content": message.content,
                 "tool_calls": [
-                    {"id": call.id, "type": "function", "function": {"name": call.name, "arguments": json.dumps(call.arguments)}}
+                    {"id": call.id, "type": "function", "function": {"name": call.name, "arguments": _json(call.arguments)}}
                     for call in message.tool_calls
                 ],
             }
@@ -66,3 +66,11 @@ def _function(tool: ToolSpec) -> ChatCompletionFunctionToolParam:
         "type": "function",
         "function": {"name": tool.name, "description": tool.description, "parameters": tool.parameters},
     }
+
+
+def _json(value: object) -> str:
+    return json.dumps(
+        value,
+        # Кириллица с экранированием заняла бы шесть символов на букву.
+        ensure_ascii=False,  # pragma: no mutate — None ложно, как False
+    )
