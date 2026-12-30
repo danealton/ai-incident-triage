@@ -431,24 +431,24 @@
 
 ### Классы
 
-- **`class Reply(NamedTuple)`** (L101) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
+- **`class Reply(NamedTuple)`** (L105) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
   - `content: str`
   - `refusal: str`
   - `finish_reason: str | None`
   - `usage: _Usage | None`
   - `tool_calls: list[ChatCompletionMessageFunctionToolCallParam]`
-- **`class Rejected(NamedTuple)`** (L111) — Ответ по схеме, но негодный: `feedback` — текст ошибок для модели.
+- **`class Rejected(NamedTuple)`** (L115) — Ответ по схеме, но негодный: `feedback` — текст ошибок для модели.
   - `feedback: str`
-- **`class ChatModel`** (L117) — Вызовы модели, breaker — один на экземпляр; `http_client` и `clock` — швы для тестов.
+- **`class ChatModel`** (L121) — Вызовы модели, breaker — один на экземпляр; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `ChatModel.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L123 |
-| `ChatModel.admit` | `admit(self, subject: str) -> None` | — | L138 |
-| `ChatModel.answer` | `answer(self, subject: str, messages: list[ChatCompletionMessageParam], response_format: ResponseFormatJSONSchema, parse: Callable[[str], Parsed], accept: Callable[[Parsed], Result \| Rejected]) -> Generator[Delta, None, Result]` | — | L144 |
-| `ChatModel.request` | `request(self, subject: str, messages: list[ChatCompletionMessageParam], step: str, *, tools: list[ChatCompletionFunctionToolParam] \| openai.Omit=openai.omit, response_format: ResponseFormatJSONSchema \| openai.Omit=openai.omit) -> Generator[Delta, None, Reply]` | — | L183 |
+| `ChatModel.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L127 |
+| `ChatModel.admit` | `admit(self, subject: str) -> None` | — | L142 |
+| `ChatModel.answer` | `answer(self, subject: str, messages: list[ChatCompletionMessageParam], response_format: ResponseFormatJSONSchema, parse: Callable[[str], Parsed], accept: Callable[[Parsed], Result \| Rejected]) -> Generator[Delta, None, Result]` | — | L148 |
+| `ChatModel.request` | `request(self, subject: str, messages: list[ChatCompletionMessageParam], step: str, *, tools: list[ChatCompletionFunctionToolParam] \| openai.Omit=openai.omit, response_format: ResponseFormatJSONSchema \| openai.Omit=openai.omit) -> Generator[Delta, None, Reply]` | — | L187 |
 
 ## `triage.infrastructure.llm.client` — [src/triage/infrastructure/llm/client.py](../src/triage/infrastructure/llm/client.py)
 

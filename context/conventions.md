@@ -44,8 +44,9 @@
 - Исключение из правила «запись — после `try`»: отмена вызова (`except GeneratorExit`) — закрытый генератор после
   `try` не продолжится; данных провайдера в исключении нет.
 - Широкий `except Exception` / `BaseException` запрещает `ruff` (`BLE`). Узкий `except`
-  (например, `ValueError`) вокруг чтения стрима или разбора ответа `BLE` не ловит: перехват битого кадра —
-  ровно `(json.JSONDecodeError, UnicodeDecodeError)`, замена на `ValueError` тесты не роняет — держится на ревью.
+  (например, `ValueError`) вокруг чтения стрима или разбора ответа `BLE` не ловит. Битый кадр переводит `_frames` в
+  `llm/chat.py`: `JSONDecodeError` и `UnicodeDecodeError` ловятся только вокруг чтения SDK, такая же ошибка нашего кода и потребителя
+  выходит собой. Что под перехват не попала проверка кадра (`_readable`), тесты не видят — держится на ревью.
 - `LLMConfigError` — в окружении переменная, которой SDK `openai` сам меняет
   запрос (`OPENAI_CUSTOM_HEADERS`, `OPENAI_ORG_ID`, `OPENAI_PROJECT_ID`):
   клиент SDK не собирается, сервис с `TRIAGER=llm` или полем `services` в ключах не стартует. Не

@@ -94,6 +94,10 @@ class _Frame(BaseModel):
     usage: _Usage | None = None
 
 
+class _BrokenFrame(Exception):
+    """Кадр, который SDK не разобрал: сигнал чтения стрима вызову модели, без исключения SDK и кадра."""
+
+
 class _ForeignFrame(Exception):
     """Кадр чужой формы: сигнал чтения стрима вызову модели, без ValidationError и значения кадра."""
 
@@ -222,7 +226,7 @@ class ChatModel:
             # Базовый APIError, а не три класса спеки: событие ошибки посреди стрима — голый APIError.
             adapter_error = unavailable(error)
             self._breaker.failed()
-        except (json.JSONDecodeError, UnicodeDecodeError):
+        except _BrokenFrame:
             # Стрим не дочитан — не ответ; не openai.APIError — не отказ: breaker не меняется (спека 04, раздел 2.4).
             adapter_error = LLMContractError(BROKEN_FRAME)
         except _ForeignFrame:
@@ -265,6 +269,18 @@ class ChatModel:
         return round((self._clock() - start) * 1000)
 
 
+def _frames(stream: openai.Stream[ChatCompletionChunk]) -> Generator[ChatCompletionChunk]:
+    """Кадры стрима. SDK разбирает кадр голым `json.loads`: битый JSON — `JSONDecodeError`, байты не из UTF-8 —
+    `UnicodeDecodeError`. В `try` — только чтение SDK: ошибка нашего кода — баг."""
+    try:
+        yield from stream
+        return
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        # Сигнал — вне блока: в `__context__` осталось бы исключение SDK с кадром.
+        pass
+    raise _BrokenFrame
+
+
 def _read_stream(
     stream: openai.Stream[ChatCompletionChunk], *, shows_summary: bool
 ) -> Generator[Delta, None, Reply]:
@@ -276,7 +292,7 @@ def _read_stream(
     usage: _Usage | None = None
     calls: dict[int, ChatCompletionMessageFunctionToolCallParam] = {}
     # Обрыв стрима, событие ошибки в нём и битый кадр SDK бросает здесь, при чтении.
-    for chunk in stream:
+    for chunk in _frames(stream):
         # usage и finish_reason — последнего чанка (с choices — для finish_reason): так их шлют
         # Ollama и OpenAI; последний ненулевой тестом не отличить (журнал, цикл 4a2).
         usage, choice = _readable(chunk)
