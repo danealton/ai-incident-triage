@@ -526,3 +526,22 @@ def test_three_failures_stop_requests_for_thirty_seconds() -> None:
     after = outcome(model)
 
     assert (first, waiting, after) == ([FAILED, FAILED, FAILED, REJECTED], (REJECTED, 3), "ok")
+
+
+ANSWERED = [
+    pytest.param(text_items(), "ok", id="text"),
+    pytest.param(called(GOOD), "ok", id="call"),
+    pytest.param([with_delta(chunk(), refusal=REFUSAL_TEXT), *text_items()], "refusal", id="refusal"),
+    pytest.param(called(GOOD, reason="length"), "finish_reason length", id="length"),
+    pytest.param(called("{"), INVALID, id="invalid-arguments"),
+    pytest.param(text_items(""), "empty answer", id="empty"),
+    pytest.param(text_items()[:2], "no finish_reason", id="unfinished"),
+]
+
+
+@pytest.mark.parametrize(("items", "result"), ANSWERED)
+def test_any_answer_starts_the_count_of_failures_again(items: list[dict[str, Any]], result: str) -> None:
+    fails = [error_event_response() for _ in range(5)]
+    model = agent(fake_of(*fails[:2], replied(items), *fails[2:]), FakeClock())
+
+    assert [outcome(model) for _ in range(7)] == [FAILED, FAILED, result, FAILED, FAILED, FAILED, REJECTED]
