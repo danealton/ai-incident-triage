@@ -1,14 +1,17 @@
 """MCP-сервер через клиента в памяти: инструменты, отказы, прерывание, ресурс (спека 07, раздел 3)."""
 
+import json
 
 import pytest
 from fakes import ACME, GLOBEX
 from mcp import Client
-from mcp_fakes import Site, text_of
+from mcp_fakes import ACTIONS, Site, rated, text_of
 from mcp_types import Tool
 
+from triage.domain.models import Incident, IncidentStatus, Severity
 from triage.infrastructure.mcp.server import Access
 
+MARK = "Zq7marker"
 # Эти тексты проверены с живой моделью: с короткими она передавала неверные аргументы.
 DESCRIPTIONS = {
     "search_incidents": (
@@ -59,6 +62,30 @@ class TestSearchIncidents:
             (two.id, "Pool timeout in checkout", "triaged"),
             (one.id, "Pool is empty", "resolved"),
         ]
+
+    def test_shows_triage_of_each(self, site: Site) -> None:
+        steps = [f"Step {number}" for number in range(5)]
+        site.stored(rated("i1", Severity.HIGH, Severity.LOW, steps)).stored(rated("i2", Severity.LOW, Severity.MEDIUM, ["Wait"]))
+        found = site.report("search_incidents", query="pool")["incidents"]
+        assert [(item["severity"], item["suggested_actions"]) for item in found] == [("medium", ["Wait"]), ("low", steps)]
+
+    def test_without_triage_shows_reported_severity(self, site: Site) -> None:
+        site.stored(
+            Incident(id="i1", tenant=ACME, title="Pool", description="d", severity=Severity.HIGH, status=IncidentStatus.TRIAGING)
+        )
+        [item] = site.report("search_incidents", query="pool")["incidents"]
+        assert (item["severity"], item["status"], item["suggested_actions"]) == ("high", "triaging", [])
+
+    def test_shows_nothing_else(self, site: Site) -> None:
+        site.created("Пул <исчерпан> & закрыт", description=f"pool {MARK}")
+        result = site.call("search_incidents", {"query": "pool"})
+        text = text_of(result)
+        assert MARK not in str(result)
+        assert "Пул <исчерпан> & закрыт" in text
+        assert ACTIONS[1] in text
+        [item] = json.loads(text)["incidents"]
+        assert item.keys() == {"id", "title", "severity", "status", "suggested_actions"}
+        assert json.loads(text).keys() == {"incidents"}
 
     def test_sees_an_incident_created_later(self, site: Site) -> None:
         async def ask(client: Client) -> list[bool]:
