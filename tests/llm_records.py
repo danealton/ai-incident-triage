@@ -4,13 +4,15 @@ import logging
 import re
 
 # Закрытый список (спека 2.3): ключи каждого вида записи в порядке вывода; всё не названное запрещено.
-# Вид и фаза: у фазы инструментов — номер раунда, у ответа — номер попытки; у `rejected` вызова нет — нет и фазы.
+# Вид и фаза: у фазы инструментов — номер раунда, у ответа — номер попытки, у агента — номер шага; у `rejected` вызова нет — нет и фазы.
 CALLED = ("finish_reason", "latency_ms", "input_tokens", "output_tokens")
 KEYS: dict[tuple[str, str | None], tuple[str, ...]] = {
     ("llm call", "tools"): ("incident_id", "model", "phase", "round", *CALLED),
     ("llm call", "answer"): ("incident_id", "model", "phase", "attempt", *CALLED),
+    ("llm call", "agent"): ("incident_id", "model", "phase", "step", *CALLED),
     ("llm call failed", "tools"): ("incident_id", "model", "phase", "round", "error", "latency_ms"),
     ("llm call failed", "answer"): ("incident_id", "model", "phase", "attempt", "error", "latency_ms"),
+    ("llm call failed", "agent"): ("incident_id", "model", "phase", "step", "error", "latency_ms"),
     ("llm call rejected", None): ("incident_id", "model", "error"),
 }
 # Вид — текст до первого `key=`; значение — до следующего ` key=`: в `error` бывают пробелы.
@@ -27,7 +29,7 @@ def fields(message: str) -> tuple[str, dict[str, str]]:
     pairs = PAIR.findall(record["pairs"])
     keys = tuple(key for key, _ in pairs)
     expected = KEYS.get((kind, dict(pairs).get("phase")))
-    if expected and keys[:1] == ("chunk_ids",) and "round" not in expected:
+    if expected and keys[:1] == ("chunk_ids",) and not {"round", "step"} & set(expected):
         # Вызов для базы знаний (спека 06, раздел 8): те же поля, но вместо инцидента — фрагменты; инструментов нет.
         expected = ("chunk_ids", *expected[1:])
     if keys != expected:

@@ -375,6 +375,19 @@
 
 ## `triage.infrastructure.llm` — [src/triage/infrastructure/llm/__init__.py](../src/triage/infrastructure/llm/__init__.py)
 
+## `triage.infrastructure.llm.agent` — [src/triage/infrastructure/llm/agent.py](../src/triage/infrastructure/llm/agent.py)
+
+### Классы
+
+- **`class ChatAgentModel`** (L9) — Адаптер порта `LLMPort` на модели, на один запуск; `chat` — готовый, breaker — в нём.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `ChatAgentModel.__init__` | `__init__(self, chat: ChatModel, incident_id: str) -> None` | — | L15 |
+| `ChatAgentModel.generate` | `generate(self, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]) -> LLMReply` | — | L18 |
+
 ## `triage.infrastructure.llm.answerer` — [src/triage/infrastructure/llm/answerer.py](../src/triage/infrastructure/llm/answerer.py)
 
 ### Объекты модуля

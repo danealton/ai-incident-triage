@@ -1,0 +1,125 @@
+"""`ChatAgentModel` (спека 07, раздел 4): запрос агента, разбор ответа, негодные ответы, токены, breaker, запись о вызове."""
+
+import json
+from collections.abc import Callable, Sequence
+from typing import Any
+
+import httpx2
+import pytest
+from apps import ExplicitSettings
+from llm_fakes import (
+    DONE,
+    SSE,
+    ReplayLLM,
+    call_part,
+    calling,
+    chunk,
+    sse_events,
+)
+
+from triage.domain.agent import (
+    AgentMessage,
+    LLMReply,
+    SystemMessage,
+    ToolSpec,
+    UserMessage,
+)
+from triage.domain.errors import ModelError
+from triage.infrastructure.llm.agent import ChatAgentModel
+from triage.infrastructure.llm.chat import ChatModel
+from triage.infrastructure.llm.errors import LLMContractError
+
+TASK: list[AgentMessage] = [
+    SystemMessage(content="Investigate <one> incident."),
+    UserMessage(content="  Не проходит оплата & вход  "),
+]
+SEARCH = ToolSpec(
+    name="search",
+    description="Поиск по словам",
+    parameters={"type": "object", "properties": {"query": {"type": "string"}}, "required": ["query"]},
+    is_destructive=False,
+)
+ERASE = ToolSpec(name="erase", description="", parameters={"type": "object", "properties": {}}, is_destructive=True)
+FINAL = "  Перезапустить пул.\n"
+
+
+def usage(**fields: Any) -> dict[str, Any]:
+    """Последний чанк с `usage`: только названные поля."""
+    return {**chunk(), "choices": [], "usage": fields}
+
+
+SPENT = usage(prompt_tokens=300, completion_tokens=40, total_tokens=9999)
+
+
+def text_items(text: str = FINAL) -> list[dict[str, Any]]:
+    return [chunk(role="assistant"), chunk(text[:5]), chunk(text[5:]), chunk(finish_reason="stop"), SPENT]
+
+
+def replied(items: list[dict[str, Any]], tail: bytes = DONE) -> httpx2.Response:
+    return httpx2.Response(200, headers=SSE, content=sse_events(items) + tail)
+
+
+def called(*arguments: str, reason: str = "tool_calls") -> list[dict[str, Any]]:
+    """Ответ с вызовами `search`: по одному на строку аргументов."""
+    parts = [call_part(index, text, call_id=f"c{index}", name="search") for index, text in enumerate(arguments)]
+    return [*calling(parts, finish_reason=reason), SPENT]
+
+
+def fake_of(*responses: httpx2.Response, **options: Any) -> ReplayLLM:
+    return ReplayLLM(tools=responses, strict_tools=True, **options)
+
+
+def agent(fake: ReplayLLM, clock: Callable[[], float] | None = None, **settings: Any) -> ChatAgentModel:
+    chat = ChatModel(ExplicitSettings(**settings), fake.client(), *([clock] if clock else []))
+    return ChatAgentModel(chat, "inc-7")
+
+
+def bodies(fake: ReplayLLM) -> list[dict[str, Any]]:
+    assert fake.requests == []
+    return [json.loads(request.content) for request in fake.tool_requests]
+
+
+def ask(
+    *responses: httpx2.Response, messages: Sequence[AgentMessage] = TASK, tools: Sequence[ToolSpec] = (SEARCH,)
+) -> LLMReply:
+    return agent(fake_of(*responses)).generate(messages, tools)
+
+
+def sent(messages: Sequence[AgentMessage] = TASK, tools: Sequence[ToolSpec] = (SEARCH,)) -> dict[str, Any]:
+    """Тело запроса, ответ на который — текст."""
+    fake = fake_of(replied(text_items()))
+    agent(fake).generate(messages, tools)
+    [body] = bodies(fake)
+    return body
+
+
+def failed(response: httpx2.Response) -> tuple[type[BaseException], str, object, object, dict[str, Any]]:
+    """Ошибка целиком: класс, текст, цепочка и поля."""
+    with pytest.raises(ModelError) as info:
+        ask(response)
+    error = info.value
+    return type(error), str(error), error.__cause__, error.__context__, vars(error)
+
+
+def contract(text: str) -> tuple[type[BaseException], str, object, object, dict[str, Any]]:
+    return LLMContractError, text, None, None, {}
+
+
+def exact(value: object) -> str:
+    """Сравнение без подмены типов: `False == 0` и `1.0 == 1`."""
+    return json.dumps(value, ensure_ascii=False)
+
+
+def test_task_is_sent_and_text_is_the_answer() -> None:
+    fake = fake_of(replied(text_items()))
+
+    reply = agent(fake).generate(TASK, [SEARCH])
+
+    [body] = bodies(fake)
+    assert (reply.content, reply.tool_calls) == (FINAL, [])
+    assert body["messages"] == [
+        {"role": "system", "content": "Investigate <one> incident."},
+        {"role": "user", "content": "  Не проходит оплата & вход  "},
+    ]
+    # Список полей закрыт: с `tool_choice="required"` агент не закончил бы текстом.
+    assert set(body) == {"model", "messages", "max_tokens", "temperature", "tools", "stream", "stream_options"}
