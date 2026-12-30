@@ -10,6 +10,7 @@ from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import (
+    INTERNAL_ERROR,
     CallToolRequestParams,
     CallToolResult,
     ListToolsResult,
@@ -134,14 +135,18 @@ class _Handlers:
         return _result(text, is_error=False)
 
     async def _run(self, ctx: ServerRequestContext, scenario: Callable[[Access], str]) -> str:
-        """Сценарий вместе с сериализацией — в потоке. Сбой источника прерывает запуск агента: иначе модель придумала бы ответ без данных."""
+        """Сценарий вместе с сериализацией — в потоке. Сбой источника и баг прерывают запуск агента разными кодами; отказ, который модель исправит, проходит дальше."""
         try:
             # Доступ — до потока: он принадлежит этому запросу.
             return await anyio.to_thread.run_sync(scenario, self._access_of(ctx))
+        except ServiceNotAllowedError:
+            raise
         except KnowledgeUnavailableError as error:
             failure, code, text = type(error).__name__, SOURCE_UNAVAILABLE, "knowledge base index is unavailable"
         except ModelError as error:
             failure, code, text = type(error).__name__, SOURCE_UNAVAILABLE, "embedding model is unavailable"
+        except Exception as error:  # noqa: BLE001 — запрос всё равно падает; иначе SDK пишет в лог текст исключения (спека 07, раздел 3)
+            failure, code, text = type(error).__name__, INTERNAL_ERROR, "internal error"
         # После `except`: в цепочке `MCPError` нет исходной ошибки с её текстом.
         logger.error("mcp request failed: %s", failure)
         raise MCPError(code, text)
