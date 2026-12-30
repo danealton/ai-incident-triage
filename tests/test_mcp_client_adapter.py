@@ -180,6 +180,12 @@ def test_refusal_goes_back_to_the_model() -> None:
     assert adapter.execute("look", {"limit": 1}) == ToolResult(content="found", is_error=False)
 
 
+def test_call_is_one_request() -> None:
+    remote = Remote(tool("look"), answers=[output(text("found"))])
+    remote.adapter().execute("look", {})
+    assert (len(remote.calls), remote.listed) == (1, 0)
+
+
 @pytest.fixture
 def log(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
     """Лог всех логгеров, в том числе уровня ниже `DEBUG`."""
