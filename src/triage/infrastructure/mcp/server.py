@@ -204,9 +204,9 @@ class _Handlers:
         except (ServiceNotAllowedError, IncidentNotFoundError, InvalidTransitionError):
             raise
         except KnowledgeUnavailableError as error:
-            failure, code, text = type(error).__name__, SOURCE_UNAVAILABLE, "knowledge base index is unavailable"
+            failure, code, text = type(error).__name__, SOURCE_UNAVAILABLE, "knowledge base index is unavailable, check the index (make index)"
         except ModelError as error:
-            failure, code, text = type(error).__name__, SOURCE_UNAVAILABLE, "embedding model is unavailable"
+            failure, code, text = type(error).__name__, SOURCE_UNAVAILABLE, "embedding model is unavailable, try again later"
         except Exception as error:  # noqa: BLE001 — запрос всё равно падает; иначе SDK пишет в лог текст исключения (спека 07, раздел 3)
             failure, code, text = type(error).__name__, INTERNAL_ERROR, "internal error"
         # После `except`: в цепочке `MCPError` нет исходной ошибки с её текстом.
@@ -266,7 +266,7 @@ def _tools(
 def _opened(retriever: RetrieverPort | None) -> RetrieverPort:  # pragma: no mutate — см. выше
     """Базы знаний нет — отказ тот же, что у ключа без `services`: какой из случаев, не видно."""
     if retriever is None:
-        raise NotImplementedError
+        raise ServiceNotAllowedError("service is not allowed")
     return retriever
 
 
