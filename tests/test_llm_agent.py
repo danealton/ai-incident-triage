@@ -432,3 +432,11 @@ UNFINISHED = [
 @pytest.mark.parametrize("response", UNFINISHED)
 def test_answer_without_finish_reason_breaks_the_run(response: httpx2.Response) -> None:
     assert failed(response) == contract("no finish_reason")
+
+
+def test_blank_finish_reason_is_no_reason() -> None:
+    assert failed(replied([*text_items()[:2], chunk(finish_reason=""), SPENT])) == contract("no finish_reason")
+
+
+def test_chunk_without_reason_after_stop_does_not_spoil_the_answer() -> None:
+    assert ask(replied([*text_items()[:-1], chunk(), SPENT])).content == FINAL

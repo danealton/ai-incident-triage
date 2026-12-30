@@ -18,6 +18,8 @@ from llm_fakes import (
     ReplayLLM,
     answer_response,
     broken_frame_response,
+    chunk,
+    chunks_response,
     sse_events,
     streamed,
 )
@@ -217,3 +219,9 @@ def test_unreadable_frame_does_not_reset_count_of_failures(value: str) -> None:
     triager = llm_triager(http_client=fake.client(), clock=FakeClock())
 
     assert outcomes(triager, 5) == [FAILED, FAILED, BROKEN, FAILED, REJECTED]
+
+
+def test_chunk_without_reason_after_length_does_not_hide_the_cut() -> None:
+    fake = ReplayLLM(chunks_response([*ANSWER[:-1], chunk(finish_reason="length"), chunk()]))
+
+    assert outcomes(llm_triager(http_client=fake.client()), 1) == ["LLMContractError: finish_reason length"]
