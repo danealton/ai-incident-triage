@@ -8,19 +8,26 @@ import pytest
 from fakes import ACME, GLOBEX
 from leaks import leaked_parts
 from mcp import Client
-from mcp_fakes import ACTIONS, Site, rated, text_of
+from mcp_fakes import ACTIONS, Site, chunk, rated, text_of
 from mcp_types import Tool
 
+from triage.domain.knowledge import ALL_SERVICES, DocType, SearchQuery
 from triage.domain.models import Incident, IncidentStatus, Severity
 from triage.infrastructure.mcp.server import Access
 
 MARK = "Zq7marker"
 NO_INCIDENTS = "No incidents share words with the query. Use other words or search_knowledge_base."
+SERVICE = {"anyOf": [{"not": {"const": "shared"}, "pattern": "^[a-z0-9-]{1,50}$", "type": "string"}, {"type": "null"}]}
+
 # Эти тексты проверены с живой моделью: с короткими она передавала неверные аргументы.
 DESCRIPTIONS = {
     "search_incidents": (
         "Find incidents of your team whose title or description shares words with the query; more shared words come first. "
         "The incident you are investigating can be in the results: it is not a similar incident."
+    ),
+    "search_knowledge_base": (
+        "Search the knowledge base. Returns fragments with chunk_id. For step-by-step fixes set doc_type to runbook. "
+        "Leave service out unless you know its exact name: it only narrows the search."
     ),
 }
 
@@ -138,13 +145,14 @@ class TestArguments:
         ("name", "arguments"),
         [
             ("search_incidents", {"query": "pool"}),
+            ("search_knowledge_base", {"query": "pool"}),
         ],
     )
     def test_unknown_argument(self, site: Site, name: str, arguments: dict[str, Any]) -> None:
         assert site.refusal(name, **arguments, servise=MARK) == "invalid arguments: unknown argument"
         assert (site.access_calls, site.sources_asked) == (0, 0)
 
-    @pytest.mark.parametrize("name", ["search_incidents"])
+    @pytest.mark.parametrize("name", ["search_incidents", "search_knowledge_base"])
     @pytest.mark.parametrize(
         ("arguments", "problem"),
         [
@@ -160,6 +168,12 @@ class TestArguments:
     def test_invalid_search(self, site: Site, name: str, arguments: dict[str, Any], problem: str) -> None:
         assert site.refusal(name, **arguments) == f"invalid arguments: {problem}"
         assert (site.repository.touched, site.knowledge.queries) == ([], [])
+
+    @pytest.mark.parametrize("doc_type", ["runbok", ["runbook"], ""])
+    def test_invalid_doc_type(self, site: Site, doc_type: object) -> None:
+        refusal = site.refusal("search_knowledge_base", query="pool", doc_type=doc_type)
+        assert refusal == "invalid arguments: doc_type: Input should be 'runbook' or 'incident'"
+        assert site.knowledge.queries == []
 
     def test_no_arguments_at_all(self, site: Site) -> None:
         result = site.call("search_incidents")
@@ -218,7 +232,75 @@ class TestArguments:
         }
 
 
+class TestSearchKnowledgeBase:
+    def test_is_listed_as_reading(self, site: Site) -> None:
+        tool = listed(site, "search_knowledge_base")
+        assert tool.description == DESCRIPTIONS["search_knowledge_base"]
+        schema = tool.input_schema
+        schema.pop("title")
+        assert hints(tool) == (True, False, True)
+        assert schema == {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["query"],
+            "$defs": {"DocType": {"enum": ["runbook", "incident"], "title": "DocType", "type": "string"}},
+            "properties": {
+                "query": {"type": "string", "minLength": 1, "maxLength": 1000, "title": "Query"},
+                "service": {**SERVICE, "default": None, "title": "Service"},
+                "doc_type": {"anyOf": [{"$ref": "#/$defs/DocType"}, {"type": "null"}], "default": None},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 10, "default": 3, "title": "Limit"},
+            },
+        }
+
+    @pytest.mark.parametrize(
+        ("arguments", "doc_type", "top_k"),
+        [
+            ({"query": "pool", "doc_type": "runbook", "limit": 7}, DocType.RUNBOOK, 7),
+            ({"query": "login storm", "doc_type": "incident", "limit": 1}, DocType.INCIDENT, 1),
+            ({"query": " Pool Down "}, None, 3),
+            ({"query": "pool", "limit": "4"}, None, 4),
+            ({"query": "pool", "doc_type": None, "service": None}, None, 3),
+        ],
+    )
+    def test_asks_within_the_key(
+        self, site: Site, arguments: dict[str, Any], doc_type: DocType | None, top_k: int
+    ) -> None:
+        for access in (Access(ACME, frozenset({"billing", "checkout"})), Access(GLOBEX, ALL_SERVICES)):
+            site.access = access
+            site.report("search_knowledge_base", **arguments)
+            assert access.services is not None
+            expected = SearchQuery(
+                tenant=access.tenant, services=access.services, text=arguments["query"], doc_type=doc_type, top_k=top_k
+            )
+            assert site.knowledge.queries == [expected]
+            assert site.access_calls == 1
+            site.knowledge.queries.clear()
+            site.access_calls = 0
+
+    def test_shows_fragments_in_order(self, site: Site) -> None:
+        site.knowledge.chunks = [chunk("b#2", "Второй <шаг>", title="Login", section="Why", service="auth"), chunk("a#1")]
+        text = text_of(site.call("search_knowledge_base", {"query": "pool"}))
+        assert "Второй <шаг>" in text
+        assert json.loads(text) == {
+            "chunks": [
+                {"chunk_id": "b#2", "title": "Login", "section": "Why", "service": "auth", "text": "Второй <шаг>"},
+                {
+                    "chunk_id": "a#1",
+                    "title": "Pool runbook",
+                    "section": "Fix",
+                    "service": "checkout",
+                    "text": "Restart the pool.",
+                },
+            ]
+        }
+
+
 class TestKnowledgeAccess:
+    @pytest.mark.parametrize("service", ["shared", "../billing", ""])
+    def test_not_a_service(self, site: Site, service: str) -> None:
+        refusal = site.refusal("search_knowledge_base", query="pool", service=service)
+        assert refusal == "invalid arguments: service: Value error, invalid service"
+
     def test_incidents_need_no_services(self, site: Site) -> None:
         site.access = Access(ACME, None)
         incident = site.created("Pool is empty")
