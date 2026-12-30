@@ -573,3 +573,21 @@ class TestStats:
         ]
         assert site.knowledge.asked == [(access.tenant, access.services)]
         assert site.access_calls == 1
+
+    def test_key_without_services(self, site: Site, log: pytest.LogCaptureFixture) -> None:
+        site.access = Access(ACME, None)
+        raised = interruption(site)
+        assert (raised.code, raised.message, raised.data) == (INVALID_PARAMS, "service is not allowed", None)
+        assert site.knowledge.asked == []
+        assert served(log) == []
+
+    @pytest.mark.parametrize("uri", [f"kb://{MARK}", "kb://stats/", f"file:///{MARK}"])
+    def test_unknown_resource(
+        self, site: Site, log: pytest.LogCaptureFixture, capfd: pytest.CaptureFixture[str], uri: str
+    ) -> None:
+        with pytest.raises(MCPError) as caught:
+            site.ask(lambda client: client.read_resource(uri))
+        assert (caught.value.code, caught.value.message, caught.value.data) == (INVALID_PARAMS, "unknown resource", None)
+        assert (site.access_calls, site.sources_asked) == (0, 0)
+        assert served(log) == []
+        assert leaked_parts((MARK,), "", log, capfd) == []
