@@ -192,6 +192,10 @@ class ChatModel:
     ) -> Reply:
         """Ход модели с инструментами, без повтора; вызовы и текст не разобраны."""
         reply = result_of(self.request(subject, messages, step, tools=tools))
+        if reply.refusal:
+            raise LLMContractError(REFUSAL)
+        if reply.finish_reason in STOPPED:
+            raise LLMContractError(STOPPED[reply.finish_reason])
         return reply
 
     def request(
