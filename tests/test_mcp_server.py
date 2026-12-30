@@ -17,6 +17,7 @@ from triage.infrastructure.mcp.server import Access
 
 MARK = "Zq7marker"
 NO_INCIDENTS = "No incidents share words with the query. Use other words or search_knowledge_base."
+NO_CHUNKS = "Nothing found. Use other words, drop the filters or use search_incidents."
 SERVICE = {"anyOf": [{"not": {"const": "shared"}, "pattern": "^[a-z0-9-]{1,50}$", "type": "string"}, {"type": "null"}]}
 
 # Эти тексты проверены с живой моделью: с короткими она передавала неверные аргументы.
@@ -293,6 +294,10 @@ class TestSearchKnowledgeBase:
                 },
             ]
         }
+
+    def test_nothing_found(self, site: Site) -> None:
+        site.knowledge.chunks = []
+        assert site.report("search_knowledge_base", query="pool") == {"chunks": [], "hint": NO_CHUNKS}
 
 
 class TestKnowledgeAccess:
