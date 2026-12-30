@@ -1,12 +1,14 @@
 """MCP-сервер: инструменты над инцидентами и базой знаний, ресурс с её числами (спека 07, раздел 3)."""
 
 import json
+import logging
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
 import anyio.to_thread
 from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel.server import Server
+from mcp.shared.exceptions import MCPError
 from mcp_types import (
     CallToolRequestParams,
     CallToolResult,
@@ -20,6 +22,8 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from triage.application.service import IncidentService
 from triage.domain.errors import (
+    KnowledgeUnavailableError,
+    ModelError,
     ServiceNotAllowedError,
 )
 from triage.domain.knowledge import (
@@ -35,6 +39,10 @@ from triage.domain.models import Incident, Tenant
 from triage.domain.ports import RetrieverPort
 from triage.domain.similarity import IncidentQuery
 
+logger = logging.getLogger(__name__)
+
+# Свой код: `-32000` и `-32001` SDK занял под закрытое соединение и таймаут.
+SOURCE_UNAVAILABLE = -32050
 # Предел текста фрагмента в символах. Не всего вывода: иначе пропали бы `chunk_id` последних.
 MAX_TEXT_CHARS = 2000
 
@@ -114,12 +122,29 @@ class _Handlers:
         except ValidationError as invalid:
             return _result(_explained(invalid), is_error=True)
         try:
-            # Доступ — до потока: он принадлежит этому запросу.
-            report = await anyio.to_thread.run_sync(tool.run, self._access_of(ctx), arguments)
+            text = await self._run(
+                ctx,
+                lambda access: json.dumps(
+                    tool.run(access, arguments),
+                    ensure_ascii=False,  # pragma: no mutate — None ложно, как False
+                ),
+            )
         except ServiceNotAllowedError:
             return _result(_NOT_ALLOWED, is_error=True)
-        text = json.dumps(report, ensure_ascii=False)  # pragma: no mutate — None ложно, как False
         return _result(text, is_error=False)
+
+    async def _run(self, ctx: ServerRequestContext, scenario: Callable[[Access], str]) -> str:
+        """Сценарий вместе с сериализацией — в потоке. Сбой источника прерывает запуск агента: иначе модель придумала бы ответ без данных."""
+        try:
+            # Доступ — до потока: он принадлежит этому запросу.
+            return await anyio.to_thread.run_sync(scenario, self._access_of(ctx))
+        except KnowledgeUnavailableError as error:
+            failure, code, text = type(error).__name__, SOURCE_UNAVAILABLE, "knowledge base index is unavailable"
+        except ModelError as error:
+            failure, code, text = type(error).__name__, SOURCE_UNAVAILABLE, "embedding model is unavailable"
+        # После `except`: в цепочке `MCPError` нет исходной ошибки с её текстом.
+        logger.error("mcp request failed: %s", failure)
+        raise MCPError(code, text)
 
 
 def _tools(incidents: IncidentService, retriever: RetrieverPort) -> dict[str, _Tool]:
