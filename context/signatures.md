@@ -596,15 +596,15 @@
 
 ### Классы
 
-- **`class McpToolExecutorAdapter`** (L13) — `ToolExecutorPort` поверх MCP-сервера в том же процессе. Зовётся из потока без цикла событий: у каждого вызова свой цикл и клиент.
+- **`class McpToolExecutorAdapter`** (L14) — `ToolExecutorPort` поверх MCP-сервера в том же процессе. Зовётся из потока без цикла событий: у каждого запроса свой цикл и клиент.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `McpToolExecutorAdapter.__init__` | `__init__(self, server: Server) -> None` | — | L16 |
-| `McpToolExecutorAdapter.list_tools` | `list_tools(self) -> list[ToolSpec]` | — | L19 |
-| `McpToolExecutorAdapter.execute` | `execute(self, name: str, arguments: dict[str, Any]) -> ToolResult` | — | L22 |
+| `McpToolExecutorAdapter.__init__` | `__init__(self, server: Server) -> None` | — | L17 |
+| `McpToolExecutorAdapter.list_tools` | `list_tools(self) -> list[ToolSpec]` | — | L20 |
+| `McpToolExecutorAdapter.execute` | `execute(self, name: str, arguments: dict[str, Any]) -> ToolResult` | — | L23 |
 
 ## `triage.infrastructure.mcp.server` — [src/triage/infrastructure/mcp/server.py](../src/triage/infrastructure/mcp/server.py)
 
