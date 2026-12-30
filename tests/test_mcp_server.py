@@ -5,12 +5,14 @@ import logging
 from typing import Any
 
 import pytest
-from fakes import ACME, GLOBEX
+from fakes import ACME, GLOBEX, ModelDown
 from leaks import leaked_parts
 from mcp import Client
+from mcp.shared.exceptions import MCPError
 from mcp_fakes import ACTIONS, Site, chunk, rated, text_of
 from mcp_types import Tool
 
+from triage.domain.errors import KnowledgeUnavailableError, ModelError
 from triage.domain.knowledge import ALL_SERVICES, DocType, SearchQuery
 from triage.domain.models import Incident, IncidentStatus, Severity
 from triage.infrastructure.mcp.server import Access
@@ -34,6 +36,10 @@ DESCRIPTIONS = {
 }
 
 
+class IndexGone(KnowledgeUnavailableError):
+    """Подкласс: адаптер может уточнить отказ."""
+
+
 @pytest.fixture
 def site() -> Site:
     return Site()
@@ -55,6 +61,16 @@ def listed(site: Site, name: str) -> Tool:
 def hints(tool: Tool) -> tuple[bool | None, bool | None, bool | None]:
     assert tool.annotations is not None
     return tool.annotations.read_only_hint, tool.annotations.destructive_hint, tool.annotations.idempotent_hint
+
+
+def interruption(site: Site, name: str = "", **arguments: Any) -> MCPError:
+    """Ошибка протокола; без `name` — у чтения `kb://stats`."""
+    with pytest.raises(MCPError) as caught:
+        if name:
+            site.call(name, arguments)
+        else:
+            site.stats()
+    return caught.value
 
 
 def served(log: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
@@ -343,3 +359,42 @@ class TestKnowledgeAccess:
         site.access = Access(ACME, None)
         incident = site.created("Pool is empty")
         assert site.report("search_incidents", query="pool")["incidents"][0]["id"] == incident.id
+
+
+class TestInterruption:
+    """Сбой источника и баг — `MCPError`, а не ошибка для модели: иначе она придумает ответ без данных."""
+
+    @pytest.mark.parametrize(
+        ("error", "text"),
+        [
+            (KnowledgeUnavailableError(MARK), "knowledge base index is unavailable"),
+            (IndexGone(MARK), "knowledge base index is unavailable"),
+            (ModelError(MARK), "embedding model is unavailable"),
+            (ModelDown(MARK), "embedding model is unavailable"),
+        ],
+        ids=["index", "index-subclass", "model", "model-subclass"],
+    )
+    @pytest.mark.parametrize("name", ["search_knowledge_base"], ids=["tool"])
+    def test_source_is_unavailable(
+        self,
+        site: Site,
+        log: pytest.LogCaptureFixture,
+        capfd: pytest.CaptureFixture[str],
+        name: str,
+        error: Exception,
+        text: str,
+    ) -> None:
+        site.knowledge.error = error
+        raised = interruption(site, name, **({"query": MARK} if name else {}))
+        assert (raised.code, raised.message, raised.data) == (-32050, text, None)
+        self.check_only_class_is_seen(raised, error, log, capfd)
+        assert site.sources_asked == 1
+
+    @staticmethod
+    def check_only_class_is_seen(
+        raised: MCPError, error: Exception, log: pytest.LogCaptureFixture, capfd: pytest.CaptureFixture[str]
+    ) -> None:
+        assert served(log) == [("ERROR", f"mcp request failed: {type(error).__name__}")]
+        # `from None` лишь прячет исходную ошибку: в `__context__` она осталась бы.
+        assert (raised.__cause__, raised.__context__) == (None, None)
+        assert leaked_parts((MARK,), "", log, capfd) == []
