@@ -160,10 +160,7 @@ class ChatModel:
             # Провайдер ответил: негодный ответ — ошибка контракта, а не отказ (спека 04, раздел 2.4).
             self._breaker.succeeded()
             # До разбора: обрезанный или отклонённый ответ — не повод для повтора.
-            if reply.refusal:
-                raise LLMContractError(REFUSAL)
-            if reply.finish_reason in STOPPED:
-                raise LLMContractError(STOPPED[reply.finish_reason])
+            self._accept(reply)
             # В `except` — только текст ошибок без `input` (в `loc` бывает имя ключа из ответа — текст идёт только
             # модели); повтор и `raise` — вне блока: иначе в `__context__` ошибки и в `sys.exc_info()` записи
             # попытки 2 была бы ValidationError с ответом.
@@ -192,11 +189,15 @@ class ChatModel:
     ) -> Reply:
         """Ход модели с инструментами, без повтора; вызовы и текст не разобраны."""
         reply = result_of(self.request(subject, messages, step, tools=tools))
+        self._accept(reply)
+        return reply
+
+    def _accept(self, reply: Reply) -> None:
+        """Обрезанный или отклонённый ответ — ошибка контракта."""
         if reply.refusal:
             raise LLMContractError(REFUSAL)
         if reply.finish_reason in STOPPED:
             raise LLMContractError(STOPPED[reply.finish_reason])
-        return reply
 
     def request(
         self,
