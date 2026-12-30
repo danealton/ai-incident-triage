@@ -245,3 +245,14 @@ def test_settings_of_model_are_sent() -> None:
 
     [body] = bodies(fake)
     assert (body["model"], body["max_tokens"], body["temperature"], body["reasoning_effort"]) == ("m-7", 700, 0, "low")
+
+
+def test_call_is_read_with_text_beside_it() -> None:
+    parts = [[call_part(0, '{"query": "п', call_id="c1", name="search")], [call_part(0, 'ул", "limit": 3}')]]
+
+    reply = ask(replied([*calling(*parts, text="Ищу."), SPENT]))
+
+    assert (reply.content, reply.tool_calls) == (
+        "Ищу.",
+        [ToolCall(id="c1", name="search", arguments={"query": "пул", "limit": 3})],
+    )
