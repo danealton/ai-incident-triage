@@ -117,8 +117,11 @@ def _result(text: str, is_error: bool) -> CallToolResult:
 
 def _incident(incident: Incident) -> dict[str, object]:
     """Без `description` и заметок: модели уходит только нужное (LLM02)."""
+    triage = incident.triage
     return {
         "id": incident.id,
         "title": incident.title,
+        "severity": triage.severity if triage else incident.severity,
         "status": incident.status,
+        "suggested_actions": triage.suggested_actions if triage else [],
     }
