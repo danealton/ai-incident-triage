@@ -442,6 +442,23 @@ def test_chunk_without_reason_after_stop_does_not_spoil_the_answer() -> None:
     assert ask(replied([*text_items()[:-1], chunk(), SPENT])).content == FINAL
 
 
+def test_unknown_finish_reason_is_a_reason() -> None:
+    assert ask(replied([chunk(FINAL), chunk(finish_reason="load"), SPENT])).content == FINAL
+
+
+def test_last_reason_decides() -> None:
+    stop, length = chunk(finish_reason="stop"), chunk(finish_reason="length")
+
+    assert failed(replied([chunk(FINAL), stop, length])) == contract("finish_reason length")
+    assert ask(replied([chunk(FINAL), length, stop])).content == FINAL
+
+
 @pytest.mark.parametrize("text", ["", " ", " \n\t\u00a0"], ids=["empty", "space", "blank"])
 def test_answer_without_text_and_calls_breaks_the_run(text: str) -> None:
     assert failed(replied(text_items(text))) == contract("empty answer")
+
+
+def test_call_without_text_is_an_answer() -> None:
+    reply = ask(replied(called(GOOD)))
+
+    assert (reply.content, len(reply.tool_calls)) == ("", 1)
