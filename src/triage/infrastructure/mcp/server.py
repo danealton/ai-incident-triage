@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from triage.application.service import IncidentService
 from triage.domain.errors import (
+    IncidentNotFoundError,
     KnowledgeUnavailableError,
     ModelError,
     ServiceNotAllowedError,
@@ -52,6 +53,7 @@ _WRITES = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempoten
 
 _UNKNOWN_TOOL = "unknown tool, use one of the listed tools"
 _NOT_ALLOWED = "service is not allowed: search without service or use search_incidents"
+_NOT_FOUND = "incident not found, use search_incidents"
 _NO_INCIDENTS = "No incidents share words with the query. Use other words or search_knowledge_base."
 _NO_CHUNKS = "Nothing found. Use other words, drop the filters or use search_incidents."
 
@@ -138,6 +140,8 @@ class _Handlers:
             )
         except ServiceNotAllowedError:
             return _result(_NOT_ALLOWED, is_error=True)
+        except IncidentNotFoundError:
+            return _result(_NOT_FOUND, is_error=True)
         return _result(text, is_error=False)
 
     async def _run(self, ctx: ServerRequestContext, scenario: Callable[[Access], str]) -> str:
@@ -145,7 +149,7 @@ class _Handlers:
         try:
             # Доступ — до потока: он принадлежит этому запросу.
             return await anyio.to_thread.run_sync(scenario, self._access_of(ctx))
-        except ServiceNotAllowedError:
+        except (ServiceNotAllowedError, IncidentNotFoundError):
             raise
         except KnowledgeUnavailableError as error:
             failure, code, text = type(error).__name__, SOURCE_UNAVAILABLE, "knowledge base index is unavailable"
