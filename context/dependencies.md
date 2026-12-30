@@ -40,6 +40,7 @@ graph LR
     triage_infrastructure_llm_tools["triage.infrastructure.llm.tools"]
     triage_infrastructure_mcp["triage.infrastructure.mcp"]
     triage_infrastructure_mcp_client_adapter["triage.infrastructure.mcp.client_adapter"]
+    triage_infrastructure_mcp_http["triage.infrastructure.mcp.http"]
     triage_infrastructure_mcp_server["triage.infrastructure.mcp.server"]
     triage_infrastructure_memory["triage.infrastructure.memory"]
     triage_infrastructure_retrieval["triage.infrastructure.retrieval"]
@@ -124,6 +125,7 @@ graph LR
     triage_infrastructure_mcp_client_adapter --> triage_domain_agent
     triage_infrastructure_mcp_client_adapter --> triage_domain_errors
     triage_infrastructure_mcp_client_adapter --> triage_infrastructure_mcp_server
+    triage_infrastructure_mcp_http --> triage_infrastructure_mcp_server
     triage_infrastructure_mcp_server --> triage_application_service
     triage_infrastructure_mcp_server --> triage_domain_errors
     triage_infrastructure_mcp_server --> triage_domain_knowledge
@@ -163,13 +165,14 @@ graph LR
     triage_main --> triage_infrastructure_llm_embeddings
     triage_main --> triage_infrastructure_llm_prompt
     triage_main --> triage_infrastructure_mcp_client_adapter
+    triage_main --> triage_infrastructure_mcp_http
     triage_main --> triage_infrastructure_mcp_server
     triage_main --> triage_infrastructure_memory
     triage_main --> triage_infrastructure_retrieval_retriever
 ```
 
 - **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.infrastructure.mcp`, `triage.infrastructure.retrieval`, `triage.infrastructure.retrieval.index`, `triage.main`
-- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (22), `triage.domain.knowledge` (11), `triage.domain.errors` (10), `triage.domain.ports` (9), `triage.domain.agent` (6), `triage.domain.events` (6), `triage.infrastructure.llm.chat` (4), `triage.infrastructure.llm.errors` (4), `triage.application.service` (3), `triage.domain.owners` (3), `triage.infrastructure.config` (3), `triage.infrastructure.llm.prompt` (3), `triage.infrastructure.llm.schemas` (3), `triage.domain.similarity` (2), `triage.infrastructure.auth` (2), `triage.infrastructure.llm.sdk` (2), `triage.infrastructure.mcp.server` (2), `triage.infrastructure.retrieval.chunking` (2), `triage.infrastructure.retrieval.database` (2)
+- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (22), `triage.domain.knowledge` (11), `triage.domain.errors` (10), `triage.domain.ports` (9), `triage.domain.agent` (6), `triage.domain.events` (6), `triage.infrastructure.llm.chat` (4), `triage.infrastructure.llm.errors` (4), `triage.application.service` (3), `triage.domain.owners` (3), `triage.infrastructure.config` (3), `triage.infrastructure.llm.prompt` (3), `triage.infrastructure.llm.schemas` (3), `triage.infrastructure.mcp.server` (3), `triage.domain.similarity` (2), `triage.infrastructure.auth` (2), `triage.infrastructure.llm.sdk` (2), `triage.infrastructure.retrieval.chunking` (2), `triage.infrastructure.retrieval.database` (2)
 
 ## Сторонние пакеты
 
@@ -179,7 +182,7 @@ graph LR
 | :--- | :--- | :--- |
 | `fastapi` | runtime | `src/triage/main.py`, `tests/apps.py`, `tests/investigation_app.py`, `tests/knowledge_app.py`, `tests/test_api_auth.py`, `tests/test_api_investigation.py`, `tests/test_api_knowledge.py`, `tests/test_api_knowledge_breaker.py`, `tests/test_api_knowledge_isolation.py`, `tests/test_api_knowledge_unavailable.py`, `tests/test_api_mcp.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py`, `tests/test_app_knowledge.py`, `tests/test_llm_unreadable_frames.py` |
 | `httpx2` | runtime | `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/embeddings.py`, `src/triage/infrastructure/llm/sdk.py`, `src/triage/main.py`, `tests/apps.py`, `tests/investigation_app.py`, `tests/knowledge_app.py`, `tests/llm_fakes.py`, `tests/test_api_auth.py`, `tests/test_api_investigation.py`, `tests/test_api_knowledge.py`, `tests/test_api_knowledge_breaker.py`, `tests/test_api_knowledge_isolation.py`, `tests/test_api_knowledge_unavailable.py`, `tests/test_api_mcp.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py`, `tests/test_app_knowledge.py`, `tests/test_embeddings.py`, `tests/test_embeddings_errors.py`, `tests/test_llm.py`, `tests/test_llm_agent.py`, `tests/test_llm_answer.py`, `tests/test_llm_answer_breaker.py`, `tests/test_llm_answer_retry.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tools.py`, `tests/test_llm_unreadable_frames.py` |
-| `mcp` | runtime | `src/triage/infrastructure/mcp/client_adapter.py`, `src/triage/infrastructure/mcp/server.py`, `tests/mcp_fakes.py`, `tests/test_api_mcp.py`, `tests/test_mcp_client_adapter.py`, `tests/test_mcp_isolation.py`, `tests/test_mcp_server.py` |
+| `mcp` | runtime | `src/triage/infrastructure/mcp/client_adapter.py`, `src/triage/infrastructure/mcp/http.py`, `src/triage/infrastructure/mcp/server.py`, `tests/mcp_fakes.py`, `tests/test_api_mcp.py`, `tests/test_mcp_client_adapter.py`, `tests/test_mcp_isolation.py`, `tests/test_mcp_server.py` |
 | `openai` | runtime | `src/triage/infrastructure/llm/agent.py`, `src/triage/infrastructure/llm/answerer.py`, `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/client.py`, `src/triage/infrastructure/llm/embeddings.py`, `src/triage/infrastructure/llm/sdk.py`, `src/triage/infrastructure/llm/tools.py`, `tests/test_llm.py` |
 | `pydantic` | runtime | `src/triage/application/investigation.py`, `src/triage/domain/agent.py`, `src/triage/domain/events.py`, `src/triage/domain/knowledge.py`, `src/triage/domain/models.py`, `src/triage/domain/similarity.py`, `src/triage/infrastructure/auth.py`, `src/triage/infrastructure/config.py`, `src/triage/infrastructure/llm/chat.py`, `src/triage/infrastructure/llm/embeddings.py`, `src/triage/infrastructure/llm/schemas.py`, `src/triage/infrastructure/llm/sdk.py`, `src/triage/infrastructure/llm/tools.py`, `src/triage/infrastructure/mcp/server.py`, `src/triage/main.py`, `tests/test_agent_runner.py`, `tests/test_app.py`, `tests/test_config.py`, `tests/test_embeddings.py`, `tests/test_knowledge.py`, `tests/test_knowledge_service.py`, `tests/test_llm.py`, `tests/test_llm_answer_retry.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_mcp_server.py`, `tests/test_models.py`, `tests/test_similarity.py` |
 | `pydantic-settings` | runtime | `src/triage/infrastructure/config.py`, `tests/apps.py` |
@@ -210,6 +213,7 @@ graph LR
 - `mcp_fakes` — в `tests/test_api_mcp.py`, `tests/test_llm_agent.py`, `tests/test_mcp_client_adapter.py`, `tests/test_mcp_isolation.py`, `tests/test_mcp_server.py`
 - `mcp_types` — в `src/triage/infrastructure/mcp/client_adapter.py`, `src/triage/infrastructure/mcp/server.py`, `tests/mcp_fakes.py`, `tests/test_mcp_client_adapter.py`, `tests/test_mcp_isolation.py`, `tests/test_mcp_server.py`
 - `pydantic_core` — в `src/triage/infrastructure/llm/agent.py`, `src/triage/infrastructure/llm/chat.py`
+- `starlette` — в `src/triage/infrastructure/mcp/http.py`
 - `test_api_stream` — в `tests/test_llm_frames.py`
 - `test_app` — в `tests/test_llm_breaker.py`, `tests/test_llm_frames.py`, `tests/test_llm_unreadable_frames.py`
 - `test_knowledge` — в `tests/test_knowledge_service.py`

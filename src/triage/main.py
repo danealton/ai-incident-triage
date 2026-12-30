@@ -1,9 +1,9 @@
-"""Точка входа: FastAPI-приложение, эндпоинты инцидентов, базы знаний, расследований, сборка зависимостей."""
+"""Точка входа: FastAPI-приложение, эндпоинты инцидентов, базы знаний, расследований и MCP, сборка зависимостей."""
 
 import json
 import logging
-from collections.abc import Iterator
-from contextlib import closing
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, closing
 from functools import cache
 from pathlib import Path
 from typing import Annotated, Any, NamedTuple
@@ -61,6 +61,11 @@ from triage.infrastructure.llm.prompt import (
     investigation_message,
 )
 from triage.infrastructure.mcp.client_adapter import McpToolExecutorAdapter
+from triage.infrastructure.mcp.http import (
+    McpResponse,
+    access_of_request,
+    mcp_over_http,
+)
 from triage.infrastructure.mcp.server import Access, build_server
 from triage.infrastructure.memory import InMemoryIncidentRepository
 from triage.infrastructure.retrieval.retriever import SqliteHybridRetriever
@@ -85,6 +90,7 @@ def create_app(
         title=settings.app_name,
         version="0.1.0",  # pragma: no mutate — без аргумента FastAPI ставит тот же "0.1.0"
         max_body_size=MAX_BODY_BYTES,
+        lifespan=_serve_mcp,
     )
     # Один на сервис и адаптер: инструмент модели ищет прошлые инциденты там, куда их пишет сервис.
     repository = InMemoryIncidentRepository()
@@ -118,10 +124,17 @@ def create_app(
         INVESTIGATION_PROMPT,
         investigation_message,
     )
+    app.state.mcp_server = build_server(incidents, retriever, access_of_request)
     app.exception_handler(RequestValidationError)(reject_invalid_request)
     app.exception_handler(ServiceNotAllowedError)(refuse_service)
     app.include_router(router)
     return app
+
+
+@asynccontextmanager  # pragma: no mutate — без него FastAPI сам обернёт генератор
+async def _serve_mcp(app: FastAPI) -> AsyncIterator[None]:
+    async with mcp_over_http(app.state.mcp_server) as app.state.mcp:
+        yield
 
 
 def _retriever(
@@ -416,6 +429,12 @@ def approve_call(approval_id: str, entry: InjectedApiKey, investigations: Inject
         raise HTTPException(status_code=404, detail=NO_APPROVAL) from error
     except ApprovalRefusedError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+# Тело описывает протокол MCP, а не OpenAPI.
+@router.post("/mcp", include_in_schema=False)
+def serve_mcp(request: Request, entry: InjectedApiKey) -> McpResponse:
+    return McpResponse(request.app.state.mcp, Access(entry.tenant, entry.services))
 
 
 def _sse(event: ServiceEvent) -> ServerSentEvent:

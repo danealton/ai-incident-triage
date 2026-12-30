@@ -109,7 +109,7 @@
     декораторами) и поля моделей на уровне класса — `src/triage/main.py`,
     `src/triage/domain/agent.py`, `src/triage/domain/models.py`, `src/triage/domain/knowledge.py`, `src/triage/domain/similarity.py`, `src/triage/infrastructure/llm/schemas.py`,
     `src/triage/infrastructure/llm/embeddings.py`,
-    `src/triage/infrastructure/config.py`, `src/triage/infrastructure/auth.py`, `src/triage/infrastructure/mcp/server.py` (конфиг —
+    `src/triage/infrastructure/config.py`, `src/triage/infrastructure/auth.py`, `src/triage/infrastructure/mcp/server.py`, `src/triage/infrastructure/mcp/http.py` (конфиг —
     `cosmic-ray.toml`). Он пишет мутантов прямо в `src/` и восстанавливает их; `make cosmic-ray`
     сверяет контрольные суммы.
     Убитым он считает и таймаут, и отказ воркера, и несуществующую команду. Поэтому `test-command` дописывает в вывод код

@@ -664,6 +664,20 @@
 | `McpToolExecutorAdapter.list_tools` | `list_tools(self) -> list[ToolSpec]` | — | L23 |
 | `McpToolExecutorAdapter.execute` | `execute(self, name: str, arguments: dict[str, Any]) -> ToolResult` | — | L26 |
 
+## `triage.infrastructure.mcp.http` — [src/triage/infrastructure/mcp/http.py](../src/triage/infrastructure/mcp/http.py)
+
+### Классы
+
+- **`class McpResponse(Response)`** (L40) — Ответ, который пишет приложение протокола; тело запроса маршрут не читал.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `access_of_request` | `access_of_request(ctx: ServerRequestContext[Any, Any]) -> Access` | — | L19 |
+| `mcp_over_http` | `async mcp_over_http(server: Server) -> AsyncIterator[ASGIApp]` | `@asynccontextmanager` | L27 |
+| `McpResponse.__init__` | `__init__(self, app: ASGIApp, access: Access) -> None` | — | L43 |
+
 ## `triage.infrastructure.mcp.server` — [src/triage/infrastructure/mcp/server.py](../src/triage/infrastructure/mcp/server.py)
 
 ### Объекты модуля
@@ -803,12 +817,12 @@
 
 ### Классы
 
-- **`class KnowledgeAccess(NamedTuple)`** (L198) — Чьи документы и каких сервисов открыты ключу.
+- **`class KnowledgeAccess(NamedTuple)`** (L211) — Чьи документы и каких сервисов открыты ключу.
   - `tenant: Tenant`
   - `services: ServiceScope`
-- **`class ErrorMessage(BaseModel)`** (L224) — Тело ошибки с одним сообщением: `{"detail": "..."}`.
+- **`class ErrorMessage(BaseModel)`** (L237) — Тело ошибки с одним сообщением: `{"detail": "..."}`.
   - `detail: str`
-- **`class KnowledgeQuestion(BaseModel)`** (L230)
+- **`class KnowledgeQuestion(BaseModel)`** (L243)
   - `model_config = ConfigDict(extra='forbid')`
   - `question: Question`
   - `service: ServiceName | None = None`
@@ -818,24 +832,25 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L77 |
-| `app_from_env` | `app_from_env() -> FastAPI` | — | L143 |
-| `get_service` | `get_service(request: Request) -> IncidentService` | — | L166 |
-| `get_api_key` | `get_api_key(request: Request, key: BearerKey) -> ApiKey` | — | L177 |
-| `get_tenant` | `get_tenant(entry: InjectedApiKey) -> Tenant` | — | L191 |
-| `get_knowledge_access` | `get_knowledge_access(entry: InjectedApiKey) -> KnowledgeAccess` | — | L205 |
-| `get_knowledge` | `get_knowledge(request: Request) -> KnowledgeService` | — | L210 |
-| `get_investigations` | `get_investigations(request: Request) -> InvestigationService` | — | L216 |
-| `refuse_service` | `refuse_service(request: Request, error: ServiceNotAllowedError) -> JSONResponse` | — | L284 |
-| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L289 |
-| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L295 |
-| `create_incident` | `create_incident(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=UNAUTHORIZED \| BAD_BODY)` | L300 |
-| `open_stream` | `open_stream(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L304 |
-| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=UNAUTHORIZED \| BAD_BODY)` | L313 |
-| `list_incidents` | `list_incidents(tenant: InjectedTenant, service: InjectedService) -> list[Incident]` | `@router.get('/incidents', responses=UNAUTHORIZED)` | L319 |
-| `get_incident` | `get_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=UNAUTHORIZED \| NOT_FOUND)` | L324 |
-| `resolve_incident` | `resolve_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**UNAUTHORIZED, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L339 |
-| `ask_knowledge` | `ask_knowledge(payload: KnowledgeQuestion, access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)], knowledge: Annotated[KnowledgeService, Depends(get_knowledge)]) -> GroundedAnswer` | `@router.post('/knowledge/ask', responses=UNAUTHORIZED \| FORBIDDEN \| BAD_BODY \| UNAVAILABLE)` | L349 |
-| `investigate_incident` | `investigate_incident(incident_id: str, access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)], investigations: InjectedInvestigations) -> Investigation` | `@router.post('/incidents/{incident_id}/investigate', description=INVESTIGATION, responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Triage is not finished'}, 503: {'model': ErrorMessage, 'description': 'The model, the embeddings or the index is unavailable: `detail` says what to do'}})` | L372 |
-| `get_investigation` | `get_investigation(incident_id: str, entry: InjectedApiKey, investigations: InjectedInvestigations) -> Investigation` | `@router.get('/incidents/{incident_id}/investigation', description=f"Last finished run of this key's services.\n\n{INVESTIGATION}", responses={**UNAUTHORIZED, 404: {'model': ErrorMessage, 'description': 'No result for this key'}})` | L396 |
-| `approve_call` | `approve_call(approval_id: str, entry: InjectedApiKey, investigations: InjectedInvestigations) -> Incident` | `@router.post('/approvals/{approval_id}', description='Executes the shown call once. After `500` check the notes of the incident before a new run: the note may be saved.', responses={**UNAUTHORIZED, 404: {'model': ErrorMessage, 'description': 'No such approval for this key'}, 409: {'model': ErrorMessage, 'description': 'The tool refused the call: no note was saved and the approval is used, start a new run'}})` | L412 |
+| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L82 |
+| `app_from_env` | `app_from_env() -> FastAPI` | — | L156 |
+| `get_service` | `get_service(request: Request) -> IncidentService` | — | L179 |
+| `get_api_key` | `get_api_key(request: Request, key: BearerKey) -> ApiKey` | — | L190 |
+| `get_tenant` | `get_tenant(entry: InjectedApiKey) -> Tenant` | — | L204 |
+| `get_knowledge_access` | `get_knowledge_access(entry: InjectedApiKey) -> KnowledgeAccess` | — | L218 |
+| `get_knowledge` | `get_knowledge(request: Request) -> KnowledgeService` | — | L223 |
+| `get_investigations` | `get_investigations(request: Request) -> InvestigationService` | — | L229 |
+| `refuse_service` | `refuse_service(request: Request, error: ServiceNotAllowedError) -> JSONResponse` | — | L297 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L302 |
+| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L308 |
+| `create_incident` | `create_incident(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=UNAUTHORIZED \| BAD_BODY)` | L313 |
+| `open_stream` | `open_stream(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L317 |
+| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=UNAUTHORIZED \| BAD_BODY)` | L326 |
+| `list_incidents` | `list_incidents(tenant: InjectedTenant, service: InjectedService) -> list[Incident]` | `@router.get('/incidents', responses=UNAUTHORIZED)` | L332 |
+| `get_incident` | `get_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=UNAUTHORIZED \| NOT_FOUND)` | L337 |
+| `resolve_incident` | `resolve_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**UNAUTHORIZED, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L352 |
+| `ask_knowledge` | `ask_knowledge(payload: KnowledgeQuestion, access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)], knowledge: Annotated[KnowledgeService, Depends(get_knowledge)]) -> GroundedAnswer` | `@router.post('/knowledge/ask', responses=UNAUTHORIZED \| FORBIDDEN \| BAD_BODY \| UNAVAILABLE)` | L362 |
+| `investigate_incident` | `investigate_incident(incident_id: str, access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)], investigations: InjectedInvestigations) -> Investigation` | `@router.post('/incidents/{incident_id}/investigate', description=INVESTIGATION, responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Triage is not finished'}, 503: {'model': ErrorMessage, 'description': 'The model, the embeddings or the index is unavailable: `detail` says what to do'}})` | L385 |
+| `get_investigation` | `get_investigation(incident_id: str, entry: InjectedApiKey, investigations: InjectedInvestigations) -> Investigation` | `@router.get('/incidents/{incident_id}/investigation', description=f"Last finished run of this key's services.\n\n{INVESTIGATION}", responses={**UNAUTHORIZED, 404: {'model': ErrorMessage, 'description': 'No result for this key'}})` | L409 |
+| `approve_call` | `approve_call(approval_id: str, entry: InjectedApiKey, investigations: InjectedInvestigations) -> Incident` | `@router.post('/approvals/{approval_id}', description='Executes the shown call once. After `500` check the notes of the incident before a new run: the note may be saved.', responses={**UNAUTHORIZED, 404: {'model': ErrorMessage, 'description': 'No such approval for this key'}, 409: {'model': ErrorMessage, 'description': 'The tool refused the call: no note was saved and the approval is used, start a new run'}})` | L425 |
+| `serve_mcp` | `serve_mcp(request: Request, entry: InjectedApiKey) -> McpResponse` | `@router.post('/mcp', include_in_schema=False)` | L436 |
