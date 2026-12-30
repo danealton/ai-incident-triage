@@ -123,3 +123,30 @@ def test_task_is_sent_and_text_is_the_answer() -> None:
     ]
     # Список полей закрыт: с `tool_choice="required"` агент не закончил бы текстом.
     assert set(body) == {"model", "messages", "max_tokens", "temperature", "tools", "stream", "stream_options"}
+
+
+def test_tools_are_sent_whole_and_in_order() -> None:
+    assert exact(sent(tools=[SEARCH, ERASE])["tools"]) == exact(
+        [
+            {
+                "type": "function",
+                "function": {
+                    "name": "search",
+                    "description": "Поиск по словам",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"query": {"type": "string"}},
+                        "required": ["query"],
+                    },
+                },
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "erase",
+                    "description": "",
+                    "parameters": {"type": "object", "properties": {}},
+                },
+            },
+        ]
+    )
