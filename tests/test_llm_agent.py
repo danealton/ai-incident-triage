@@ -294,3 +294,9 @@ def test_second_call_with_invalid_arguments_breaks_the_run() -> None:
 @pytest.mark.parametrize("arguments", ["null", "[]", '[["query", "pool"]]', '"{}"', "0", "false"])
 def test_arguments_that_are_not_an_object_break_the_run(arguments: str) -> None:
     assert failed(replied(called(arguments))) == contract(INVALID)
+
+
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity", "1e999", "-1e999"])
+@pytest.mark.parametrize("place", ['{"limit": %s}', '{"a": [{"b": %s}]}'], ids=["top", "inside"])
+def test_number_that_json_cannot_show_breaks_the_run(number: str, place: str) -> None:
+    assert failed(replied(called(place % number))) == contract(INVALID)
