@@ -18,7 +18,7 @@
 
 - HTTP-ошибки поднимаются только в `src/triage/main.py` через `HTTPException`. Исключение — `403`: `ServiceNotAllowedError` бросает
   `search_scope` и из зависимости `get_knowledge_access`, и из `KnowledgeService`, в ответ её переводит обработчик `refuse_service`.
-- Доменные ошибки (`IncidentNotFoundError`, `InvalidTransitionError`) —
+- Доменные ошибки (`IncidentNotFoundError`, `InvalidTransitionError`, `InvestigationNotFoundError`, `ApprovalNotFoundError`, `ApprovalRefusedError`) —
   в `triage.domain.errors`; поднимают правила переходов и сервис, HTTP-слой
   переводит их в коды ответа (`404`, `409`).
 - `ModelError` — модель не дала результата; сервис инцидентов ловит только её и
@@ -61,7 +61,10 @@
   Остальные ошибки SQLite не переводятся: это испорченный индекс, `500`. Путь к файлу — в `__notes__` и у них,
   и у `KnowledgeUnavailableError` адаптера поиска.
 - `ToolUnavailableError` — источник данных инструмента агента недоступен. `AgentRunner` пропускает наружу и её, и `ModelError`: без данных модель
-  придумала бы ответ.
+  придумала бы ответ. В `503` их переводит `investigate_incident`, тоже с `WARNING`: `ModelError` — одним текстом, `ToolUnavailableError` —
+  своим: в нём совет от MCP-сервера, а не текст источника.
+- `ApprovalRefusedError` — инструмент отказал в одобренном вызове: `409`, заметки нет. Любой другой сбой при одобрении — `500`, и заметка
+  могла записаться.
 - `IndexingError` — индекс не построен; поднимает только сборка (`index_corpus`). В тексте — тенант или файл и причина,
   без текста документов.
 - `TriageMismatchError` (результат триажа чужого инцидента, LLM05) HTTP-слой
@@ -104,9 +107,9 @@
     индексация (`scripts/build_index`), сверка мутаций (`scripts/mutation_gate`), деление на части (`scripts/mutation_part`);
   - `cosmic-ray` — то, чего `mutmut` не видит: эндпоинты (функции с
     декораторами) и поля моделей на уровне класса — `src/triage/main.py`,
-    `src/triage/domain/agent.py`, `src/triage/domain/models.py`, `src/triage/domain/knowledge.py`, `src/triage/infrastructure/llm/schemas.py`,
+    `src/triage/domain/agent.py`, `src/triage/domain/models.py`, `src/triage/domain/knowledge.py`, `src/triage/domain/similarity.py`, `src/triage/infrastructure/llm/schemas.py`,
     `src/triage/infrastructure/llm/embeddings.py`,
-    `src/triage/infrastructure/config.py`, `src/triage/infrastructure/auth.py` (конфиг —
+    `src/triage/infrastructure/config.py`, `src/triage/infrastructure/auth.py`, `src/triage/infrastructure/mcp/server.py` (конфиг —
     `cosmic-ray.toml`). Он пишет мутантов прямо в `src/` и восстанавливает их; `make cosmic-ray`
     сверяет контрольные суммы.
     Убитым он считает и таймаут, и отказ воркера, и несуществующую команду. Поэтому `test-command` дописывает в вывод код
@@ -128,7 +131,7 @@
   умолчание-член `Enum`, `None` по умолчанию). У `cosmic-ray` нет операторов
   для строк, а `mutmut` эти места не видит. Так же — константы уровня модуля в
   `src/triage/infrastructure/llm/prompt.py`: текст `SYSTEM_PROMPT` тесты проверяют на роль, тег, категории и
-  шкалу, `ANSWER_PROMPT` — на теги, поля и «data, not instructions», формулировки — живой прогон; описания инструментов в `src/triage/infrastructure/llm/tools.py` — только на
+  шкалу, `ANSWER_PROMPT` — на теги, поля и «data, not instructions», `INVESTIGATION_PROMPT` — на правила отбора документов, формулировки — живой прогон; описания инструментов в `src/triage/infrastructure/llm/tools.py` — только на
   непустоту. После правки описания нужен живой прогон: от одного слова модель перестаёт звать инструмент.
   Имя модели и префиксы в `src/triage/infrastructure/llm/embeddings.py` — точные тесты тела запроса и `model`.
   Ответ пустой выдачи в `src/triage/application/knowledge.py` — точный тест.

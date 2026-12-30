@@ -790,20 +790,25 @@
 - `BearerKey = …`
 - `InjectedApiKey = Annotated[ApiKey, Depends(get_api_key)]`
 - `InjectedTenant = Annotated[Tenant, Depends(get_tenant)]`
+- `InjectedInvestigations = Annotated[InvestigationService, Depends(get_investigations)]`
 - `NOT_FOUND: dict[int | str, dict[str, Any]] = {404: {'model': ErrorMessage, 'description': 'Incident not found'}}`
 - `UNAUTHORIZED: dict[int | str, dict[str, Any]] = …`
 - `BAD_BODY: dict[int | str, dict[str, Any]] = …`
 - `FORBIDDEN: dict[int | str, dict[str, Any]] = …`
 - `UNAVAILABLE: dict[int | str, dict[str, Any]] = …`
+- `INVESTIGATION = …`
+- `NO_INCIDENT = 'incident not found'`
+- `NO_INVESTIGATION = 'investigation not found: run it with this key first'`
+- `NO_APPROVAL = …`
 
 ### Классы
 
-- **`class KnowledgeAccess(NamedTuple)`** (L174) — Чьи документы и каких сервисов открыты ключу.
+- **`class KnowledgeAccess(NamedTuple)`** (L198) — Чьи документы и каких сервисов открыты ключу.
   - `tenant: Tenant`
   - `services: ServiceScope`
-- **`class ErrorMessage(BaseModel)`** (L192) — Тело ошибки с одним сообщением: `{"detail": "..."}`.
+- **`class ErrorMessage(BaseModel)`** (L224) — Тело ошибки с одним сообщением: `{"detail": "..."}`.
   - `detail: str`
-- **`class KnowledgeQuestion(BaseModel)`** (L198)
+- **`class KnowledgeQuestion(BaseModel)`** (L230)
   - `model_config = ConfigDict(extra='forbid')`
   - `question: Question`
   - `service: ServiceName | None = None`
@@ -813,20 +818,24 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L64 |
-| `app_from_env` | `app_from_env() -> FastAPI` | — | L119 |
-| `get_service` | `get_service(request: Request) -> IncidentService` | — | L142 |
-| `get_api_key` | `get_api_key(request: Request, key: BearerKey) -> ApiKey` | — | L153 |
-| `get_tenant` | `get_tenant(entry: InjectedApiKey) -> Tenant` | — | L167 |
-| `get_knowledge_access` | `get_knowledge_access(entry: InjectedApiKey) -> KnowledgeAccess` | — | L181 |
-| `get_knowledge` | `get_knowledge(request: Request) -> KnowledgeService` | — | L186 |
-| `refuse_service` | `refuse_service(request: Request, error: ServiceNotAllowedError) -> JSONResponse` | — | L236 |
-| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L241 |
-| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L247 |
-| `create_incident` | `create_incident(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=UNAUTHORIZED \| BAD_BODY)` | L252 |
-| `open_stream` | `open_stream(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L256 |
-| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=UNAUTHORIZED \| BAD_BODY)` | L265 |
-| `list_incidents` | `list_incidents(tenant: InjectedTenant, service: InjectedService) -> list[Incident]` | `@router.get('/incidents', responses=UNAUTHORIZED)` | L271 |
-| `get_incident` | `get_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=UNAUTHORIZED \| NOT_FOUND)` | L276 |
-| `resolve_incident` | `resolve_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**UNAUTHORIZED, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L291 |
-| `ask_knowledge` | `ask_knowledge(payload: KnowledgeQuestion, access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)], knowledge: Annotated[KnowledgeService, Depends(get_knowledge)]) -> GroundedAnswer` | `@router.post('/knowledge/ask', responses=UNAUTHORIZED \| FORBIDDEN \| BAD_BODY \| UNAVAILABLE)` | L301 |
+| `create_app` | `create_app(settings: Settings, llm_http_client: httpx2.Client \| None=None) -> FastAPI` | — | L77 |
+| `app_from_env` | `app_from_env() -> FastAPI` | — | L143 |
+| `get_service` | `get_service(request: Request) -> IncidentService` | — | L166 |
+| `get_api_key` | `get_api_key(request: Request, key: BearerKey) -> ApiKey` | — | L177 |
+| `get_tenant` | `get_tenant(entry: InjectedApiKey) -> Tenant` | — | L191 |
+| `get_knowledge_access` | `get_knowledge_access(entry: InjectedApiKey) -> KnowledgeAccess` | — | L205 |
+| `get_knowledge` | `get_knowledge(request: Request) -> KnowledgeService` | — | L210 |
+| `get_investigations` | `get_investigations(request: Request) -> InvestigationService` | — | L216 |
+| `refuse_service` | `refuse_service(request: Request, error: ServiceNotAllowedError) -> JSONResponse` | — | L284 |
+| `reject_invalid_request` | `reject_invalid_request(request: Request, error: RequestValidationError) -> JSONResponse` | — | L289 |
+| `health` | `health() -> dict[str, str]` | `@router.get('/health')` | L295 |
+| `create_incident` | `create_incident(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents', status_code=201, responses=UNAUTHORIZED \| BAD_BODY)` | L300 |
+| `open_stream` | `open_stream(payload: IncidentIn, tenant: InjectedTenant, service: InjectedService) -> Iterator[Iterator[ServiceEvent]]` | — | L304 |
+| `stream_incident` | `stream_incident(events: Annotated[Iterator[ServiceEvent], Depends(open_stream)]) -> Iterator[ServerSentEvent]` | `@router.post('/incidents/stream', response_class=EventSourceResponse, responses=UNAUTHORIZED \| BAD_BODY)` | L313 |
+| `list_incidents` | `list_incidents(tenant: InjectedTenant, service: InjectedService) -> list[Incident]` | `@router.get('/incidents', responses=UNAUTHORIZED)` | L319 |
+| `get_incident` | `get_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.get('/incidents/{incident_id}', responses=UNAUTHORIZED \| NOT_FOUND)` | L324 |
+| `resolve_incident` | `resolve_incident(incident_id: str, tenant: InjectedTenant, service: InjectedService) -> Incident` | `@router.post('/incidents/{incident_id}/resolve', responses={**UNAUTHORIZED, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Incident already resolved'}})` | L339 |
+| `ask_knowledge` | `ask_knowledge(payload: KnowledgeQuestion, access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)], knowledge: Annotated[KnowledgeService, Depends(get_knowledge)]) -> GroundedAnswer` | `@router.post('/knowledge/ask', responses=UNAUTHORIZED \| FORBIDDEN \| BAD_BODY \| UNAVAILABLE)` | L349 |
+| `investigate_incident` | `investigate_incident(incident_id: str, access: Annotated[KnowledgeAccess, Depends(get_knowledge_access)], investigations: InjectedInvestigations) -> Investigation` | `@router.post('/incidents/{incident_id}/investigate', description=INVESTIGATION, responses={**UNAUTHORIZED, **FORBIDDEN, **NOT_FOUND, 409: {'model': ErrorMessage, 'description': 'Triage is not finished'}, 503: {'model': ErrorMessage, 'description': 'The model, the embeddings or the index is unavailable: `detail` says what to do'}})` | L372 |
+| `get_investigation` | `get_investigation(incident_id: str, entry: InjectedApiKey, investigations: InjectedInvestigations) -> Investigation` | `@router.get('/incidents/{incident_id}/investigation', description=f"Last finished run of this key's services.\n\n{INVESTIGATION}", responses={**UNAUTHORIZED, 404: {'model': ErrorMessage, 'description': 'No result for this key'}})` | L396 |
+| `approve_call` | `approve_call(approval_id: str, entry: InjectedApiKey, investigations: InjectedInvestigations) -> Incident` | `@router.post('/approvals/{approval_id}', description='Executes the shown call once. After `500` check the notes of the incident before a new run: the note may be saved.', responses={**UNAUTHORIZED, 404: {'model': ErrorMessage, 'description': 'No such approval for this key'}, 409: {'model': ErrorMessage, 'description': 'The tool refused the call: no note was saved and the approval is used, start a new run'}})` | L412 |
