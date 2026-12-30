@@ -65,3 +65,10 @@ def _tagged(chunk: RetrievedChunk) -> str:
 
 def _text(text: str) -> str:
     return text.replace("<", "&lt;")
+
+
+INVESTIGATION_PROMPT = ""
+
+
+def investigation_message(incident: Incident) -> str:
+    raise NotImplementedError
