@@ -170,3 +170,33 @@ def test_call_and_its_output_are_sent_back() -> None:
         },
         {"role": "tool", "tool_call_id": "c1", "content": " found "},
     ]
+
+
+MIXED: dict[str, Any] = {"query": "  пул № ½ ", "filter": {"b": [None, False, 0, 1.0], "a": ""}}
+
+
+def test_two_calls_are_sent_in_order_with_arguments_as_they_were() -> None:
+    calls = [ToolCall(id="z", name="search", arguments=MIXED), ToolCall(id="a", name="erase", arguments={})]
+    outputs = [ToolMessage(call_id="z", content="один"), ToolMessage(call_id="a", content="")]
+
+    messages = sent([*TASK, AssistantMessage(content="", tool_calls=calls), *outputs])["messages"]
+
+    assert messages[2:] == [
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "z",
+                    "type": "function",
+                    "function": {
+                        "name": "search",
+                        "arguments": '{"query": "  пул № ½ ", "filter": {"b": [null, false, 0, 1.0], "a": ""}}',
+                    },
+                },
+                {"id": "a", "type": "function", "function": {"name": "erase", "arguments": "{}"}},
+            ],
+        },
+        {"role": "tool", "tool_call_id": "z", "content": "один"},
+        {"role": "tool", "tool_call_id": "a", "content": ""},
+    ]
