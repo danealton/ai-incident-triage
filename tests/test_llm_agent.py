@@ -1,5 +1,6 @@
 """`ChatAgentModel` (спека 07, раздел 4): запрос агента, разбор ответа, негодные ответы, токены, breaker, запись о вызове."""
 
+import copy
 import json
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -200,3 +201,47 @@ def test_two_calls_are_sent_in_order_with_arguments_as_they_were() -> None:
         {"role": "tool", "tool_call_id": "z", "content": "один"},
         {"role": "tool", "tool_call_id": "a", "content": ""},
     ]
+
+
+def turns(*names: str) -> list[AgentMessage]:
+    """Задание и по ходу модели на каждое имя: два вызова и два вывода."""
+    messages = [*TASK]
+    for name in names:
+        calls = [ToolCall(id=f"{name}{number}", name="search", arguments={"query": name}) for number in "21"]
+        messages.append(AssistantMessage(content=name, tool_calls=calls))
+        messages += [ToolMessage(call_id=call.id, content=f"output of {call.id}") for call in calls]
+    return messages
+
+
+def test_history_of_several_turns_is_sent_whole() -> None:
+    messages = sent(turns("b", "a", "c"))["messages"]
+
+    assert [message.get("tool_call_id", message["content"]) for message in messages[2:]] == [
+        "b", "b2", "b1", "a", "a2", "a1", "c", "c2", "c1",
+    ]  # fmt: skip
+
+
+def test_messages_and_tools_of_caller_stay_as_they_were() -> None:
+    calls = [ToolCall(id=name, name="search", arguments=copy.deepcopy(MIXED)) for name in "za"]
+    outputs = [ToolMessage(call_id=name, content="x") for name in "za"]
+    messages, tools = [*TASK, AssistantMessage(content="", tool_calls=calls), *outputs], [SEARCH, ERASE]
+    before = copy.deepcopy((messages, tools))
+
+    sent(messages, tools)
+
+    assert (messages, tools) == before
+
+
+def test_long_output_is_sent_whole() -> None:
+    messages = sent([*turns("a"), ToolMessage(call_id="z", content="я" * 3000)])["messages"]
+
+    assert messages[-1] == {"role": "tool", "tool_call_id": "z", "content": "я" * 3000}
+
+
+def test_settings_of_model_are_sent() -> None:
+    fake = fake_of(replied(text_items()))
+
+    agent(fake, llm_model="m-7", llm_max_tokens=700, llm_reasoning_effort="low").generate(TASK, [SEARCH])
+
+    [body] = bodies(fake)
+    assert (body["model"], body["max_tokens"], body["temperature"], body["reasoning_effort"]) == ("m-7", 700, 0, "low")
