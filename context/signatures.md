@@ -590,6 +590,22 @@
 | `run_tool` | `run_tool(name: str, arguments: str, tenant: Tenant, repository: IncidentRepository) -> ToolRun` | — | L85 |
 | `public_name` | `public_name(name: str) -> str` | — | L99 |
 
+## `triage.infrastructure.mcp` — [src/triage/infrastructure/mcp/__init__.py](../src/triage/infrastructure/mcp/__init__.py)
+
+## `triage.infrastructure.mcp.server` — [src/triage/infrastructure/mcp/server.py](../src/triage/infrastructure/mcp/server.py)
+
+### Классы
+
+- **`class Access(NamedTuple)`** (L17) — Чьи данные открыты запросу; `services=None` — базы знаний у ключа нет.
+  - `tenant: Tenant`
+  - `services: ServiceScope | None`
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `build_server` | `build_server(incidents: IncidentService, retriever: RetrieverPort, access_of: AccessOf) -> Server` | — | L27 |
+
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 
 ### Классы
