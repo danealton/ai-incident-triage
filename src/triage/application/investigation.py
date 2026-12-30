@@ -69,6 +69,9 @@ class InvestigationService:
         )
         return found
 
+    def latest(self, tenant: Tenant, services: ServiceScope | None, incident_id: str) -> Investigation:
+        raise NotImplementedError
+
     def _existing(self, tenant: Tenant, incident_id: str) -> Incident:
         incident = self._incidents.get(tenant, incident_id)
         if incident is None:

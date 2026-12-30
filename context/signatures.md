@@ -42,6 +42,7 @@
 | :--- | :--- | :--- | :--- |
 | `InvestigationService.__init__` | `__init__(self, incidents: IncidentService, model_of: Callable[[str], LLMPort], tools_of: Callable[[Tenant, ServiceScope \| None], ToolExecutorPort], instructions: str, task_of: Callable[[Incident], str]) -> None` | — | L34 |
 | `InvestigationService.investigate` | `investigate(self, tenant: Tenant, services: ServiceScope, incident_id: str) -> Investigation` | — | L48 |
+| `InvestigationService.latest` | `latest(self, tenant: Tenant, services: ServiceScope \| None, incident_id: str) -> Investigation` | — | L72 |
 
 ## `triage.application.knowledge` — [src/triage/application/knowledge.py](../src/triage/application/knowledge.py)
 
@@ -162,6 +163,7 @@
 - **`class ServiceNotAllowedError(Exception)`** (L24) — Ключу не открыт этот сервис или вся база знаний; какой из случаев и какой сервис — в ошибке не видно.
 - **`class UngroundedAnswerError(Exception)`** (L28) — Порт вернул ответ с нарушением правила цитат. Не `ModelError`: повтор уже был у адаптера, это его баг.
 - **`class ToolUnavailableError(Exception)`** (L32) — Источник данных инструмента недоступен: запуск агента прерывается, иначе модель придумала бы ответ без данных.
+- **`class InvestigationNotFoundError(Exception)`** (L36) — Законченного расследования инцидента с этой областью базы знаний у тенанта нет.
 
 ## `triage.domain.events` — [src/triage/domain/events.py](../src/triage/domain/events.py)
 

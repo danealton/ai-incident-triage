@@ -1,5 +1,6 @@
-"""Запуск расследования (спека 07, раздел 4): проверки до модели, негодный вызов, запись о запуске."""
+"""Запуск расследования и последний результат (спека 07, раздел 4): проверки до модели, негодный вызов, замена результата."""
 
+import logging
 import traceback
 from typing import Any
 
@@ -7,9 +8,11 @@ import pytest
 from fakes import ACME, GLOBEX, FakeAgentModel, ModelDown
 from investigation_fakes import (
     DB,
+    DB_WEB,
     INSTRUCTIONS,
     Desk,
     FailingModel,
+    Meanwhile,
     calls,
     plans,
     says,
@@ -19,6 +22,7 @@ from leaks import leaked_parts
 from triage.domain.agent import (
     Approval,
     Investigation,
+    LLMReply,
     StopReason,
     SystemMessage,
     ToolRecord,
@@ -27,10 +31,11 @@ from triage.domain.agent import (
 from triage.domain.errors import (
     IncidentNotFoundError,
     InvalidTransitionError,
+    InvestigationNotFoundError,
     ModelError,
     ToolUnavailableError,
 )
-from triage.domain.knowledge import ALL_SERVICES
+from triage.domain.knowledge import ALL_SERVICES, ServiceScope
 from triage.domain.models import IncidentStatus
 
 MARKER = "Secret-Argument"
@@ -233,6 +238,49 @@ def test_note_within_limits_is_proposed(desk: Desk, note: str) -> None:
     assert desk.run(incident, plans(incident, note))
 
 
+def test_result_is_read_after_run(desk: Desk) -> None:
+    incident = desk.created()
+    with pytest.raises(InvestigationNotFoundError):
+        desk.service.latest(ACME, ALL_SERVICES, incident.id)
+    desk.models = [FakeAgentModel(plans(incident))]
+
+    found = desk.service.investigate(ACME, ALL_SERVICES, incident.id)
+
+    assert [desk.service.latest(ACME, ALL_SERVICES, incident.id) for _ in range(2)] == [found, found]
+
+
+SEARCH = [calls("search_incidents", 5, query=str(number)) for number in range(6)]
+
+
+@pytest.mark.parametrize(
+    ("replies", "reason", "steps", "tokens", "searches"),
+    [
+        ([says("new")], "completed", 1, 7, 0),
+        (SEARCH, "max_steps_reached", 6, 30, 6),
+        ([SEARCH[0], calls("search_incidents", 19_996, query="q")], "budget_exceeded", 2, 20_001, 1),
+        ([SEARCH[0], calls("search_incidents", 19_995, query="q"), says("end", 0)], "completed", 3, 20_000, 2),
+        ([SEARCH[0]] * 3, "loop_detected", 3, 15, 2),
+    ],
+    ids=["completed", "steps", "over-budget", "at-budget", "loop"],
+)
+def test_new_run_replaces_result_and_is_logged_once(
+    desk: Desk, caplog: pytest.LogCaptureFixture, replies: list[LLMReply], reason: str, steps: int, tokens: int, searches: int
+) -> None:
+    incident = desk.created()
+    desk.run(incident, plans(incident))
+    caplog.set_level(1)
+    caplog.clear()
+
+    desk.run(incident, *replies)
+
+    latest = desk.service.latest(ACME, ALL_SERVICES, incident.id)
+    assert (latest.stop_reason, latest.step_count, latest.total_tokens) == (reason, steps, tokens)
+    asked = [call.arguments for reply in replies[:searches] for call in reply.tool_calls]
+    assert ([call.arguments for call in latest.tool_calls], latest.approval) == (asked, None)
+    text = f"investigation incident_id={incident.id} stop_reason={reason} steps={steps} tokens={tokens}"
+    assert caplog.record_tuples == [("triage.application.investigation", logging.INFO, text)]
+
+
 def test_plan_and_answer_are_logged_without_their_text(
     desk: Desk, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -246,3 +294,110 @@ def test_plan_and_answer_are_logged_without_their_text(
     assert record.getMessage() == f"investigation incident_id={incident.id} stop_reason=awaiting_approval steps=2 tokens=42"
     desk.run(incident, says(MARKER))
     assert leaked_parts((MARKER,), "", caplog, capsys) == []
+
+
+def test_failed_run_keeps_result_and_logs_nothing(
+    desk: Desk, caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    incident = desk.created()
+    desk.run(incident, plans(incident))
+    before = desk.service.latest(ACME, ALL_SERVICES, incident.id)
+    caplog.set_level(1)
+    caplog.clear()
+
+    desk.models = [FailingModel(ModelDown(MARKER))]
+    with pytest.raises(ModelDown):
+        desk.service.investigate(ACME, ALL_SERVICES, incident.id)
+    with pytest.raises(ModelError):
+        desk.run(incident, calls("add_incident_note", incident_id=incident.id, note=MARKER, extra=MARKER))
+
+    assert desk.service.latest(ACME, ALL_SERVICES, incident.id) == before
+    # Запись об отказе — дело HTTP-слоя.
+    assert (caplog.records, capsys.readouterr()) == ([], ("", ""))
+
+
+def test_failed_run_keeps_result_that_appeared_meanwhile(desk: Desk) -> None:
+    incident = desk.created()
+    desk.run(incident, says("old"))
+
+    def meanwhile() -> None:
+        desk.run(incident, says("newer"))
+        raise ModelDown("timeout")
+
+    desk.models = [Meanwhile(says("never"), meanwhile)]
+    with pytest.raises(ModelDown):
+        desk.service.investigate(ACME, ALL_SERVICES, incident.id)
+
+    assert desk.service.latest(ACME, ALL_SERVICES, incident.id).answer == "newer"
+
+
+def test_other_requests_do_not_wait_for_model(desk: Desk) -> None:
+    incident, other = desk.created("A"), desk.created("B")
+    desk.run(incident, says("previous"))
+    seen: list[str | None] = []
+
+    def meanwhile() -> None:
+        seen.append(desk.service.latest(ACME, ALL_SERVICES, incident.id).answer)
+        desk.run(other, says("other"))
+
+    desk.models = [Meanwhile(says("slow"), meanwhile)]
+    desk.service.investigate(ACME, ALL_SERVICES, incident.id)
+
+    assert seen == ["previous"]
+    assert desk.service.latest(ACME, ALL_SERVICES, other.id).answer == "other"
+
+
+def test_results_of_incidents_and_scopes_do_not_mix(desk: Desk) -> None:
+    first, second = desk.created("A"), desk.created("B")
+    desk.run(first, says("first, all"))
+    desk.run(first, says("first, db"), services=DB)
+    desk.run(second, says("second, db"), services=DB)
+
+    def answer(services: Any, incident_id: str) -> str | None:
+        return desk.service.latest(ACME, services, incident_id).answer
+
+    assert answer(ALL_SERVICES, first.id) == "first, all"
+    assert answer(DB, first.id) == "first, db"
+    assert answer(DB, second.id) == "second, db"
+    for tenant, services, incident_id in [
+        (ACME, ALL_SERVICES, second.id),
+        (ACME, DB_WEB, first.id),
+        (ACME, None, first.id),
+        (GLOBEX, ALL_SERVICES, first.id),
+    ]:
+        with pytest.raises(InvestigationNotFoundError):
+            desk.service.latest(tenant, services, incident_id)
+
+
+@pytest.mark.parametrize(("ran", "asks"), [(ALL_SERVICES, DB), (DB_WEB, DB), (DB, DB_WEB)], ids=["all", "wider", "narrower"])
+def test_result_of_overlapping_scope_is_closed(desk: Desk, ran: ServiceScope, asks: ServiceScope) -> None:
+    incident = desk.created()
+    desk.run(incident, says("closed"), services=ran)
+
+    with pytest.raises(InvestigationNotFoundError):
+        desk.service.latest(ACME, asks, incident.id)
+
+
+def test_equal_scope_opens_result(desk: Desk) -> None:
+    incident = desk.created()
+    desk.run(incident, says("open"), services=frozenset(["web", "db"]))
+
+    assert desk.service.latest(ACME, frozenset(["db", "web"]), incident.id).answer == "open"
+
+
+def test_missing_result_does_not_say_why(desk: Desk) -> None:
+    incident = desk.created()
+    desk.run(incident, says("closed"), services=DB)
+    texts = set()
+
+    for tenant, services, asked in [
+        (GLOBEX, DB, incident.id),
+        (ACME, ALL_SERVICES, incident.id),
+        (ACME, None, incident.id),
+        (ACME, DB, "missing"),
+    ]:
+        with pytest.raises(InvestigationNotFoundError) as raised:
+            desk.service.latest(tenant, services, asked)
+        texts.add(str(raised.value).replace(asked, "<id>"))
+
+    assert len(texts) == 1
