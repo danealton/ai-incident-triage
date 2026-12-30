@@ -105,3 +105,22 @@ class AgentResult(BaseModel):
     total_tokens: int
     tool_calls: list[ToolRecord] = []
     pending: ToolCall | None = None
+
+
+class Approval(BaseModel):
+    """Вызов, который ждёт одобрения человека: исполнен будет ровно он."""
+
+    id: str
+    tool: str
+    arguments: dict[str, Any]
+
+
+class Investigation(BaseModel):
+    """Итог расследования для человека. `awaiting_approval` без `approval` — вызов уже погашен."""
+
+    stop_reason: StopReason
+    answer: str | None
+    step_count: int
+    total_tokens: int
+    tool_calls: list[ToolRecord]
+    approval: Approval | None

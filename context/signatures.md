@@ -25,6 +25,19 @@
 | `AgentRunner.__init__` | `__init__(self, llm: LLMPort, tools: ToolExecutorPort, max_steps: int=6, max_total_tokens: int=20000) -> None` | — | L26 |
 | `AgentRunner.run` | `run(self, instructions: str, goal: str) -> AgentResult` | — | L34 |
 
+## `triage.application.investigation` — [src/triage/application/investigation.py](../src/triage/application/investigation.py)
+
+### Классы
+
+- **`class InvestigationService`** (L12) — Запускает агента по инциденту.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `InvestigationService.__init__` | `__init__(self, incidents: IncidentService, model_of: Callable[[str], LLMPort], tools_of: Callable[[Tenant, ServiceScope \| None], ToolExecutorPort], instructions: str, task_of: Callable[[Incident], str]) -> None` | — | L19 |
+| `InvestigationService.investigate` | `investigate(self, tenant: Tenant, services: ServiceScope, incident_id: str) -> Investigation` | — | L33 |
+
 ## `triage.application.knowledge` — [src/triage/application/knowledge.py](../src/triage/application/knowledge.py)
 
 ### Объекты модуля
@@ -120,12 +133,23 @@
   - `total_tokens: int`
   - `tool_calls: list[ToolRecord] = []`
   - `pending: ToolCall | None = None`
+- **`class Approval(BaseModel)`** (L110) — Вызов, который ждёт одобрения человека: исполнен будет ровно он.
+  - `id: str`
+  - `tool: str`
+  - `arguments: dict[str, Any]`
+- **`class Investigation(BaseModel)`** (L118) — Итог расследования для человека. `awaiting_approval` без `approval` — вызов уже погашен.
+  - `stop_reason: StopReason`
+  - `answer: str | None`
+  - `step_count: int`
+  - `total_tokens: int`
+  - `tool_calls: list[ToolRecord]`
+  - `approval: Approval | None`
 
 ## `triage.domain.errors` — [src/triage/domain/errors.py](../src/triage/domain/errors.py)
 
 ### Классы
 
-- **`class InvalidTransitionError(Exception)`** (L4) — Переход запрещён из текущего статуса или заметка пришла до конца триажа; инцидент остаётся как был.
+- **`class InvalidTransitionError(Exception)`** (L4) — Переход запрещён из текущего статуса, заметка или расследование — до конца триажа; инцидент остаётся как был.
 - **`class IncidentNotFoundError(Exception)`** (L8) — Инцидента с таким id у тенанта нет; чужой — тоже «нет»: ошибка не выдаёт, что он есть.
 - **`class TriageMismatchError(Exception)`** (L12) — Результат триажа относится к другому инциденту (LLM05); инцидент остаётся как был.
 - **`class ModelError(Exception)`** (L16) — Модель не дала результата (недоступна, ответ нарушил контракт); у триажа — база для fallback.
