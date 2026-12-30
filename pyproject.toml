@@ -10,6 +10,7 @@ requires-python = ">=3.15"
 dependencies = [
     "fastapi>=0.168.3",
     "httpx2>=2.18.1",
+    "mcp==2.4.1",
     "openai==3.74.1",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
@@ -127,6 +128,9 @@ forbidden_modules = [
     "requests",
     "sqlite3",
     "sqlalchemy",
+    "mcp",
+    "mcp_types",
+    "anyio",
 ]
 
 [[tool.importlinter.contracts]]
