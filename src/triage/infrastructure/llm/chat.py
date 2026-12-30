@@ -140,6 +140,11 @@ class ChatModel:
         self._clock = clock
         self._breaker = CircuitBreaker(clock)
 
+    @property
+    def max_tokens(self) -> int:
+        """Предел токенов одного ответа."""
+        return self._max_tokens
+
     def admit(self, subject: str) -> None:
         """Breaker открыт — запись и `LLMUnavailableError` без вызова модели."""
         if not self._breaker.allow():
