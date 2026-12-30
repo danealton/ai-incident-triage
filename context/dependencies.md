@@ -113,6 +113,7 @@ graph LR
     triage_infrastructure_mcp_server --> triage_domain_knowledge
     triage_infrastructure_mcp_server --> triage_domain_models
     triage_infrastructure_mcp_server --> triage_domain_ports
+    triage_infrastructure_mcp_server --> triage_domain_similarity
     triage_infrastructure_memory --> triage_domain_models
     triage_infrastructure_retrieval_chunking --> triage_domain_knowledge
     triage_infrastructure_retrieval_corpus --> triage_domain_models
@@ -146,7 +147,7 @@ graph LR
 ```
 
 - **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.application.agent`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.infrastructure.mcp`, `triage.infrastructure.mcp.server`, `triage.infrastructure.retrieval`, `triage.infrastructure.retrieval.index`, `triage.main`
-- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (21), `triage.domain.knowledge` (10), `triage.domain.ports` (8), `triage.domain.errors` (7), `triage.domain.events` (7), `triage.domain.owners` (3), `triage.infrastructure.config` (3), `triage.infrastructure.llm.chat` (3), `triage.infrastructure.llm.errors` (3), `triage.infrastructure.llm.schemas` (3), `triage.application.service` (2), `triage.domain.agent` (2), `triage.infrastructure.auth` (2), `triage.infrastructure.llm.prompt` (2), `triage.infrastructure.llm.sdk` (2), `triage.infrastructure.retrieval.chunking` (2), `triage.infrastructure.retrieval.database` (2)
+- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (21), `triage.domain.knowledge` (10), `triage.domain.ports` (8), `triage.domain.errors` (7), `triage.domain.events` (7), `triage.domain.owners` (3), `triage.infrastructure.config` (3), `triage.infrastructure.llm.chat` (3), `triage.infrastructure.llm.errors` (3), `triage.infrastructure.llm.schemas` (3), `triage.application.service` (2), `triage.domain.agent` (2), `triage.domain.similarity` (2), `triage.infrastructure.auth` (2), `triage.infrastructure.llm.prompt` (2), `triage.infrastructure.llm.sdk` (2), `triage.infrastructure.retrieval.chunking` (2), `triage.infrastructure.retrieval.database` (2)
 
 ## Сторонние пакеты
 
@@ -175,7 +176,7 @@ graph LR
 
 ## Импортируются, но не объявлены в `pyproject.toml`
 
-- `anyio` — в `tests/test_api_knowledge_isolation.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`
+- `anyio` — в `src/triage/infrastructure/mcp/server.py`, `tests/test_api_knowledge_isolation.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`
 - `apps` — в `tests/conftest.py`, `tests/knowledge_app.py`, `tests/test_api.py`, `tests/test_api_auth.py`, `tests/test_api_contract.py`, `tests/test_api_fuzz.py`, `tests/test_api_knowledge.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app.py`, `tests/test_app_knowledge.py`, `tests/test_body_limit.py`, `tests/test_config.py`, `tests/test_embeddings.py`, `tests/test_embeddings_errors.py`, `tests/test_llm.py`, `tests/test_llm_answer.py`, `tests/test_llm_answer_breaker.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_contract.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tool_errors.py`, `tests/test_llm_tools.py`, `tests/test_make_index.py`, `tests/test_properties.py`, `tests/test_validation.py`
 - `fakes` — в `tests/knowledge_app.py`, `tests/mcp_fakes.py`, `tests/test_agent_runner.py`, `tests/test_api.py`, `tests/test_api_stream.py`, `tests/test_api_tenants.py`, `tests/test_app_knowledge.py`, `tests/test_corpus.py`, `tests/test_embeddings.py`, `tests/test_heuristic.py`, `tests/test_index.py`, `tests/test_knowledge.py`, `tests/test_knowledge_service.py`, `tests/test_lifecycle.py`, `tests/test_llm.py`, `tests/test_llm_breaker.py`, `tests/test_llm_contract.py`, `tests/test_llm_events.py`, `tests/test_llm_log.py`, `tests/test_llm_prompt.py`, `tests/test_llm_recent_incidents.py`, `tests/test_llm_surrogates.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_tools.py`, `tests/test_mcp_server.py`, `tests/test_memory.py`, `tests/test_retriever.py`, `tests/test_retriever_stats.py`, `tests/test_service.py`, `tests/test_similarity.py`
 - `knowledge_app` — в `tests/test_api_fuzz.py`, `tests/test_api_knowledge.py`, `tests/test_api_knowledge_breaker.py`, `tests/test_api_knowledge_isolation.py`, `tests/test_api_knowledge_unavailable.py`

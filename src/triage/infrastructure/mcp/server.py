@@ -1,13 +1,18 @@
 """MCP-сервер: инструменты над инцидентами и базой знаний, ресурс с её числами (спека 07, раздел 3)."""
 
+import json
 from collections.abc import Callable
 from typing import Any, NamedTuple
 
+import anyio.to_thread
 from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel.server import Server
 from mcp_types import (
+    CallToolRequestParams,
+    CallToolResult,
     ListToolsResult,
     PaginatedRequestParams,
+    TextContent,
     Tool,
     ToolAnnotations,
 )
@@ -18,8 +23,9 @@ from triage.domain.knowledge import (
     Question,
     ServiceScope,
 )
-from triage.domain.models import Tenant
+from triage.domain.models import Incident, Tenant
 from triage.domain.ports import RetrieverPort
+from triage.domain.similarity import IncidentQuery
 
 _READS = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True)
 
@@ -43,21 +49,25 @@ class _Tool(NamedTuple):
     description: str
     arguments: type[BaseModel]
     annotations: ToolAnnotations
+    run: Callable[[Access, Any], dict[str, object]]
 
 
 def build_server(incidents: IncidentService, retriever: RetrieverPort, access_of: AccessOf) -> Server:
-    handlers = _Handlers(_tools())
+    """`access_of` зовётся заново на каждый запрос, который дошёл до сценария: у одного сервера бывают клиенты с разными ключами."""
+    handlers = _Handlers(_tools(incidents), access_of)
     return Server(
         "triage",
         on_list_tools=handlers.list_tools,
+        on_call_tool=handlers.call_tool,
     )
 
 
 class _Handlers:
-    """Запросы протокола."""
+    """Запросы протокола. Доступ не хранится: он свой у каждого запроса."""
 
-    def __init__(self, tools: dict[str, _Tool]) -> None:
+    def __init__(self, tools: dict[str, _Tool], access_of: AccessOf) -> None:
         self._tools = tools
+        self._access_of = access_of
 
     async def list_tools(
         self,
@@ -66,8 +76,20 @@ class _Handlers:
     ) -> ListToolsResult:
         return ListToolsResult(tools=[_listed(name, tool) for name, tool in self._tools.items()])
 
+    async def call_tool(self, ctx: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
+        tool = self._tools[params.name]
+        arguments = tool.arguments.model_validate(params.arguments or {})
+        # Доступ — до потока: он принадлежит этому запросу.
+        report = await anyio.to_thread.run_sync(tool.run, self._access_of(ctx), arguments)
+        text = json.dumps(report, ensure_ascii=False)  # pragma: no mutate — None ложно, как False
+        return _result(text, is_error=False)
 
-def _tools() -> dict[str, _Tool]:
+
+def _tools(incidents: IncidentService) -> dict[str, _Tool]:
+
+    def search_incidents(access: Access, arguments: _IncidentSearch) -> dict[str, object]:
+        found = incidents.search(access.tenant, IncidentQuery(text=arguments.query))
+        return {"incidents": [_incident(incident) for incident in found]}
 
     return {
         "search_incidents": _Tool(
@@ -75,6 +97,7 @@ def _tools() -> dict[str, _Tool]:
             "The incident you are investigating can be in the results: it is not a similar incident.",
             _IncidentSearch,
             _READS,
+            search_incidents,
         ),
     }
 
@@ -86,3 +109,16 @@ def _listed(name: str, tool: _Tool) -> Tool:
         input_schema=tool.arguments.model_json_schema(),
         annotations=tool.annotations,
     )
+
+
+def _result(text: str, is_error: bool) -> CallToolResult:
+    return CallToolResult(content=[TextContent(text=text)], is_error=is_error)
+
+
+def _incident(incident: Incident) -> dict[str, object]:
+    """Без `description` и заметок: модели уходит только нужное (LLM02)."""
+    return {
+        "id": incident.id,
+        "title": incident.title,
+        "status": incident.status,
+    }
