@@ -17,14 +17,18 @@ from llm_fakes import (
     chunk,
     sse_events,
 )
+from mcp_fakes import Site
 
 from triage.domain.agent import (
     AgentMessage,
+    AgentResult,
     AssistantMessage,
     LLMReply,
+    StopReason,
     SystemMessage,
     ToolCall,
     ToolMessage,
+    ToolRecord,
     ToolSpec,
     UserMessage,
 )
@@ -32,6 +36,7 @@ from triage.domain.errors import ModelError
 from triage.infrastructure.llm.agent import ChatAgentModel
 from triage.infrastructure.llm.chat import ChatModel
 from triage.infrastructure.llm.errors import LLMContractError
+from triage.infrastructure.mcp.client_adapter import McpToolExecutorAdapter
 
 TASK: list[AgentMessage] = [
     SystemMessage(content="Investigate <one> incident."),
@@ -300,3 +305,87 @@ def test_arguments_that_are_not_an_object_break_the_run(arguments: str) -> None:
 @pytest.mark.parametrize("place", ['{"limit": %s}', '{"a": [{"b": %s}]}'], ids=["top", "inside"])
 def test_number_that_json_cannot_show_breaks_the_run(number: str, place: str) -> None:
     assert failed(replied(called(place % number))) == contract(INVALID)
+
+
+def test_two_calls_in_parts_keep_order_of_appearance() -> None:
+    parts = [
+        [call_part(1, '{"query": ', call_id="z", name="search")],
+        [call_part(0, '{"q', call_id="a", name="erase")],
+        [call_part(1, '"pool"}'), call_part(0, '": 1}')],
+    ]
+
+    reply = ask(replied([*calling(*parts), SPENT]))
+
+    assert reply.tool_calls == [
+        ToolCall(id="z", name="search", arguments={"query": "pool"}),
+        ToolCall(id="a", name="erase", arguments={"q": 1}),
+    ]
+
+
+def test_arguments_reach_the_caller_as_the_model_wrote_them() -> None:
+    [call] = ask(replied(called(json.dumps(MIXED | {"emoji": "😀"})))).tool_calls
+
+    assert exact(call.arguments) == exact(MIXED | {"emoji": "😀"})
+
+
+def test_empty_object_is_valid_arguments() -> None:
+    assert [call.arguments for call in ask(replied(called("{}"))).tool_calls] == [{}]
+
+
+def test_words_nan_and_infinity_in_text_are_valid() -> None:
+    [call] = ask(replied(called('{"query": "NaN Infinity 1e999"}'))).tool_calls
+
+    assert call.arguments == {"query": "NaN Infinity 1e999"}
+
+
+@pytest.mark.parametrize(
+    ("written", "read"),
+    [
+        pytest.param("\n {\"query\": \"pool\"}\n", {"query": "pool"}, id="spaces-around"),
+        pytest.param('{"limit": 9007199254740993}', {"limit": 9007199254740993}, id="above-float-precision"),
+        # Сырой суррогат, как у триажа, заменяется; экранированный прерывает запуск (цикл выше).
+        pytest.param('{"query": "a\ud800b"}', {"query": "a\ufffdb"}, id="raw-surrogate"),
+    ],
+)
+def test_unusual_arguments_are_valid(written: str, read: dict[str, Any]) -> None:
+    [call] = ask(replied(called(written))).tool_calls
+
+    assert exact(call.arguments) == exact(read)
+
+
+def test_name_of_tool_is_not_changed() -> None:
+    parts = [call_part(0, "{}", call_id=" c ", name=" Search ")]
+
+    assert ask(replied([*calling(parts), SPENT])).tool_calls == [ToolCall(id=" c ", name=" Search ", arguments={})]
+
+
+def test_calls_with_other_finish_reason_are_read() -> None:
+    assert len(ask(replied(called(GOOD, reason="stop"))).tool_calls) == 1
+
+
+@pytest.mark.parametrize("ids", [("a", "b", "c"), ("", "", "")], ids=["own-ids", "empty-ids"])
+def test_equal_calls_are_all_kept(ids: tuple[str, ...]) -> None:
+    parts = [call_part(index, GOOD, call_id=call_id, name="search") for index, call_id in enumerate(ids)]
+
+    calls = ask(replied([*calling(parts), SPENT])).tool_calls
+
+    assert calls == [ToolCall(id=call_id, name="search", arguments={"query": "pool"}) for call_id in ids]
+
+
+def test_text_beside_call_keeps_its_spaces() -> None:
+    parts = [call_part(0, GOOD, call_id="c1", name="search")]
+
+    assert ask(replied([*calling(parts, text=" Ищу.\n"), SPENT])).content == " Ищу.\n"
+
+
+def test_accepted_nesting_passes_tool_call_and_result() -> None:
+    # Предел парсера (200) обязан оставаться ниже 255: глубже падают и вызов MCP, и JSON результата.
+    [call] = ask(replied(called(nested(200)))).tool_calls
+    record = ToolRecord(name=call.name, arguments=call.arguments, ok=False)
+    result = AgentResult(
+        stop_reason=StopReason.AWAITING_APPROVAL, answer=None, step_count=1, total_tokens=1, tool_calls=[record], pending=call
+    )
+
+    output = McpToolExecutorAdapter(Site().built()).execute("search_incidents", call.arguments)
+
+    assert (json.loads(result.model_dump_json())["pending"]["arguments"], output.is_error) == (call.arguments, True)
