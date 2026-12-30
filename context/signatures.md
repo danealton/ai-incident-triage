@@ -592,6 +592,19 @@
 
 ## `triage.infrastructure.mcp` — [src/triage/infrastructure/mcp/__init__.py](../src/triage/infrastructure/mcp/__init__.py)
 
+## `triage.infrastructure.mcp.client_adapter` — [src/triage/infrastructure/mcp/client_adapter.py](../src/triage/infrastructure/mcp/client_adapter.py)
+
+### Классы
+
+- **`class McpToolExecutorAdapter`** (L8) — `ToolExecutorPort` поверх MCP-сервера в том же процессе. Зовётся из потока без цикла событий: у каждого вызова свой цикл и клиент.
+
+### Функции и методы
+
+| Символ | Сигнатура | Декораторы | Строка |
+| :--- | :--- | :--- | :--- |
+| `McpToolExecutorAdapter.__init__` | `__init__(self, server: Server) -> None` | — | L11 |
+| `McpToolExecutorAdapter.list_tools` | `list_tools(self) -> list[ToolSpec]` | — | L14 |
+
 ## `triage.infrastructure.mcp.server` — [src/triage/infrastructure/mcp/server.py](../src/triage/infrastructure/mcp/server.py)
 
 ### Объекты модуля
