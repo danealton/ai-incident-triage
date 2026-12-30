@@ -32,6 +32,9 @@ from triage.domain.models import Incident, Tenant
 from triage.domain.ports import RetrieverPort
 from triage.domain.similarity import IncidentQuery
 
+# Предел текста фрагмента в символах. Не всего вывода: иначе пропали бы `chunk_id` последних.
+MAX_TEXT_CHARS = 2000
+
 _READS = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True)
 
 _UNKNOWN_TOOL = "unknown tool, use one of the listed tools"
@@ -193,5 +196,11 @@ def _chunk(chunk: RetrievedChunk) -> dict[str, object]:
         "title": chunk.metadata.title,
         "section": chunk.metadata.section,
         "service": chunk.metadata.service,
-        "text": chunk.content,
+        "text": _truncated(chunk.content),
     }
+
+
+def _truncated(text: str) -> str:
+    if len(text) <= MAX_TEXT_CHARS:
+        return text
+    return f"{text[:MAX_TEXT_CHARS]}...[truncated {len(text) - MAX_TEXT_CHARS} chars]"
