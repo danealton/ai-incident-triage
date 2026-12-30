@@ -118,6 +118,24 @@ def test_question_with_too_long_integer_in_frame_is_unavailable(tmp_path: Path) 
     assert asked(tmp_path, response) == (503, '{"detail":"knowledge base is unavailable"}')
 
 
+@pytest.mark.parametrize("items", [[], ANSWER[:2], ANSWER], ids=["first", "after-chunks", "after-stop"])
+@pytest.mark.parametrize("kind", [frame, error_frame], ids=["chunk", "error-event"])
+def test_frame_nested_too_deep_is_broken_frame(
+    items: list[dict[str, Any]], kind: Callable[[str], bytes], caplog: pytest.LogCaptureFixture
+) -> None:
+    assert unreadable(items, kind(DEEP), caplog) == REPORTED
+
+
+def test_incident_with_frame_nested_too_deep_is_triaged_by_heuristics() -> None:
+    assert over_http(broken_frame_response(ANSWER[:2], frame(DEEP))) == (201, "triaged", "heuristic")
+
+
+def test_question_with_frame_nested_too_deep_is_unavailable(tmp_path: Path) -> None:
+    response = broken_frame_response(ANSWER[:2], frame(DEEP))
+
+    assert asked(tmp_path, response) == (503, '{"detail":"knowledge base is unavailable"}')
+
+
 def thrown(bug: Exception) -> BaseException:
     """Исключение потребителя, брошенное в генератор на первой части ответа, — то, что из него вышло."""
     stream = llm_triager(http_client=ReplayLLM(answer_response()).client()).stream(INCIDENT)
