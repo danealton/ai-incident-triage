@@ -38,6 +38,7 @@ from triage.infrastructure.mcp.client_adapter import McpToolExecutorAdapter
 MARK = "Zq7marker"
 INDEX_DOWN = "knowledge base index is unavailable"
 MODEL_DOWN = "embedding model is unavailable"
+FOREIGN_CODES = [-32603, -32602, -32000, -32001, -32049, -32051]
 
 
 class Remote:
@@ -217,6 +218,14 @@ def test_text_of_the_failure_is_kept() -> None:
     with pytest.raises(ToolUnavailableError) as caught:
         remote.adapter().execute("look", {})
     assert caught.value.args == ("  Хранилище\nнедоступно. ",)
+
+
+@pytest.mark.parametrize("code", FOREIGN_CODES)
+def test_other_failures_of_a_call_pass_as_they_are(code: int) -> None:
+    """Баг не должен выглядеть как недоступный источник, даже если похож текст."""
+    with pytest.raises(MCPError) as caught:
+        Remote(answers=[MCPError(code, f"{code} is unavailable", {"at": code})]).adapter().execute("look", {})
+    assert caught.value.args == (code, f"{code} is unavailable", {"at": code})
 
 
 @pytest.fixture
