@@ -462,3 +462,7 @@ def test_call_without_text_is_an_answer() -> None:
     reply = ask(replied(called(GOOD)))
 
     assert (reply.content, len(reply.tool_calls)) == ("", 1)
+
+
+def test_tokens_are_prompt_and_completion() -> None:
+    assert (ask(replied(text_items())).total_tokens, ask(replied(called(GOOD))).total_tokens) == (340, 340)
