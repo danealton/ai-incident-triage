@@ -36,6 +36,7 @@ _READS = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent
 
 _UNKNOWN_TOOL = "unknown tool, use one of the listed tools"
 _NO_INCIDENTS = "No incidents share words with the query. Use other words or search_knowledge_base."
+_NO_CHUNKS = "Nothing found. Use other words, drop the filters or use search_incidents."
 
 
 class Access(NamedTuple):
@@ -126,7 +127,7 @@ def _tools(incidents: IncidentService, retriever: RetrieverPort) -> dict[str, _T
             doc_type=arguments.doc_type,
             top_k=arguments.limit,
         )
-        return {"chunks": [_chunk(chunk) for chunk in retriever.retrieve(query)]}
+        return _found("chunks", [_chunk(chunk) for chunk in retriever.retrieve(query)], _NO_CHUNKS)
 
     return {
         "search_incidents": _Tool(
