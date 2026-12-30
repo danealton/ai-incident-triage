@@ -20,6 +20,10 @@ from triage.domain.agent import (
     UserMessage,
 )
 from triage.infrastructure.llm.chat import ChatModel
+from triage.infrastructure.llm.errors import LLMContractError
+
+# Аргументы, которых нельзя ни исполнить, ни показать человеку (спека 07, раздел 4); текста модели в сообщении нет.
+INVALID_ARGUMENTS = "invalid tool arguments"
 
 
 class ChatAgentModel:
@@ -72,9 +76,16 @@ def _function(tool: ToolSpec) -> ChatCompletionFunctionToolParam:
 
 
 def _call(call: ChatCompletionMessageFunctionToolCallParam) -> ToolCall:
-    """Вызов с разобранными аргументами."""
-    function = call["function"]
-    return ToolCall(id=call["id"], name=function["name"], arguments=from_json(function["arguments"]))
+    """Вызов с разобранными аргументами; негодные — `LLMContractError`."""
+    try:
+        # Предел вложенности — у парсера, 200 уровней: вызов инструмента и результат запуска держат 255.
+        arguments = from_json(call["function"]["arguments"])
+    except ValueError:
+        # `raise` — вне блока: в цепочке остался бы текст ошибки парсера.
+        arguments = None
+    if arguments is None:
+        raise LLMContractError(INVALID_ARGUMENTS)
+    return ToolCall(id=call["id"], name=call["function"]["name"], arguments=arguments)
 
 
 def _json(value: object) -> str:
