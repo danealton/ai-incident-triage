@@ -42,6 +42,8 @@ REFUSAL = "refusal"
 STOPPED: dict[str | None, str] = {"length": "finish_reason length", "content_filter": "finish_reason content_filter"}
 # Ответ не по схеме или отвергнут `accept` (правило цитат — спека 06, раздел 5) и после повтора; текст ошибок — в запросе модели, не в сообщении.
 INVALID_ANSWER = "invalid answer"
+# Стрим закончился без причины остановки: ответ обрезан (спека 07, раздел 4).
+UNFINISHED = "no finish_reason"
 # Попытки structured output (спека 04, раздел 3.3): ответ и один повтор; номер — в записи `triage.llm`.
 ATTEMPTS = (1, 2)
 # Константа, а не литерал: регистр имени кодека неразличим — эквивалентные мутанты `"UTF-16"`.
@@ -187,9 +189,11 @@ class ChatModel:
         step: str,
         tools: list[ChatCompletionFunctionToolParam],
     ) -> Reply:
-        """Ход модели с инструментами, без повтора; вызовы и текст не разобраны."""
+        """Законченный ход модели с инструментами, без повтора; вызовы и текст не разобраны."""
         reply = result_of(self.request(subject, messages, step, tools=tools))
         self._accept(reply)
+        if reply.finish_reason is None:
+            raise LLMContractError(UNFINISHED)
         return reply
 
     def _accept(self, reply: Reply) -> None:

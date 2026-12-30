@@ -442,32 +442,33 @@
 - `REFUSAL = 'refusal'`
 - `STOPPED: dict[str | None, str] = …`
 - `INVALID_ANSWER = 'invalid answer'`
+- `UNFINISHED = 'no finish_reason'`
 - `ATTEMPTS = (1, 2)`
 - `UTF_16 = 'utf-16'`
 - `logger = logging.getLogger('triage.llm')`
 
 ### Классы
 
-- **`class Reply(NamedTuple)`** (L104) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
+- **`class Reply(NamedTuple)`** (L106) — Дочитанный стрим: склеенные `content`, `refusal` и вызовы инструментов, `finish_reason` и `usage`.
   - `content: str`
   - `refusal: str`
   - `finish_reason: str | None`
   - `usage: _Usage | None`
   - `tool_calls: list[ChatCompletionMessageFunctionToolCallParam]`
-- **`class Rejected(NamedTuple)`** (L114) — Ответ по схеме, но негодный: `feedback` — текст ошибок для модели.
+- **`class Rejected(NamedTuple)`** (L116) — Ответ по схеме, но негодный: `feedback` — текст ошибок для модели.
   - `feedback: str`
-- **`class ChatModel`** (L120) — Вызовы модели, breaker — один на экземпляр; `http_client` и `clock` — швы для тестов.
+- **`class ChatModel`** (L122) — Вызовы модели, breaker — один на экземпляр; `http_client` и `clock` — швы для тестов.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `result_of` | `result_of(stream: Generator[Delta, None, Result]) -> Result` | — | L287 |
-| `ChatModel.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L126 |
-| `ChatModel.admit` | `admit(self, subject: str) -> None` | — | L141 |
-| `ChatModel.answer` | `answer(self, subject: str, messages: list[ChatCompletionMessageParam], response_format: ResponseFormatJSONSchema, parse: Callable[[str], Parsed], accept: Callable[[Parsed], Result \| Rejected]) -> Generator[Delta, None, Result]` | — | L147 |
-| `ChatModel.turn` | `turn(self, subject: str, messages: list[ChatCompletionMessageParam], step: str, tools: list[ChatCompletionFunctionToolParam]) -> Reply` | — | L183 |
-| `ChatModel.request` | `request(self, subject: str, messages: list[ChatCompletionMessageParam], step: str, *, tools: list[ChatCompletionFunctionToolParam] \| openai.Omit=openai.omit, response_format: ResponseFormatJSONSchema \| openai.Omit=openai.omit) -> Generator[Delta, None, Reply]` | — | L202 |
+| `result_of` | `result_of(stream: Generator[Delta, None, Result]) -> Result` | — | L291 |
+| `ChatModel.__init__` | `__init__(self, settings: Settings, http_client: httpx2.Client \| None=None, clock: Callable[[], float]=time.monotonic) -> None` | — | L128 |
+| `ChatModel.admit` | `admit(self, subject: str) -> None` | — | L143 |
+| `ChatModel.answer` | `answer(self, subject: str, messages: list[ChatCompletionMessageParam], response_format: ResponseFormatJSONSchema, parse: Callable[[str], Parsed], accept: Callable[[Parsed], Result \| Rejected]) -> Generator[Delta, None, Result]` | — | L149 |
+| `ChatModel.turn` | `turn(self, subject: str, messages: list[ChatCompletionMessageParam], step: str, tools: list[ChatCompletionFunctionToolParam]) -> Reply` | — | L185 |
+| `ChatModel.request` | `request(self, subject: str, messages: list[ChatCompletionMessageParam], step: str, *, tools: list[ChatCompletionFunctionToolParam] \| openai.Omit=openai.omit, response_format: ResponseFormatJSONSchema \| openai.Omit=openai.omit) -> Generator[Delta, None, Reply]` | — | L206 |
 
 ## `triage.infrastructure.llm.client` — [src/triage/infrastructure/llm/client.py](../src/triage/infrastructure/llm/client.py)
 
@@ -515,7 +516,7 @@
 
 - **`class LLMConfigError(Exception)`** (L7) — Окружение меняет запрос SDK в обход `Settings`: адаптер не собирается.
 - **`class LLMUnavailableError(ModelError)`** (L11) — Провайдер не ответил (`openai.APIError`): сеть, таймаут, HTTP-статус (после ретраев SDK, где они положены), обрыв или событие ошибки в стриме; без тела ответа.
-- **`class LLMContractError(ModelError)`** (L15) — Ответ провайдера нарушает контракт: отказ модели, `finish_reason` `length` / `content_filter`, кадр стрима не декодируется или чужой формы, ответ не по схеме и после validation retry, векторы чужой формы или с чужими номерами, негодный ход агента (аргументы вызова не разобрать, они не объект или содержат `NaN` либо бесконечность); без текста ответа.
+- **`class LLMContractError(ModelError)`** (L15) — Ответ провайдера нарушает контракт: отказ модели, `finish_reason` `length` / `content_filter`, кадр стрима не декодируется или чужой формы, ответ не по схеме и после validation retry, векторы чужой формы или с чужими номерами, негодный ход агента (нет `finish_reason`, аргументы вызова не разобрать, они не объект или содержат `NaN` либо бесконечность); без текста ответа.
 
 ## `triage.infrastructure.llm.prompt` — [src/triage/infrastructure/llm/prompt.py](../src/triage/infrastructure/llm/prompt.py)
 
