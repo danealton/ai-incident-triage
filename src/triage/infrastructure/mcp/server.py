@@ -29,6 +29,8 @@ from triage.domain.similarity import IncidentQuery
 
 _READS = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True)
 
+_UNKNOWN_TOOL = "unknown tool, use one of the listed tools"
+
 
 class Access(NamedTuple):
     """Чьи данные открыты запросу; `services=None` — базы знаний у ключа нет."""
@@ -83,7 +85,9 @@ class _Handlers:
         return ListToolsResult(tools=[_listed(name, tool) for name, tool in self._tools.items()])
 
     async def call_tool(self, ctx: ServerRequestContext, params: CallToolRequestParams) -> CallToolResult:
-        tool = self._tools[params.name]
+        tool = self._tools.get(params.name)
+        if tool is None:
+            return _result(_UNKNOWN_TOOL, is_error=True)
         try:
             arguments = tool.arguments.model_validate(params.arguments or {})
         except ValidationError as invalid:
@@ -95,6 +99,7 @@ class _Handlers:
 
 
 def _tools(incidents: IncidentService) -> dict[str, _Tool]:
+    """Allowlist: имя не отсюда — неизвестный инструмент."""
 
     def search_incidents(access: Access, arguments: _IncidentSearch) -> dict[str, object]:
         found = incidents.search(access.tenant, IncidentQuery(text=arguments.query, limit=arguments.limit))
