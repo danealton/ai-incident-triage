@@ -289,3 +289,8 @@ def test_arguments_that_are_not_json_break_the_run(arguments: str) -> None:
 
 def test_second_call_with_invalid_arguments_breaks_the_run() -> None:
     assert failed(replied(called('{"query": "pool"}', '{"query": '))) == contract(INVALID)
+
+
+@pytest.mark.parametrize("arguments", ["null", "[]", '[["query", "pool"]]', '"{}"', "0", "false"])
+def test_arguments_that_are_not_an_object_break_the_run(arguments: str) -> None:
+    assert failed(replied(called(arguments))) == contract(INVALID)
