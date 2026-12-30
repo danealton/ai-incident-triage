@@ -113,8 +113,15 @@ class _Tool(NamedTuple):
     run: Callable[[Access, Any], dict[str, object]]
 
 
-def build_server(incidents: IncidentService, retriever: RetrieverPort, access_of: AccessOf) -> Server:
-    """`access_of` зовётся заново на каждый запрос, который дошёл до сценария: у одного сервера бывают клиенты с разными ключами."""
+def build_server(
+    incidents: IncidentService,
+    retriever: RetrieverPort | None,  # pragma: no mutate — аннотация не вычисляется (PEP 649)
+    access_of: AccessOf,
+) -> Server:
+    """`retriever=None` — базы знаний нет ни у одного ключа: список инструментов прежний, поиск отказывает.
+
+    `access_of` зовётся заново на каждый запрос, который дошёл до сценария: у одного сервера бывают клиенты с разными ключами.
+    """
     handlers = _Handlers(_tools(incidents, retriever), retriever, access_of)
     return Server(
         "triage",
@@ -128,7 +135,12 @@ def build_server(incidents: IncidentService, retriever: RetrieverPort, access_of
 class _Handlers:
     """Запросы протокола. Доступ не хранится: он свой у каждого запроса."""
 
-    def __init__(self, tools: dict[str, _Tool], retriever: RetrieverPort, access_of: AccessOf) -> None:
+    def __init__(
+        self,
+        tools: dict[str, _Tool],
+        retriever: RetrieverPort | None,  # pragma: no mutate — см. выше
+        access_of: AccessOf,
+    ) -> None:
         self._tools = tools
         self._retriever = retriever
         self._access_of = access_of
@@ -181,7 +193,7 @@ class _Handlers:
         return ReadResourceResult(contents=[TextResourceContents(uri=STATS_URI, text=text, mime_type="application/json")])
 
     def _stats(self, access: Access) -> str:
-        stats = self._retriever.stats(access.tenant, search_scope(access.services, None))
+        stats = _opened(self._retriever).stats(access.tenant, search_scope(access.services, None))
         return json.dumps([row.model_dump() for row in stats])
 
     async def _run(self, ctx: ServerRequestContext, scenario: Callable[[Access], str]) -> str:
@@ -202,7 +214,10 @@ class _Handlers:
         raise MCPError(code, text)
 
 
-def _tools(incidents: IncidentService, retriever: RetrieverPort) -> dict[str, _Tool]:
+def _tools(
+    incidents: IncidentService,
+    retriever: RetrieverPort | None,  # pragma: no mutate — см. выше
+) -> dict[str, _Tool]:
     """Allowlist: имя не отсюда — неизвестный инструмент."""
 
     def search_incidents(access: Access, arguments: _IncidentSearch) -> dict[str, object]:
@@ -217,7 +232,7 @@ def _tools(incidents: IncidentService, retriever: RetrieverPort) -> dict[str, _T
             doc_type=arguments.doc_type,
             top_k=arguments.limit,
         )
-        return _found("chunks", [_chunk(chunk) for chunk in retriever.retrieve(query)], _NO_CHUNKS)
+        return _found("chunks", [_chunk(chunk) for chunk in _opened(retriever).retrieve(query)], _NO_CHUNKS)
 
     def add_incident_note(access: Access, arguments: _NewNote) -> dict[str, object]:
         incidents.add_note(access.tenant, arguments.incident_id, Note(text=arguments.note))
@@ -246,6 +261,13 @@ def _tools(incidents: IncidentService, retriever: RetrieverPort) -> dict[str, _T
             add_incident_note,
         ),
     }
+
+
+def _opened(retriever: RetrieverPort | None) -> RetrieverPort:  # pragma: no mutate — см. выше
+    """Базы знаний нет — отказ тот же, что у ключа без `services`: какой из случаев, не видно."""
+    if retriever is None:
+        raise NotImplementedError
+    return retriever
 
 
 def _listed(name: str, tool: _Tool) -> Tool:

@@ -683,7 +683,7 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `build_server` | `build_server(incidents: IncidentService, retriever: RetrieverPort, access_of: AccessOf) -> Server` | — | L116 |
+| `build_server` | `build_server(incidents: IncidentService, retriever: RetrieverPort \| None, access_of: AccessOf) -> Server` | — | L116 |
 
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 

@@ -15,7 +15,7 @@ from mcp_types import INTERNAL_ERROR, INVALID_PARAMS, Tool
 from pydantic import ValidationError
 
 from triage.domain.errors import KnowledgeUnavailableError, ModelError
-from triage.domain.knowledge import ALL_SERVICES, DocType, SearchQuery
+from triage.domain.knowledge import ALL_SERVICES, DocType, SearchQuery, ServiceScope
 from triage.domain.models import Incident, IncidentStatus, Severity
 from triage.infrastructure.mcp.server import Access
 
@@ -394,10 +394,10 @@ class TestInterruption:
     @pytest.mark.parametrize(
         ("error", "text"),
         [
-            (KnowledgeUnavailableError(MARK), "knowledge base index is unavailable"),
-            (IndexGone(MARK), "knowledge base index is unavailable"),
-            (ModelError(MARK), "embedding model is unavailable"),
-            (ModelDown(MARK), "embedding model is unavailable"),
+            (KnowledgeUnavailableError(MARK), "knowledge base index is unavailable, check the index (make index)"),
+            (IndexGone(MARK), "knowledge base index is unavailable, check the index (make index)"),
+            (ModelError(MARK), "embedding model is unavailable, try again later"),
+            (ModelDown(MARK), "embedding model is unavailable, try again later"),
         ],
         ids=["index", "index-subclass", "model", "model-subclass"],
     )
@@ -563,6 +563,34 @@ class TestAddIncidentNote:
         stored = site.incidents.get(ACME, incident.id)
         assert stored is not None
         return [note.text for note in stored.notes]
+
+
+class TestWithoutKnowledge:
+    """Базы знаний нет ни у одного ключа: сервер отвечает как ключу без `services`."""
+
+    @pytest.fixture
+    def site(self) -> Site:
+        site = Site()
+        site.has_knowledge = False
+        return site
+
+    @pytest.mark.parametrize("services", [None, ALL_SERVICES], ids=["closed", "all"])
+    def test_search_and_stats_are_refused(
+        self, site: Site, log: pytest.LogCaptureFixture, services: ServiceScope | None
+    ) -> None:
+        site.access = Access(ACME, services)
+
+        raised = interruption(site)
+
+        assert (raised.code, raised.message, raised.data) == (INVALID_PARAMS, "service is not allowed", None)
+        assert site.refusal("search_knowledge_base", query="pool") == NOT_ALLOWED
+        assert served(log) == []
+
+    def test_tools_are_the_same_and_incidents_work(self, site: Site) -> None:
+        names = [tool.name for tool in site.ask(lambda client: client.list_tools()).tools]
+
+        assert names == ["search_incidents", "search_knowledge_base", "add_incident_note"]
+        assert site.report("search_incidents", query="pool")["incidents"] == []
 
 
 class TestStats:

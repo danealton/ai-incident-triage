@@ -51,8 +51,8 @@ from triage.infrastructure.mcp.client_adapter import McpToolExecutorAdapter
 from triage.infrastructure.mcp.server import Access
 
 MARK = "Zq7marker"
-INDEX_DOWN = "knowledge base index is unavailable"
-MODEL_DOWN = "embedding model is unavailable"
+INDEX_DOWN = "knowledge base index is unavailable, check the index (make index)"
+MODEL_DOWN = "embedding model is unavailable, try again later"
 FOREIGN_CODES = [-32603, -32602, -32000, -32001, -32049, -32051]
 
 

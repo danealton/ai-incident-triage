@@ -160,7 +160,7 @@ class Knowledge:
 class Site:
     """Сервер с хранилищем и базой знаний; `access` — доступ запроса, `access_of` можно подменить до первого запроса.
 
-    `access_calls` — сколько раз сервер спросил доступ.
+    `access_calls` — сколько раз сервер спросил доступ; `has_knowledge=False` — базы знаний нет ни у одного ключа.
     """
 
     def __init__(self) -> None:
@@ -170,13 +170,14 @@ class Site:
         self.access = Access(ACME, ALL_SERVICES)
         self.access_of: Callable[[ServerRequestContext[Any, Any]], Access] = lambda _ctx: self.access
         self.access_calls = 0
+        self.has_knowledge = True
 
     def built(self) -> Server:
         def access_of(ctx: ServerRequestContext[Any, Any]) -> Access:
             self.access_calls += 1
             return self.access_of(ctx)
 
-        return build_server(self.incidents, self.knowledge, access_of)
+        return build_server(self.incidents, self.knowledge if self.has_knowledge else None, access_of)
 
     @property
     def sources_asked(self) -> int:
