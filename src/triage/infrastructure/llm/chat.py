@@ -323,15 +323,15 @@ def _read_stream(
     calls: dict[int, ChatCompletionMessageFunctionToolCallParam] = {}
     # Обрыв стрима, событие ошибки в нём и битый кадр SDK бросает здесь, при чтении.
     for chunk in _frames(stream):
-        # usage и finish_reason — последнего чанка (с choices — для finish_reason): так их шлют
-        # Ollama и OpenAI; последний ненулевой тестом не отличить (журнал, цикл 4a2).
+        # usage — последнего чанка: так его шлют Ollama и OpenAI.
         usage, choice = _readable(chunk)
         # Фильтр по choices, а не по usage: провайдер может прислать usage и в чанке с текстом.
         # Первый чанк несёт только роль, последний с choices — только finish_reason: content у них None.
         if choice is not None:
             parts.append(choice.delta.content or "")
             refusals.append(choice.delta.refusal or "")
-            finish_reason = choice.finish_reason
+            # Последняя непустая: чанк без причины после `stop` ответа не обрезает (спека 07, Negative Constraints).
+            finish_reason = choice.finish_reason or finish_reason
             for part in choice.delta.tool_calls or ():
                 _add_part(calls, part)
         draft = _draft_summary("".join(parts)) if shows_summary else ""
