@@ -7,13 +7,14 @@ from typing import Any
 
 import httpx2
 import pytest
-from apps import ExplicitSettings
+from apps import ExplicitSettings, llm_triager
 from llm_fakes import (
     DONE,
     REFUSAL_TEXT,
     SSE,
     FakeClock,
     ReplayLLM,
+    broken_frame_response,
     call_part,
     calling,
     chunk,
@@ -22,7 +23,7 @@ from llm_fakes import (
     with_delta,
 )
 from mcp_fakes import Site
-from test_llm_breaker import FAILED, REJECTED
+from test_llm_breaker import FAILED, REJECTED, outcomes
 
 from triage.domain.agent import (
     AgentMessage,
@@ -545,3 +546,44 @@ def test_any_answer_starts_the_count_of_failures_again(items: list[dict[str, Any
     model = agent(fake_of(*fails[:2], replied(items), *fails[2:]), FakeClock())
 
     assert [outcome(model) for _ in range(7)] == [FAILED, FAILED, result, FAILED, FAILED, FAILED, REJECTED]
+
+
+def test_foreign_frame_does_not_reset_count_of_failures() -> None:
+    foreign = replied([{"choices": [{"index": 0, "delta": {"content": 5}}]}])
+    fails = [error_event_response() for _ in range(3)]
+    model = agent(fake_of(*fails[:2], foreign, fails[2]), FakeClock())
+
+    assert [outcome(model) for _ in range(5)] == [FAILED, FAILED, "foreign stream frame", FAILED, REJECTED]
+
+
+def test_broken_frame_neither_counts_as_failure_nor_as_answer() -> None:
+    broken = "broken stream frame"
+    replies = [
+        *(broken_frame_response() for _ in range(3)),
+        *(error_event_response() for _ in range(2)),
+        broken_frame_response(),
+        error_event_response(),
+    ]
+    model = agent(fake_of(*replies), FakeClock())
+
+    assert [outcome(model) for _ in range(8)] == [broken, broken, broken, FAILED, FAILED, broken, FAILED, REJECTED]
+
+
+def test_tool_phase_of_triage_still_does_not_reset_the_count() -> None:
+    fake = ReplayLLM(*(error_event_response() for _ in range(3)))
+
+    assert outcomes(llm_triager(http_client=fake.client(), clock=FakeClock()), 4) == [FAILED, FAILED, FAILED, REJECTED]
+    assert len(fake.tool_requests) == 3
+
+
+def test_breaker_opened_by_others_stops_the_run_between_steps() -> None:
+    fake = fake_of(replied(called(GOOD)), *(error_event_response() for _ in range(3)))
+    chat = ChatModel(ExplicitSettings(), fake.client(), FakeClock())
+    model, other = ChatAgentModel(chat, "inc-7"), ChatAgentModel(chat, "inc-8")
+
+    turn = AssistantMessage(content="", tool_calls=[ToolCall(id="c0", name="search", arguments={"query": "pool"})])
+
+    steps = [outcome(model), *(outcome(other) for _ in range(3))]
+    steps.append(outcome(model, [*TASK, turn, ToolMessage(call_id="c0", content="x")]))
+
+    assert (steps, len(fake.tool_requests)) == (["ok", FAILED, FAILED, FAILED, REJECTED], 4)
