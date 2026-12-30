@@ -27,16 +27,21 @@
 
 ## `triage.application.investigation` — [src/triage/application/investigation.py](../src/triage/application/investigation.py)
 
+### Объекты модуля
+
+- `logger = logging.getLogger(__name__)`
+- `NOTE_TOOL = 'add_incident_note'`
+
 ### Классы
 
-- **`class InvestigationService`** (L17) — Запускает агента по инциденту.
+- **`class InvestigationService`** (L27) — Запускает агента по инциденту.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `InvestigationService.__init__` | `__init__(self, incidents: IncidentService, model_of: Callable[[str], LLMPort], tools_of: Callable[[Tenant, ServiceScope \| None], ToolExecutorPort], instructions: str, task_of: Callable[[Incident], str]) -> None` | — | L24 |
-| `InvestigationService.investigate` | `investigate(self, tenant: Tenant, services: ServiceScope, incident_id: str) -> Investigation` | — | L38 |
+| `InvestigationService.__init__` | `__init__(self, incidents: IncidentService, model_of: Callable[[str], LLMPort], tools_of: Callable[[Tenant, ServiceScope \| None], ToolExecutorPort], instructions: str, task_of: Callable[[Incident], str]) -> None` | — | L34 |
+| `InvestigationService.investigate` | `investigate(self, tenant: Tenant, services: ServiceScope, incident_id: str) -> Investigation` | — | L48 |
 
 ## `triage.application.knowledge` — [src/triage/application/knowledge.py](../src/triage/application/knowledge.py)
 

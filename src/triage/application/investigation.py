@@ -1,17 +1,27 @@
 """Расследование инцидента: запуск агента."""
 
+import logging
+import uuid
 from collections.abc import Callable
+
+from pydantic import ValidationError
 
 from triage.application.agent import AgentRunner
 from triage.application.service import IncidentService
-from triage.domain.agent import Investigation
+from triage.domain.agent import Approval, Investigation, ToolCall
 from triage.domain.errors import (
     IncidentNotFoundError,
     InvalidTransitionError,
+    ModelError,
 )
 from triage.domain.knowledge import ServiceScope
-from triage.domain.models import Incident, Tenant
+from triage.domain.models import Incident, Note, Tenant
 from triage.domain.ports import LLMPort, ToolExecutorPort
+
+logger = logging.getLogger(__name__)
+
+# Единственная мутация, которую человек может одобрить.
+NOTE_TOOL = "add_incident_note"
 
 
 class InvestigationService:
@@ -42,17 +52,45 @@ class InvestigationService:
             raise InvalidTransitionError("triage is not finished")
         runner = AgentRunner(self._model_of(incident_id), self._tools_of(tenant, services))
         result = runner.run(self._instructions, self._task_of(incident))
-        return Investigation(
+        found = Investigation(
             stop_reason=result.stop_reason,
             answer=result.answer,
             step_count=result.step_count,
             total_tokens=result.total_tokens,
             tool_calls=result.tool_calls,
-            approval=None,
+            approval=None if result.pending is None else _approval(incident_id, result.pending),
         )
+        logger.info(
+            "investigation incident_id=%s stop_reason=%s steps=%d tokens=%d",
+            incident_id,
+            found.stop_reason,
+            found.step_count,
+            found.total_tokens,
+        )
+        return found
 
     def _existing(self, tenant: Tenant, incident_id: str) -> Incident:
         incident = self._incidents.get(tenant, incident_id)
         if incident is None:
             raise IncidentNotFoundError(incident_id)
         return incident
+
+
+def _approval(incident_id: str, call: ToolCall) -> Approval:
+    """Показать можно только вызов, который исполнится: заметку этому инциденту по правилу `Note`, без лишних аргументов."""
+    if (
+        call.name != NOTE_TOOL
+        or call.arguments.keys() != {"incident_id", "note"}
+        or call.arguments["incident_id"] != incident_id
+        or not _is_note(call.arguments["note"])
+    ):
+        raise ModelError("proposed call cannot be executed")
+    return Approval(id=uuid.uuid4().hex, tool=call.name, arguments=call.arguments)
+
+
+def _is_note(text: object) -> bool:
+    try:
+        Note.model_validate({"text": text})
+    except ValidationError:
+        return False
+    return True
