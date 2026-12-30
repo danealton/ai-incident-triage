@@ -139,6 +139,39 @@ class TestArguments:
         assert site.refusal(name, **arguments, servise=MARK) == "invalid arguments: unknown argument"
         assert (site.access_calls, site.sources_asked) == (0, 0)
 
+    @pytest.mark.parametrize("name", ["search_incidents"])
+    @pytest.mark.parametrize(
+        ("arguments", "problem"),
+        [
+            ({"query": "pool", "limit": 0}, "limit: Input should be greater than or equal to 1"),
+            ({"query": "pool", "limit": 11}, "limit: Input should be less than or equal to 10"),
+            ({"query": "pool", "limit": None}, "limit: Input should be a valid integer"),
+            ({}, "query: Field required"),
+            ({"query": ""}, "query: String should have at least 1 character"),
+            ({"query": "p" * 1001}, "query: String should have at most 1000 characters"),
+            ({"query": "", "limit": 11}, "query: String should have at least 1 character; limit: Input should be less than or equal to 10"),
+        ],
+    )
+    def test_invalid_search(self, site: Site, name: str, arguments: dict[str, Any], problem: str) -> None:
+        assert site.refusal(name, **arguments) == f"invalid arguments: {problem}"
+        assert (site.repository.touched, site.knowledge.queries) == ([], [])
+
+    def test_no_arguments_at_all(self, site: Site) -> None:
+        result = site.call("search_incidents")
+        assert result.is_error
+        assert "query: Field required" in str(result.content)
+
+    def test_correct_call_after_refusal(self, site: Site) -> None:
+        incident = site.created("Pool is empty")
+
+        async def ask(client: Client) -> tuple[bool | None, str]:
+            refused = await client.call_tool("search_incidents", {"query": "pool", "limit": 11})
+            return refused.is_error, str((await client.call_tool("search_incidents", {"query": "pool"})).content)
+
+        is_error, text = site.ask(ask)
+        assert is_error
+        assert incident.id in text
+
     @pytest.mark.parametrize(
         ("name", "arguments"),
         [
@@ -160,6 +193,19 @@ class TestArguments:
         assert result.is_error
         assert served(log) == []
         assert leaked_parts((MARK,), str(result), log, capfd) == []
+
+    def test_schema_of_incident_search(self, site: Site) -> None:
+        schema = listed(site, "search_incidents").input_schema
+        schema.pop("title")
+        assert schema == {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["query"],
+            "properties": {
+                "query": {"type": "string", "minLength": 1, "maxLength": 1000, "title": "Query"},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 10, "default": 5, "title": "Limit"},
+            },
+        }
 
 
 class TestKnowledgeAccess:
