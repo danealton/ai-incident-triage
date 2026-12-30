@@ -1,5 +1,6 @@
 """`ChatAgentModel`: ход агента — моделью; вызов модели — `ChatModel`."""
 
+import json
 from collections.abc import Sequence
 
 from openai.types.chat import (
@@ -9,9 +10,11 @@ from openai.types.chat import (
 
 from triage.domain.agent import (
     AgentMessage,
+    AssistantMessage,
     LLMReply,
     SystemMessage,
     ToolSpec,
+    UserMessage,
 )
 from triage.infrastructure.llm.chat import ChatModel
 
@@ -39,9 +42,22 @@ class ChatAgentModel:
 
 
 def _message(message: AgentMessage) -> ChatCompletionMessageParam:
-    if isinstance(message, SystemMessage):
-        return {"role": "system", "content": message.content}
-    return {"role": "user", "content": message.content}
+    match message:
+        case SystemMessage():
+            return {"role": "system", "content": message.content}
+        case UserMessage():
+            return {"role": "user", "content": message.content}
+        case AssistantMessage():
+            return {
+                "role": "assistant",
+                "content": message.content,
+                "tool_calls": [
+                    {"id": call.id, "type": "function", "function": {"name": call.name, "arguments": json.dumps(call.arguments)}}
+                    for call in message.tool_calls
+                ],
+            }
+        case _:
+            return {"role": "tool", "tool_call_id": message.call_id, "content": message.content}
 
 
 def _function(tool: ToolSpec) -> ChatCompletionFunctionToolParam:
