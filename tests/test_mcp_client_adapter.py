@@ -11,6 +11,7 @@ from leaks import leaked_parts
 from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel.server import Server
 from mcp.shared.exceptions import MCPError
+from mcp_fakes import Site
 from mcp_types import (
     CallToolRequestParams,
     CallToolResult,
@@ -27,9 +28,16 @@ from triage.domain.agent import (
     ToolResult,
     ToolSpec,
 )
+from triage.domain.errors import (
+    KnowledgeUnavailableError,
+    ModelError,
+    ToolUnavailableError,
+)
 from triage.infrastructure.mcp.client_adapter import McpToolExecutorAdapter
 
 MARK = "Zq7marker"
+INDEX_DOWN = "knowledge base index is unavailable"
+MODEL_DOWN = "embedding model is unavailable"
 
 
 class Remote:
@@ -72,6 +80,10 @@ def output(*blocks: ContentBlock, is_error: bool = False, structured: Any = None
 
 def text(value: str) -> TextContent:
     return TextContent(text=value)
+
+
+def adapter_of(site: Site) -> McpToolExecutorAdapter:
+    return McpToolExecutorAdapter(site.built())
 
 
 def test_lists_tools_as_the_server_describes_them() -> None:
@@ -184,6 +196,27 @@ def test_call_is_one_request() -> None:
     remote = Remote(tool("look"), answers=[output(text("found"))])
     remote.adapter().execute("look", {})
     assert (len(remote.calls), remote.listed) == (1, 0)
+
+
+@pytest.mark.parametrize(
+    ("failure", "message"),
+    [(KnowledgeUnavailableError(MARK), INDEX_DOWN), (ModelError(MARK), MODEL_DOWN)],
+    ids=["index", "embeddings"],
+)
+def test_unavailable_source_stops_the_run(failure: Exception, message: str) -> None:
+    """По тексту человек отличает, что чинить: индекс или модель."""
+    site = Site()
+    site.knowledge.error = failure
+    with pytest.raises(ToolUnavailableError) as caught:
+        adapter_of(site).execute("search_knowledge_base", {"query": "pool"})
+    assert str(caught.value) == message
+
+
+def test_text_of_the_failure_is_kept() -> None:
+    remote = Remote(answers=[MCPError(-32050, "  Хранилище\nнедоступно. ")])
+    with pytest.raises(ToolUnavailableError) as caught:
+        remote.adapter().execute("look", {})
+    assert caught.value.args == ("  Хранилище\nнедоступно. ",)
 
 
 @pytest.fixture
