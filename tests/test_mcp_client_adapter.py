@@ -173,6 +173,13 @@ def test_output_other_than_one_text_is_a_bug(
     assert leaked_parts((MARK,), all_of(caught.value), log, capsys) == []
 
 
+def test_refusal_goes_back_to_the_model() -> None:
+    remote = Remote(answers=[output(text("limit: too big"), is_error=True), output(text("found"))])
+    adapter = remote.adapter()
+    assert adapter.execute("look", {"limit": 11}) == ToolResult(content="limit: too big", is_error=True)
+    assert adapter.execute("look", {"limit": 1}) == ToolResult(content="found", is_error=False)
+
+
 @pytest.fixture
 def log(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
     """Лог всех логгеров, в том числе уровня ниже `DEBUG`."""
