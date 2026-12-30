@@ -604,7 +604,7 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `build_server` | `build_server(incidents: IncidentService, retriever: RetrieverPort, access_of: AccessOf) -> Server` | — | L55 |
+| `build_server` | `build_server(incidents: IncidentService, retriever: RetrieverPort, access_of: AccessOf) -> Server` | — | L56 |
 
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 

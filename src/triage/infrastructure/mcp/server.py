@@ -43,6 +43,7 @@ type AccessOf = Callable[[ServerRequestContext[Any, Any]], Access]
 # Без докстринга: pydantic отдал бы его модели в схеме.
 class _IncidentSearch(BaseModel):
     query: Question
+    limit: int = 5
 
 
 class _Tool(NamedTuple):
@@ -88,7 +89,7 @@ class _Handlers:
 def _tools(incidents: IncidentService) -> dict[str, _Tool]:
 
     def search_incidents(access: Access, arguments: _IncidentSearch) -> dict[str, object]:
-        found = incidents.search(access.tenant, IncidentQuery(text=arguments.query))
+        found = incidents.search(access.tenant, IncidentQuery(text=arguments.query, limit=arguments.limit))
         return {"incidents": [_incident(incident) for incident in found]}
 
     return {
