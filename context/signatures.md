@@ -596,7 +596,7 @@
 
 ### Классы
 
-- **`class Access(NamedTuple)`** (L35) — Чьи данные открыты запросу; `services=None` — базы знаний у ключа нет.
+- **`class Access(NamedTuple)`** (L36) — Чьи данные открыты запросу; `services=None` — базы знаний у ключа нет.
   - `tenant: Tenant`
   - `services: ServiceScope | None`
 
@@ -604,7 +604,7 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `build_server` | `build_server(incidents: IncidentService, retriever: RetrieverPort, access_of: AccessOf) -> Server` | — | L63 |
+| `build_server` | `build_server(incidents: IncidentService, retriever: RetrieverPort, access_of: AccessOf) -> Server` | — | L64 |
 
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 

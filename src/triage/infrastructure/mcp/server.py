@@ -30,6 +30,7 @@ from triage.domain.similarity import IncidentQuery
 _READS = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True)
 
 _UNKNOWN_TOOL = "unknown tool, use one of the listed tools"
+_NO_INCIDENTS = "No incidents share words with the query. Use other words or search_knowledge_base."
 
 
 class Access(NamedTuple):
@@ -103,7 +104,7 @@ def _tools(incidents: IncidentService) -> dict[str, _Tool]:
 
     def search_incidents(access: Access, arguments: _IncidentSearch) -> dict[str, object]:
         found = incidents.search(access.tenant, IncidentQuery(text=arguments.query, limit=arguments.limit))
-        return {"incidents": [_incident(incident) for incident in found]}
+        return _found("incidents", [_incident(incident) for incident in found], _NO_INCIDENTS)
 
     return {
         "search_incidents": _Tool(
@@ -138,6 +139,10 @@ def _explained(invalid: ValidationError) -> str:
         for error in invalid.errors()
     ]
     return f"invalid arguments: {'; '.join(problems)}"
+
+
+def _found(name: str, items: list[dict[str, object]], hint: str) -> dict[str, object]:
+    return {name: items} if items else {name: items, "hint": hint}
 
 
 def _incident(incident: Incident) -> dict[str, object]:
