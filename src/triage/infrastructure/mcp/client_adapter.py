@@ -32,7 +32,11 @@ class McpToolExecutorAdapter:
             return (await client.list_tools()).tools
 
     async def _called(self, name: str, arguments: dict[str, Any]) -> CallToolResult:
-        async with Client(self._server) as client:
+        # Схем вывода у сервера нет, а проверка по ним добавила бы к вызову `tools/list`.
+        async with Client(
+            self._server,
+            validate_tool_results=False,  # pragma: no mutate — None ложно, как False
+        ) as client:
             return await client.call_tool(name, arguments)
 
 
