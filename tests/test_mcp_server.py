@@ -161,6 +161,10 @@ class TestArguments:
         assert result.is_error
         assert "query: Field required" in str(result.content)
 
+    def test_unknown_tool(self, site: Site) -> None:
+        assert site.refusal("resolve_incident") == "unknown tool, use one of the listed tools"
+        assert site.access_calls == 0
+
     def test_correct_call_after_refusal(self, site: Site) -> None:
         incident = site.created("Pool is empty")
 
@@ -179,6 +183,7 @@ class TestArguments:
             ("search_incidents", {"query": "pool", "servise": MARK}),
             ("search_incidents", {"query": [MARK]}),
             ("search_incidents", {"query": "pool", "limit": MARK}),
+            (MARK, {}),
         ],
     )
     def test_does_not_repeat_what_was_sent(
