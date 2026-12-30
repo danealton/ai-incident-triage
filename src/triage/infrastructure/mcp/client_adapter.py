@@ -1,12 +1,13 @@
 """Инструменты агента через MCP-клиент в памяти (спека 07, раздел 4)."""
 
 import asyncio
+from typing import Any
 
 from mcp import Client
 from mcp.server.lowlevel.server import Server
 from mcp_types import Tool
 
-from triage.domain.agent import ToolSpec
+from triage.domain.agent import ToolResult, ToolSpec
 
 
 class McpToolExecutorAdapter:
@@ -17,6 +18,9 @@ class McpToolExecutorAdapter:
 
     def list_tools(self) -> list[ToolSpec]:
         return [_spec(tool) for tool in asyncio.run(self._listed())]
+
+    def execute(self, name: str, arguments: dict[str, Any]) -> ToolResult:
+        raise NotImplementedError
 
     async def _listed(self) -> list[Tool]:
         async with Client(self._server) as client:

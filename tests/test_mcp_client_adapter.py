@@ -1,25 +1,35 @@
 """`McpToolExecutorAdapter`: инструменты MCP-сервера для агента (спека 07, раздел 4)."""
 
+import json
+import traceback
 from collections.abc import Sequence
 from copy import deepcopy
 from typing import Any
 
+import pytest
+from leaks import leaked_parts
 from mcp.server.context import ServerRequestContext
 from mcp.server.lowlevel.server import Server
 from mcp.shared.exceptions import MCPError
 from mcp_types import (
     CallToolRequestParams,
     CallToolResult,
+    ContentBlock,
+    ImageContent,
     ListToolsResult,
     PaginatedRequestParams,
+    TextContent,
     Tool,
     ToolAnnotations,
 )
 
 from triage.domain.agent import (
+    ToolResult,
     ToolSpec,
 )
 from triage.infrastructure.mcp.client_adapter import McpToolExecutorAdapter
+
+MARK = "Zq7marker"
 
 
 class Remote:
@@ -54,6 +64,14 @@ class Remote:
 
 def tool(name: str, annotations: ToolAnnotations | None = None) -> Tool:
     return Tool(name=name, description="d", input_schema={"type": "object"}, annotations=annotations)
+
+
+def output(*blocks: ContentBlock, is_error: bool = False, structured: Any = None) -> CallToolResult:
+    return CallToolResult(content=list(blocks), is_error=is_error, structured_content=structured)
+
+
+def text(value: str) -> TextContent:
+    return TextContent(text=value)
 
 
 def test_lists_tools_as_the_server_describes_them() -> None:
@@ -99,3 +117,69 @@ def test_only_a_plain_read_only_tool_is_a_read() -> None:
 
     assert [spec.name for spec in specs] == [listed.name for listed in remote.tools]
     assert [spec.name for spec in specs if not spec.is_destructive] == ["read", "read, not destructive"]
+
+
+def test_call_reaches_the_server_and_returns_its_text() -> None:
+    remote = Remote(answers=[output(text("two pools")), output(text("saved"))])
+    adapter = remote.adapter()
+    odd = {
+        "filter": {"tags": ["a", None], "from": None, "deep": {"x": 1.0, "y": None}},
+        "service": None,
+        "exact": False,
+        "limit": 0,
+        "by": "",
+    }
+    note = {"note": "  План № ½ \n" + "x" * 5000}
+
+    results = [adapter.execute("Find-It_2", odd), adapter.execute("write", note)]
+
+    assert results == [ToolResult(content="two pools", is_error=False), ToolResult(content="saved", is_error=False)]
+    # Текстом: `False == 0` и `1.0 == 1`.
+    assert json.dumps(remote.calls) == json.dumps([("Find-It_2", odd), ("write", note)])
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        output(),
+        output(text(MARK), text("second")),
+        output(ImageContent(data="aGk=", mime_type="image/png")),
+        output(text(MARK), ImageContent(data="aGk=", mime_type="image/png")),
+        output(text(MARK), structured={"found": MARK}),
+        output(text(MARK), structured={}),
+        output(is_error=True),
+        output(text(MARK), text("second"), is_error=True),
+        output(text(MARK), structured={"found": MARK}, is_error=True),
+    ],
+    ids=[
+        "empty",
+        "two texts",
+        "image",
+        "text and image",
+        "structured",
+        "empty structured",
+        "empty error",
+        "error of two texts",
+        "structured error",
+    ],
+)
+def test_output_other_than_one_text_is_a_bug(
+    answer: CallToolResult, log: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Отброшенная часть вывода выглядела бы для модели как «данных нет»."""
+    with pytest.raises(TypeError) as caught:
+        Remote(answers=[answer]).adapter().execute("look", {})
+    assert str(caught.value) == "tool output is not a single text"
+    assert leaked_parts((MARK,), all_of(caught.value), log, capsys) == []
+
+
+@pytest.fixture
+def log(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
+    """Лог всех логгеров, в том числе уровня ниже `DEBUG`."""
+    caplog.set_level(1)
+    caplog.set_level(1, logger="triage")
+    return caplog
+
+
+def all_of(error: Exception) -> str:
+    return "".join(traceback.format_exception(error)) + str(vars(error))
