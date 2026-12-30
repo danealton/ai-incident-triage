@@ -19,6 +19,9 @@ from mcp_types import (
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from triage.application.service import IncidentService
+from triage.domain.errors import (
+    ServiceNotAllowedError,
+)
 from triage.domain.knowledge import (
     DocType,
     Question,
@@ -38,6 +41,7 @@ MAX_TEXT_CHARS = 2000
 _READS = ToolAnnotations(read_only_hint=True, destructive_hint=False, idempotent_hint=True)
 
 _UNKNOWN_TOOL = "unknown tool, use one of the listed tools"
+_NOT_ALLOWED = "service is not allowed: search without service or use search_incidents"
 _NO_INCIDENTS = "No incidents share words with the query. Use other words or search_knowledge_base."
 _NO_CHUNKS = "Nothing found. Use other words, drop the filters or use search_incidents."
 
@@ -109,8 +113,11 @@ class _Handlers:
             arguments = tool.arguments.model_validate(params.arguments or {})
         except ValidationError as invalid:
             return _result(_explained(invalid), is_error=True)
-        # Доступ — до потока: он принадлежит этому запросу.
-        report = await anyio.to_thread.run_sync(tool.run, self._access_of(ctx), arguments)
+        try:
+            # Доступ — до потока: он принадлежит этому запросу.
+            report = await anyio.to_thread.run_sync(tool.run, self._access_of(ctx), arguments)
+        except ServiceNotAllowedError:
+            return _result(_NOT_ALLOWED, is_error=True)
         text = json.dumps(report, ensure_ascii=False)  # pragma: no mutate — None ложно, как False
         return _result(text, is_error=False)
 
@@ -125,7 +132,7 @@ def _tools(incidents: IncidentService, retriever: RetrieverPort) -> dict[str, _T
     def search_knowledge_base(access: Access, arguments: _KnowledgeSearch) -> dict[str, object]:
         query = SearchQuery(
             tenant=access.tenant,
-            services=search_scope(access.services, None),
+            services=search_scope(access.services, arguments.service),
             text=arguments.query,
             doc_type=arguments.doc_type,
             top_k=arguments.limit,
