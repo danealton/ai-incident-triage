@@ -47,7 +47,7 @@ def vector_response(vector: Sequence[float] = (1.0, 0.0, 0.0)) -> httpx2.Respons
 class Provider:
     """Эмбеддинги и чат на одном транспорте; `calls` — вид и тело каждого запроса по порядку.
 
-    `embedding` и `chat` — чем ответить вместо верного вектора и ответа `answer`.
+    `embedding` и `chat` — чем ответить вместо верного вектора и ответа `answer`; `agent` — ход агента по телу запроса.
     """
 
     def __init__(self) -> None:
@@ -56,6 +56,7 @@ class Provider:
         self.answer = NO_EVIDENCE
         self.embedding: Callable[[], httpx2.Response] = vector_response
         self.chat: Callable[[], httpx2.Response] = lambda: answer_response(json.dumps(self.answer))
+        self.agent: Callable[[Any], httpx2.Response] = lambda _body: no_tool_calls()
 
     def _respond(self, request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.content)
@@ -64,7 +65,7 @@ class Provider:
             return self.embedding()
         if asks_tools(request):
             self.calls.append(("tools", body))
-            return no_tool_calls()
+            return self.agent(body)
         self.calls.append(("chat", body))
         return self.chat()
 

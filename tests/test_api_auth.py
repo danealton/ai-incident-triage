@@ -66,7 +66,9 @@ def ask(method: str, path: str, headers: dict[str, str], params: dict[str, str] 
     """Запрос, верный во всём, кроме ключа; latin-1 — так заголовки читает Starlette."""
     body = INCIDENT if method == "POST" else None
     sent = httpx2.Headers(headers, encoding="latin-1")
-    return TestClient(app).request(method, path, json=body, headers=sent, params=params)
+    # Вместе с `lifespan`: без него `/mcp` не работает.
+    with TestClient(app) as client:
+        return client.request(method, path, json=body, headers=sent, params=params)
 
 
 @without_valid_key
@@ -76,7 +78,7 @@ def test_closed_route_refuses_without_valid_key(
 ) -> None:
     incident = service.create(TEST_TENANT, IncidentIn.model_validate(INCIDENT))
 
-    response = ask(method, path.format(incident_id=incident.id), headers)
+    response = ask(method, path.format(incident_id=incident.id, approval_id="any"), headers)
 
     assert refusal(response) == REFUSED
     assert service.list(TEST_TENANT) == [incident]
