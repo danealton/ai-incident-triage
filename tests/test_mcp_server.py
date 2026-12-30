@@ -1,9 +1,12 @@
 """MCP-сервер через клиента в памяти: инструменты, отказы, прерывание, ресурс (спека 07, раздел 3)."""
 
 import json
+import logging
+from typing import Any
 
 import pytest
 from fakes import ACME, GLOBEX
+from leaks import leaked_parts
 from mcp import Client
 from mcp_fakes import ACTIONS, Site, rated, text_of
 from mcp_types import Tool
@@ -26,6 +29,14 @@ def site() -> Site:
     return Site()
 
 
+@pytest.fixture
+def log(caplog: pytest.LogCaptureFixture) -> pytest.LogCaptureFixture:
+    """Лог всех логгеров, в том числе уровня ниже `DEBUG`."""
+    caplog.set_level(1)
+    logging.getLogger("triage").setLevel(1)
+    return caplog
+
+
 def listed(site: Site, name: str) -> Tool:
     [tool] = [tool for tool in site.ask(lambda client: client.list_tools()).tools if tool.name == name]
     return tool
@@ -34,6 +45,15 @@ def listed(site: Site, name: str) -> Tool:
 def hints(tool: Tool) -> tuple[bool | None, bool | None, bool | None]:
     assert tool.annotations is not None
     return tool.annotations.read_only_hint, tool.annotations.destructive_hint, tool.annotations.idempotent_hint
+
+
+def served(log: pytest.LogCaptureFixture) -> list[tuple[str, str]]:
+    """Записи сервера от `WARNING`: их видит дежурный."""
+    return [
+        (record.levelname, record.getMessage())
+        for record in log.records
+        if record.name == "triage.infrastructure.mcp.server" and record.levelno >= logging.WARNING
+    ]
 
 
 def test_server_names_itself(site: Site) -> None:
@@ -104,6 +124,42 @@ class TestSearchIncidents:
             return found
 
         assert site.ask(ask) == [False, True]
+
+
+class TestArguments:
+    """Неверный вызов — ошибка для модели: поле и причина, без значений и придуманных имён."""
+
+    @pytest.mark.parametrize(
+        ("name", "arguments"),
+        [
+            ("search_incidents", {"query": "pool"}),
+        ],
+    )
+    def test_unknown_argument(self, site: Site, name: str, arguments: dict[str, Any]) -> None:
+        assert site.refusal(name, **arguments, servise=MARK) == "invalid arguments: unknown argument"
+        assert (site.access_calls, site.sources_asked) == (0, 0)
+
+    @pytest.mark.parametrize(
+        ("name", "arguments"),
+        [
+            ("search_incidents", {"query": "pool", MARK: "x"}),
+            ("search_incidents", {"query": "pool", "servise": MARK}),
+            ("search_incidents", {"query": [MARK]}),
+            ("search_incidents", {"query": "pool", "limit": MARK}),
+        ],
+    )
+    def test_does_not_repeat_what_was_sent(
+        self,
+        site: Site,
+        log: pytest.LogCaptureFixture,
+        capfd: pytest.CaptureFixture[str],
+        name: str,
+        arguments: dict[str, Any],
+    ) -> None:
+        result = site.call(name, arguments)
+        assert result.is_error
+        assert served(log) == []
+        assert leaked_parts((MARK,), str(result), log, capfd) == []
 
 
 class TestKnowledgeAccess:
