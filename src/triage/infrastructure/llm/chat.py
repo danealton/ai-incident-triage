@@ -1,6 +1,5 @@
 """`ChatModel`: один вызов модели через OpenAI-compatible SDK — запрос, чтение стрима, запись в лог, breaker; ответ по схеме с повтором."""
 
-import json
 import logging
 import time
 from collections.abc import Callable, Generator
@@ -270,12 +269,12 @@ class ChatModel:
 
 
 def _frames(stream: openai.Stream[ChatCompletionChunk]) -> Generator[ChatCompletionChunk]:
-    """Кадры стрима. SDK разбирает кадр голым `json.loads`: битый JSON — `JSONDecodeError`, байты не из UTF-8 —
-    `UnicodeDecodeError`. В `try` — только чтение SDK: ошибка нашего кода — баг."""
+    """Кадры стрима. SDK разбирает кадр голым `json.loads`: битый JSON, байты не из UTF-8 и целое длиннее 4300 цифр —
+    `ValueError`. В `try` — только чтение SDK: ошибка нашего кода — баг."""
     try:
         yield from stream
         return
-    except (json.JSONDecodeError, UnicodeDecodeError):
+    except ValueError:
         # Сигнал — вне блока: в `__context__` осталось бы исключение SDK с кадром.
         pass
     raise _BrokenFrame
