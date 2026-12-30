@@ -13,9 +13,14 @@ from mcp_types import (
     INTERNAL_ERROR,
     CallToolRequestParams,
     CallToolResult,
+    ListResourcesResult,
     ListToolsResult,
     PaginatedRequestParams,
+    ReadResourceRequestParams,
+    ReadResourceResult,
+    Resource,
     TextContent,
+    TextResourceContents,
     Tool,
     ToolAnnotations,
 )
@@ -46,6 +51,13 @@ logger = logging.getLogger(__name__)
 
 # Свой код: `-32000` и `-32001` SDK занял под закрытое соединение и таймаут.
 SOURCE_UNAVAILABLE = -32050
+STATS_URI = "kb://stats"
+_STATS = Resource(
+    uri=STATS_URI,
+    name="stats",
+    description="Number of documents and fragments per service of the knowledge base.",
+    mime_type="application/json",
+)
 # Предел текста фрагмента в символах. Не всего вывода: иначе пропали бы `chunk_id` последних.
 MAX_TEXT_CHARS = 2000
 
@@ -102,19 +114,22 @@ class _Tool(NamedTuple):
 
 def build_server(incidents: IncidentService, retriever: RetrieverPort, access_of: AccessOf) -> Server:
     """`access_of` зовётся заново на каждый запрос, который дошёл до сценария: у одного сервера бывают клиенты с разными ключами."""
-    handlers = _Handlers(_tools(incidents, retriever), access_of)
+    handlers = _Handlers(_tools(incidents, retriever), retriever, access_of)
     return Server(
         "triage",
         on_list_tools=handlers.list_tools,
         on_call_tool=handlers.call_tool,
+        on_list_resources=handlers.list_resources,
+        on_read_resource=handlers.read_resource,
     )
 
 
 class _Handlers:
     """Запросы протокола. Доступ не хранится: он свой у каждого запроса."""
 
-    def __init__(self, tools: dict[str, _Tool], access_of: AccessOf) -> None:
+    def __init__(self, tools: dict[str, _Tool], retriever: RetrieverPort, access_of: AccessOf) -> None:
         self._tools = tools
+        self._retriever = retriever
         self._access_of = access_of
 
     async def list_tools(
@@ -147,6 +162,21 @@ class _Handlers:
         except InvalidTransitionError:
             return _result(_NOT_TRIAGED, is_error=True)
         return _result(text, is_error=False)
+
+    async def list_resources(
+        self,
+        _ctx: ServerRequestContext,
+        _params: PaginatedRequestParams | None,  # pragma: no mutate — см. выше
+    ) -> ListResourcesResult:
+        return ListResourcesResult(resources=[_STATS])
+
+    async def read_resource(self, ctx: ServerRequestContext, params: ReadResourceRequestParams) -> ReadResourceResult:
+        text = await self._run(ctx, self._stats)
+        return ReadResourceResult(contents=[TextResourceContents(uri=STATS_URI, text=text, mime_type="application/json")])
+
+    def _stats(self, access: Access) -> str:
+        stats = self._retriever.stats(access.tenant, search_scope(access.services, None))
+        return json.dumps([row.model_dump() for row in stats])
 
     async def _run(self, ctx: ServerRequestContext, scenario: Callable[[Access], str]) -> str:
         """Сценарий вместе с сериализацией — в потоке. Сбой источника и баг прерывают запуск агента разными кодами; отказ, который модель исправит, проходит дальше."""

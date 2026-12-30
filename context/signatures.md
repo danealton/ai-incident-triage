@@ -598,11 +598,12 @@
 
 - `logger = logging.getLogger(__name__)`
 - `SOURCE_UNAVAILABLE = -32050`
+- `STATS_URI = 'kb://stats'`
 - `MAX_TEXT_CHARS = 2000`
 
 ### Классы
 
-- **`class Access(NamedTuple)`** (L63) — Чьи данные открыты запросу; `services=None` — базы знаний у ключа нет.
+- **`class Access(NamedTuple)`** (L75) — Чьи данные открыты запросу; `services=None` — базы знаний у ключа нет.
   - `tenant: Tenant`
   - `services: ServiceScope | None`
 
@@ -610,7 +611,7 @@
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `build_server` | `build_server(incidents: IncidentService, retriever: RetrieverPort, access_of: AccessOf) -> Server` | — | L103 |
+| `build_server` | `build_server(incidents: IncidentService, retriever: RetrieverPort, access_of: AccessOf) -> Server` | — | L115 |
 
 ## `triage.infrastructure.memory` — [src/triage/infrastructure/memory.py](../src/triage/infrastructure/memory.py)
 
