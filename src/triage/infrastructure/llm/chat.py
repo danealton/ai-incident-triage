@@ -164,8 +164,6 @@ class ChatModel:
             reply = yield from self.request(
                 subject, messages, f"phase=answer attempt={attempt}", response_format=response_format
             )
-            # Провайдер ответил: негодный ответ — ошибка контракта, а не отказ (спека 04, раздел 2.4).
-            self._breaker.succeeded()
             # До разбора: обрезанный или отклонённый ответ — не повод для повтора.
             self._accept(reply)
             # В `except` — только текст ошибок без `input` (в `loc` бывает имя ключа из ответа — текст идёт только
@@ -202,7 +200,8 @@ class ChatModel:
         return reply
 
     def _accept(self, reply: Reply) -> None:
-        """Обрезанный или отклонённый ответ — ошибка контракта."""
+        """Провайдер ответил: негодный ответ — ошибка контракта, а не отказ (спека 04, раздел 2.4)."""
+        self._breaker.succeeded()
         if reply.refusal:
             raise LLMContractError(REFUSAL)
         if reply.finish_reason in STOPPED:
