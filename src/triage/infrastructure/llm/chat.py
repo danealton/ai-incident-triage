@@ -270,11 +270,11 @@ class ChatModel:
 
 def _frames(stream: openai.Stream[ChatCompletionChunk]) -> Generator[ChatCompletionChunk]:
     """Кадры стрима. SDK разбирает кадр голым `json.loads`: битый JSON, байты не из UTF-8 и целое длиннее 4300 цифр —
-    `ValueError`. В `try` — только чтение SDK: ошибка нашего кода — баг."""
+    `ValueError`, вложенность в сотни тысяч — `RecursionError`. В `try` — только чтение SDK: ошибка нашего кода — баг."""
     try:
         yield from stream
         return
-    except ValueError:
+    except (ValueError, RecursionError):
         # Сигнал — вне блока: в `__context__` осталось бы исключение SDK с кадром.
         pass
     raise _BrokenFrame
