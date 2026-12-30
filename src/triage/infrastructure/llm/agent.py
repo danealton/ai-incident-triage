@@ -5,14 +5,17 @@ from collections.abc import Sequence
 
 from openai.types.chat import (
     ChatCompletionFunctionToolParam,
+    ChatCompletionMessageFunctionToolCallParam,
     ChatCompletionMessageParam,
 )
+from pydantic_core import from_json
 
 from triage.domain.agent import (
     AgentMessage,
     AssistantMessage,
     LLMReply,
     SystemMessage,
+    ToolCall,
     ToolSpec,
     UserMessage,
 )
@@ -36,7 +39,7 @@ class ChatAgentModel:
         reply = self._chat.turn(self._subject, history, "phase=agent step=1", functions)
         return LLMReply(
             content=reply.content,
-            tool_calls=[],
+            tool_calls=[_call(call) for call in reply.tool_calls],
             total_tokens=0,
         )
 
@@ -66,6 +69,12 @@ def _function(tool: ToolSpec) -> ChatCompletionFunctionToolParam:
         "type": "function",
         "function": {"name": tool.name, "description": tool.description, "parameters": tool.parameters},
     }
+
+
+def _call(call: ChatCompletionMessageFunctionToolCallParam) -> ToolCall:
+    """Вызов с разобранными аргументами."""
+    function = call["function"]
+    return ToolCall(id=call["id"], name=function["name"], arguments=from_json(function["arguments"]))
 
 
 def _json(value: object) -> str:

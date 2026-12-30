@@ -192,7 +192,7 @@ graph LR
 - `llm_records` — в `tests/test_api_stream.py`, `tests/test_app.py`, `tests/test_llm_answer.py`, `tests/test_llm_answer_breaker.py`, `tests/test_llm_answer_retry.py`, `tests/test_llm_breaker.py`, `tests/test_llm_cancel.py`, `tests/test_llm_frames.py`, `tests/test_llm_log.py`, `tests/test_llm_tool_calls.py`, `tests/test_llm_unreadable_frames.py`
 - `mcp_fakes` — в `tests/test_mcp_client_adapter.py`, `tests/test_mcp_isolation.py`, `tests/test_mcp_server.py`
 - `mcp_types` — в `src/triage/infrastructure/mcp/client_adapter.py`, `src/triage/infrastructure/mcp/server.py`, `tests/mcp_fakes.py`, `tests/test_mcp_client_adapter.py`, `tests/test_mcp_isolation.py`, `tests/test_mcp_server.py`
-- `pydantic_core` — в `src/triage/infrastructure/llm/chat.py`
+- `pydantic_core` — в `src/triage/infrastructure/llm/agent.py`, `src/triage/infrastructure/llm/chat.py`
 - `test_api_stream` — в `tests/test_llm_frames.py`
 - `test_app` — в `tests/test_llm_breaker.py`, `tests/test_llm_frames.py`, `tests/test_llm_unreadable_frames.py`
 - `test_knowledge` — в `tests/test_knowledge_service.py`
