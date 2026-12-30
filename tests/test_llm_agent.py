@@ -2,12 +2,15 @@
 
 import copy
 import json
+import traceback
 from collections.abc import Callable, Sequence
 from typing import Any
 
 import httpx2
 import pytest
 from apps import ExplicitSettings, llm_triager
+from fakes import ACME
+from leaks import leaked_parts
 from llm_fakes import (
     DONE,
     REFUSAL_TEXT,
@@ -18,6 +21,7 @@ from llm_fakes import (
     call_part,
     calling,
     chunk,
+    chunks_response,
     error_event_response,
     sse_events,
     with_delta,
@@ -26,6 +30,7 @@ from llm_records import llm_values
 from mcp_fakes import Site
 from test_llm_breaker import FAILED, REJECTED, outcomes
 
+from triage.application.agent import AgentRunner
 from triage.domain.agent import (
     AgentMessage,
     AgentResult,
@@ -40,6 +45,7 @@ from triage.domain.agent import (
     UserMessage,
 )
 from triage.domain.errors import ModelError
+from triage.domain.models import IncidentIn, Severity
 from triage.infrastructure.llm.agent import ChatAgentModel
 from triage.infrastructure.llm.chat import ChatModel
 from triage.infrastructure.llm.errors import LLMContractError, LLMUnavailableError
@@ -607,3 +613,113 @@ def test_record_names_incident_and_step(caplog: pytest.LogCaptureFixture) -> Non
             ("inc-9", "3", "'stop'"),
         )
     ]
+
+
+def test_failed_and_rejected_requests_are_recorded(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(1)
+    model = agent(fake_of(*(error_event_response() for _ in range(3))), FakeClock())
+
+    for _ in range(4):
+        outcome(model)
+
+    assert llm_values(caplog.records, "incident_id", "step", "error", phase="agent") == [
+        *[("INFO", "llm call failed", {"incident_id": "inc-7", "step": "1", "error": FAILED})] * 3,
+        ("INFO", "llm call rejected", {"incident_id": "inc-7", "error": REJECTED}),
+    ]
+
+
+@pytest.mark.parametrize("items", [called("{"), text_items(""), text_items()[:2]], ids=["arguments", "empty", "unfinished"])
+def test_answer_that_breaks_the_run_is_recorded_once(
+    items: list[dict[str, Any]], caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level(1)
+
+    outcome(agent(fake_of(replied(items))))
+
+    assert [kind for _, kind, _ in llm_values(caplog.records, phase="agent")] == ["llm call"]
+
+
+def tool_reply(name: str, arguments: dict[str, Any], call_id: str) -> httpx2.Response:
+    return chunks_response([*calling([call_part(0, json.dumps(arguments), call_id=call_id, name=name)]), SPENT])
+
+
+def test_run_with_mcp_server_reads_and_waits_for_approval_of_note() -> None:
+    site = Site()
+    incident = site.incidents.create(ACME, IncidentIn(title="Pool is exhausted", description="ERR", source="alert", severity=Severity.LOW))
+    note = {"incident_id": incident.id, "note": "План: поднять предел"}
+    fake = fake_of(
+        tool_reply("search_incidents", {"query": "pool"}, "c1"), tool_reply("add_incident_note", note, "c2")
+    )
+
+    result = AgentRunner(agent(fake), McpToolExecutorAdapter(site.built())).run("Investigate.", "Pool")
+
+    [_, second] = bodies(fake)
+    assert result == AgentResult(
+        stop_reason=StopReason.AWAITING_APPROVAL,
+        answer=None,
+        step_count=2,
+        total_tokens=680,
+        tool_calls=[ToolRecord(name="search_incidents", arguments={"query": "pool"}, ok=True)],
+        pending=ToolCall(id="c2", name="add_incident_note", arguments=note),
+    )
+    assert [message["role"] for message in second["messages"]] == ["system", "user", "assistant", "tool"]
+    assert incident.id in second["messages"][3]["content"]
+    assert [tool["function"]["name"] for tool in second["tools"]] == [
+        "search_incidents",
+        "search_knowledge_base",
+        "add_incident_note",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("response", "error"),
+    [(error_event_response, LLMUnavailableError), (lambda: replied(called("{")), LLMContractError)],
+    ids=["unavailable", "contract"],
+)
+def test_model_error_after_tool_call_goes_out_of_the_run(
+    response: Callable[[], httpx2.Response], error: type[ModelError]
+) -> None:
+    fake = fake_of(tool_reply("search_incidents", {"query": "pool"}, "c1"), response())
+
+    with pytest.raises(ModelError) as info:
+        AgentRunner(agent(fake), McpToolExecutorAdapter(Site().built())).run("Investigate.", "Pool")
+
+    assert type(info.value) is error
+
+
+SECRETS = ("secret-system", "secret-goal-text", "secret-output", "secret-zebra", "secret-tool-name", "secret-answer", "secret-listed", "secret-description")
+LEAKING = [
+    pytest.param([*calling([call_part(0, '{"q": "secret-zebra"}', call_id="c1", name="secret-tool-name")], text="secret-answer"), SPENT], id="call"),
+    pytest.param([*calling([call_part(0, '{"q": "secret-zebra"', call_id="c1", name="secret-tool-name")], text="secret-answer"), SPENT], id="invalid-arguments"),
+    pytest.param([*calling([call_part(0, '["secret-zebra"]', call_id="c1", name="secret-tool-name")], text="secret-answer"), SPENT], id="not-an-object"),
+    pytest.param([with_delta(chunk("secret-answer"), refusal="secret-answer"), chunk(finish_reason="stop")], id="refusal"),
+    pytest.param([chunk("secret-answer")], id="unfinished"),
+    pytest.param([chunk("secret-answer"), chunk(finish_reason="length")], id="length"),
+    pytest.param([{"error": {"message": "secret-answer"}}], id="unavailable"),
+]
+
+
+@pytest.mark.parametrize("items", LEAKING)
+def test_texts_of_run_are_not_shown(
+    items: list[dict[str, Any]], caplog: pytest.LogCaptureFixture, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # SDK на DEBUG пишет запрос целиком. Общий уровень — вторым: `set_level` меняет и уровень самого сборщика.
+    caplog.set_level("INFO", logger="openai")
+    caplog.set_level(1)
+    turn = AssistantMessage(content="", tool_calls=[ToolCall(id="c0", name="secret-tool-name", arguments={"q": "secret-zebra"})])
+    messages: list[AgentMessage] = [
+        SystemMessage(content="secret-system"),
+        UserMessage(content="secret-goal-text"),
+        turn,
+        ToolMessage(call_id="c0", content="secret-output"),
+    ]
+    tool = ToolSpec(name="secret-listed", description="secret-description", parameters={}, is_destructive=True)
+    model = agent(fake_of(replied(items)))
+    shown = ""
+
+    try:
+        model.generate(messages, [tool])
+    except ModelError as error:
+        shown = "".join(traceback.format_exception(error)) + str(vars(error))
+
+    assert leaked_parts(SECRETS, shown, caplog, capsys) == []
