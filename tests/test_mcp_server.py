@@ -76,6 +76,14 @@ class TestSearchIncidents:
         [item] = site.report("search_incidents", query="pool")["incidents"]
         assert (item["severity"], item["status"], item["suggested_actions"]) == ("high", "triaging", [])
 
+    def test_limit(self, site: Site) -> None:
+        made = [site.created(f"Pool {number}") for number in range(11)]
+        ids = [incident.id for incident in reversed(made)]
+        for limit, expected in ((2, ids[:2]), (6, ids[:6]), ("3", ids[:3]), (3.0, ids[:3]), (True, ids[:1]), (1, ids[:1]), (10, ids[:10])):
+            found = site.report("search_incidents", query="pool", limit=limit)["incidents"]
+            assert [item["id"] for item in found] == expected
+        assert [item["id"] for item in site.report("search_incidents", query="pool")["incidents"]] == ids[:5]
+
     def test_shows_nothing_else(self, site: Site) -> None:
         site.created("Пул <исчерпан> & закрыт", description=f"pool {MARK}")
         result = site.call("search_incidents", {"query": "pool"})
