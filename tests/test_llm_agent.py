@@ -19,8 +19,11 @@ from llm_fakes import (
 
 from triage.domain.agent import (
     AgentMessage,
+    AssistantMessage,
     LLMReply,
     SystemMessage,
+    ToolCall,
+    ToolMessage,
     ToolSpec,
     UserMessage,
 )
@@ -150,3 +153,20 @@ def test_tools_are_sent_whole_and_in_order() -> None:
             },
         ]
     )
+
+
+def test_call_and_its_output_are_sent_back() -> None:
+    turn = AssistantMessage(content="Looking.", tool_calls=[ToolCall(id="c1", name="search", arguments={"query": "pool"})])
+
+    messages = sent([*TASK, turn, ToolMessage(call_id="c1", content=" found ")])["messages"]
+
+    assert messages[2:] == [
+        {
+            "role": "assistant",
+            "content": "Looking.",
+            "tool_calls": [
+                {"id": "c1", "type": "function", "function": {"name": "search", "arguments": '{"query": "pool"}'}}
+            ],
+        },
+        {"role": "tool", "tool_call_id": "c1", "content": " found "},
+    ]
