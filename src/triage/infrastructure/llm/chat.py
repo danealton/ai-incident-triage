@@ -1,4 +1,4 @@
-"""`ChatModel`: один вызов модели через OpenAI-compatible SDK — запрос, чтение стрима, запись в лог, breaker; ответ по схеме с повтором."""
+"""`ChatModel`: один вызов модели через OpenAI-compatible SDK — запрос, чтение стрима, запись в лог, breaker; ответ по схеме с повтором и ход с инструментами без него."""
 
 import logging
 import time
@@ -183,6 +183,17 @@ class ChatModel:
             ]
         raise LLMContractError(INVALID_ANSWER)
 
+    def turn(
+        self,
+        subject: str,
+        messages: list[ChatCompletionMessageParam],
+        step: str,
+        tools: list[ChatCompletionFunctionToolParam],
+    ) -> Reply:
+        """Ход модели с инструментами, без повтора; вызовы и текст не разобраны."""
+        reply = result_of(self.request(subject, messages, step, tools=tools))
+        return reply
+
     def request(
         self,
         subject: str,
@@ -219,7 +230,7 @@ class ChatModel:
             )
             # `with`: при закрытии потока SDK сам соединение не закрывает — провайдер генерировал бы в пустоту.
             with stream:
-                # Текст фазы инструментов — не ответ: клиенту его не показываем.
+                # С инструментами текст частями не показываем: у триажа он не ответ, агенту нужен целиком.
                 reply = yield from _read_stream(stream, shows_summary=tools is openai.omit)
         except openai.APIError as error:
             # Базовый APIError, а не три класса спеки: событие ошибки посреди стрима — голый APIError.
@@ -266,6 +277,17 @@ class ChatModel:
     def _elapsed_ms(self, start: float) -> int:
         """Миллисекунды от `start`: с ретраями и паузами SDK, до конца чтения стрима, отказа или отмены, вместе с ожиданием потребителя событий."""
         return round((self._clock() - start) * 1000)
+
+
+def result_of[Result](stream: Generator[Delta, None, Result]) -> Result:
+    """Результат потока; события генерации не нужны."""
+    results: list[Result] = []
+
+    def whole() -> Generator[Delta]:
+        results.append((yield from stream))
+
+    list(whole())
+    return results[0]
 
 
 def _frames(stream: openai.Stream[ChatCompletionChunk]) -> Generator[ChatCompletionChunk]:

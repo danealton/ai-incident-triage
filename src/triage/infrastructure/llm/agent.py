@@ -2,7 +2,17 @@
 
 from collections.abc import Sequence
 
-from triage.domain.agent import AgentMessage, LLMReply, ToolSpec
+from openai.types.chat import (
+    ChatCompletionFunctionToolParam,
+    ChatCompletionMessageParam,
+)
+
+from triage.domain.agent import (
+    AgentMessage,
+    LLMReply,
+    SystemMessage,
+    ToolSpec,
+)
 from triage.infrastructure.llm.chat import ChatModel
 
 
@@ -13,8 +23,24 @@ class ChatAgentModel:
     """
 
     def __init__(self, chat: ChatModel, incident_id: str) -> None:
-        pass
+        self._chat = chat
+        self._subject = f"incident_id={incident_id}"
 
     def generate(self, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]) -> LLMReply:
         """Следующий ход модели; `tools` непуст. Повтора нет."""
-        return LLMReply(content="", tool_calls=[], total_tokens=0)
+        history = [_message(message) for message in messages]
+        functions: list[ChatCompletionFunctionToolParam] = [
+            {"type": "function", "function": {"name": tool.name}} for tool in tools
+        ]
+        reply = self._chat.turn(self._subject, history, "phase=agent step=1", functions)
+        return LLMReply(
+            content=reply.content,
+            tool_calls=[],
+            total_tokens=0,
+        )
+
+
+def _message(message: AgentMessage) -> ChatCompletionMessageParam:
+    if isinstance(message, SystemMessage):
+        return {"role": "system", "content": message.content}
+    return {"role": "user", "content": message.content}
