@@ -34,15 +34,15 @@
 
 ### Классы
 
-- **`class InvestigationService`** (L27) — Запускает агента по инциденту.
+- **`class InvestigationService`** (L37) — Запускает агента и хранит последний результат инцидента, в памяти.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `InvestigationService.__init__` | `__init__(self, incidents: IncidentService, model_of: Callable[[str], LLMPort], tools_of: Callable[[Tenant, ServiceScope \| None], ToolExecutorPort], instructions: str, task_of: Callable[[Incident], str]) -> None` | — | L34 |
-| `InvestigationService.investigate` | `investigate(self, tenant: Tenant, services: ServiceScope, incident_id: str) -> Investigation` | — | L48 |
-| `InvestigationService.latest` | `latest(self, tenant: Tenant, services: ServiceScope \| None, incident_id: str) -> Investigation` | — | L72 |
+| `InvestigationService.__init__` | `__init__(self, incidents: IncidentService, model_of: Callable[[str], LLMPort], tools_of: Callable[[Tenant, ServiceScope \| None], ToolExecutorPort], instructions: str, task_of: Callable[[Incident], str]) -> None` | — | L44 |
+| `InvestigationService.investigate` | `investigate(self, tenant: Tenant, services: ServiceScope, incident_id: str) -> Investigation` | — | L59 |
+| `InvestigationService.latest` | `latest(self, tenant: Tenant, services: ServiceScope \| None, incident_id: str) -> Investigation` | — | L84 |
 
 ## `triage.application.knowledge` — [src/triage/application/knowledge.py](../src/triage/application/knowledge.py)
 
