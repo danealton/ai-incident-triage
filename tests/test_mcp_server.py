@@ -15,6 +15,7 @@ from triage.domain.models import Incident, IncidentStatus, Severity
 from triage.infrastructure.mcp.server import Access
 
 MARK = "Zq7marker"
+NO_INCIDENTS = "No incidents share words with the query. Use other words or search_knowledge_base."
 # Эти тексты проверены с живой моделью: с короткими она передавала неверные аргументы.
 DESCRIPTIONS = {
     "search_incidents": (
@@ -124,6 +125,10 @@ class TestSearchIncidents:
             return found
 
         assert site.ask(ask) == [False, True]
+
+    def test_nothing_found(self, site: Site) -> None:
+        site.created("Printer jam")
+        assert site.report("search_incidents", query="pool") == {"incidents": [], "hint": NO_INCIDENTS}
 
 
 class TestArguments:
