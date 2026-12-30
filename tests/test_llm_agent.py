@@ -12,14 +12,17 @@ from llm_fakes import (
     DONE,
     REFUSAL_TEXT,
     SSE,
+    FakeClock,
     ReplayLLM,
     call_part,
     calling,
     chunk,
+    error_event_response,
     sse_events,
     with_delta,
 )
 from mcp_fakes import Site
+from test_llm_breaker import FAILED, REJECTED
 
 from triage.domain.agent import (
     AgentMessage,
@@ -37,7 +40,7 @@ from triage.domain.agent import (
 from triage.domain.errors import ModelError
 from triage.infrastructure.llm.agent import ChatAgentModel
 from triage.infrastructure.llm.chat import ChatModel
-from triage.infrastructure.llm.errors import LLMContractError
+from triage.infrastructure.llm.errors import LLMContractError, LLMUnavailableError
 from triage.infrastructure.mcp.client_adapter import McpToolExecutorAdapter
 
 TASK: list[AgentMessage] = [
@@ -501,3 +504,25 @@ def test_estimate_counts_every_message_and_tool() -> None:
 
     [body] = bodies(fake)
     assert reply.total_tokens == 900 + len(json.dumps([body["messages"], body["tools"]], ensure_ascii=False).encode())
+
+
+def outcome(model: ChatAgentModel, messages: Sequence[AgentMessage] = TASK) -> str:
+    try:
+        model.generate(messages, [SEARCH])
+    except (LLMUnavailableError, LLMContractError) as error:
+        return str(error)
+    return "ok"
+
+
+def test_three_failures_stop_requests_for_thirty_seconds() -> None:
+    clock = FakeClock()
+    fake = fake_of(*(error_event_response() for _ in range(3)), replied(text_items()))
+    model = agent(fake, clock)
+
+    first = [outcome(model) for _ in range(4)]
+    clock.advance(29.9)
+    waiting = outcome(model), len(fake.tool_requests)
+    clock.advance(0.1)
+    after = outcome(model)
+
+    assert (first, waiting, after) == ([FAILED, FAILED, FAILED, REJECTED], (REJECTED, 3), "ok")
