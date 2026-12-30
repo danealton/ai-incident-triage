@@ -87,6 +87,9 @@ class InvestigationService:
             raise InvestigationNotFoundError(incident_id)
         return found
 
+    def approve(self, tenant: Tenant, services: ServiceScope | None, approval_id: str) -> Incident:
+        raise NotImplementedError
+
     def _existing(self, tenant: Tenant, incident_id: str) -> Incident:
         incident = self._incidents.get(tenant, incident_id)
         if incident is None:

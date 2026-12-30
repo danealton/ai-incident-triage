@@ -43,6 +43,7 @@
 | `InvestigationService.__init__` | `__init__(self, incidents: IncidentService, model_of: Callable[[str], LLMPort], tools_of: Callable[[Tenant, ServiceScope \| None], ToolExecutorPort], instructions: str, task_of: Callable[[Incident], str]) -> None` | — | L44 |
 | `InvestigationService.investigate` | `investigate(self, tenant: Tenant, services: ServiceScope, incident_id: str) -> Investigation` | — | L59 |
 | `InvestigationService.latest` | `latest(self, tenant: Tenant, services: ServiceScope \| None, incident_id: str) -> Investigation` | — | L84 |
+| `InvestigationService.approve` | `approve(self, tenant: Tenant, services: ServiceScope \| None, approval_id: str) -> Incident` | — | L90 |
 
 ## `triage.application.knowledge` — [src/triage/application/knowledge.py](../src/triage/application/knowledge.py)
 
@@ -164,6 +165,8 @@
 - **`class UngroundedAnswerError(Exception)`** (L28) — Порт вернул ответ с нарушением правила цитат. Не `ModelError`: повтор уже был у адаптера, это его баг.
 - **`class ToolUnavailableError(Exception)`** (L32) — Источник данных инструмента недоступен: запуск агента прерывается, иначе модель придумала бы ответ без данных.
 - **`class InvestigationNotFoundError(Exception)`** (L36) — Законченного расследования инцидента с этой областью базы знаний у тенанта нет.
+- **`class ApprovalNotFoundError(Exception)`** (L40) — Ожидающего вызова с таким id нет: чужой, уже исполнен или заменён; какой из случаев — в ошибке не видно.
+- **`class ApprovalRefusedError(Exception)`** (L44) — Инструмент отказал в одобренном вызове; вызов погашен, текст — от инструмента.
 
 ## `triage.domain.events` — [src/triage/domain/events.py](../src/triage/domain/events.py)
 
