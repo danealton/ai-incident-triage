@@ -43,7 +43,8 @@ class ChatAgentModel:
         self._chat.admit(self._subject)
         history = [_message(message) for message in messages]
         functions = [_function(tool) for tool in tools]
-        reply = self._chat.turn(self._subject, history, "phase=agent step=1", functions)
+        step = 1 + sum(isinstance(message, AssistantMessage) for message in messages)
+        reply = self._chat.turn(self._subject, history, f"phase=agent step={step}", functions)
         calls = [_call(call) for call in reply.tool_calls]
         if not calls and not reply.content.strip():
             raise LLMContractError(EMPTY_ANSWER)
