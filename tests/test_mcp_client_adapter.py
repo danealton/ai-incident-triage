@@ -13,6 +13,7 @@ from mcp_types import (
     ListToolsResult,
     PaginatedRequestParams,
     Tool,
+    ToolAnnotations,
 )
 
 from triage.domain.agent import (
@@ -51,6 +52,10 @@ class Remote:
         return answer
 
 
+def tool(name: str, annotations: ToolAnnotations | None = None) -> Tool:
+    return Tool(name=name, description="d", input_schema={"type": "object"}, annotations=annotations)
+
+
 def test_lists_tools_as_the_server_describes_them() -> None:
     # Порядок — не по алфавиту; схемы вложенные и у каждого свои.
     write = {"type": "object", "properties": {"note": {"type": "string", "maxLength": 7}}, "required": ["note"]}
@@ -73,3 +78,24 @@ def test_lists_tools_as_the_server_describes_them() -> None:
 def test_tool_without_description_has_an_empty_one() -> None:
     [spec] = Remote(Tool(name="look", title="Look", input_schema={"type": "object"})).adapter().list_tools()
     assert spec.description == ""
+
+
+def test_only_a_plain_read_only_tool_is_a_read() -> None:
+    """Всё, что не названо чтением прямо, ждёт одобрения."""
+    remote = Remote(
+        tool("no annotations"),
+        tool("empty", ToolAnnotations()),
+        tool("read", ToolAnnotations(read_only_hint=True)),
+        tool("not destructive", ToolAnnotations(destructive_hint=False)),
+        tool("both", ToolAnnotations(read_only_hint=True, destructive_hint=True)),
+        tool("write, not destructive", ToolAnnotations(read_only_hint=False, destructive_hint=False)),
+        tool("read, not destructive", ToolAnnotations(read_only_hint=True, destructive_hint=False)),
+        tool("write", ToolAnnotations(read_only_hint=False)),
+        tool("destructive", ToolAnnotations(destructive_hint=True)),
+        tool("write, destructive", ToolAnnotations(read_only_hint=False, destructive_hint=True)),
+    )
+
+    specs = remote.adapter().list_tools()
+
+    assert [spec.name for spec in specs] == [listed.name for listed in remote.tools]
+    assert [spec.name for spec in specs if not spec.is_destructive] == ["read", "read, not destructive"]
