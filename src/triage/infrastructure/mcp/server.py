@@ -16,7 +16,7 @@ from mcp_types import (
     Tool,
     ToolAnnotations,
 )
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from triage.application.service import IncidentService
 from triage.domain.knowledge import (
@@ -48,7 +48,7 @@ class _Arguments(BaseModel):
 
 class _IncidentSearch(_Arguments):
     query: Question
-    limit: int = 5
+    limit: int = Field(default=5, ge=1, le=10)
 
 
 class _Tool(NamedTuple):
@@ -86,8 +86,8 @@ class _Handlers:
         tool = self._tools[params.name]
         try:
             arguments = tool.arguments.model_validate(params.arguments or {})
-        except ValidationError:
-            return _result("invalid arguments: unknown argument", is_error=True)
+        except ValidationError as invalid:
+            return _result(_explained(invalid), is_error=True)
         # Доступ — до потока: он принадлежит этому запросу.
         report = await anyio.to_thread.run_sync(tool.run, self._access_of(ctx), arguments)
         text = json.dumps(report, ensure_ascii=False)  # pragma: no mutate — None ложно, как False
@@ -122,6 +122,17 @@ def _listed(name: str, tool: _Tool) -> Tool:
 
 def _result(text: str, is_error: bool) -> CallToolResult:
     return CallToolResult(content=[TextContent(text=text)], is_error=is_error)
+
+
+def _explained(invalid: ValidationError) -> str:
+    """Поле и причина без значений; имя лишнего аргумента придумал вызывающий — его в тексте нет."""
+    problems = [
+        "unknown argument"
+        if error["type"] == "extra_forbidden"
+        else f"{error['loc'][0]}: {error['msg']}"  # pragma: no mutate — вложенных полей нет: в `loc` одно имя
+        for error in invalid.errors()
+    ]
+    return f"invalid arguments: {'; '.join(problems)}"
 
 
 def _incident(incident: Incident) -> dict[str, object]:
