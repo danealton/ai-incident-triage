@@ -40,6 +40,7 @@ class ChatAgentModel:
 
     def generate(self, messages: Sequence[AgentMessage], tools: Sequence[ToolSpec]) -> LLMReply:
         """Следующий ход модели; `tools` непуст. Повтора нет."""
+        self._chat.admit(self._subject)
         history = [_message(message) for message in messages]
         functions = [_function(tool) for tool in tools]
         reply = self._chat.turn(self._subject, history, "phase=agent step=1", functions)
