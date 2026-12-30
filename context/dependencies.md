@@ -83,7 +83,6 @@ graph LR
     triage_infrastructure_heuristic --> triage_domain_owners
     triage_infrastructure_llm_agent --> triage_domain_agent
     triage_infrastructure_llm_agent --> triage_infrastructure_llm_chat
-    triage_infrastructure_llm_answerer --> triage_domain_events
     triage_infrastructure_llm_answerer --> triage_domain_knowledge
     triage_infrastructure_llm_answerer --> triage_infrastructure_llm_chat
     triage_infrastructure_llm_answerer --> triage_infrastructure_llm_prompt
@@ -155,7 +154,7 @@ graph LR
 ```
 
 - **Точки входа** (не импортируются внутри пакета): `triage`, `triage.application`, `triage.application.agent`, `triage.infrastructure`, `triage.infrastructure.llm`, `triage.infrastructure.llm.agent`, `triage.infrastructure.mcp`, `triage.infrastructure.mcp.client_adapter`, `triage.infrastructure.retrieval`, `triage.infrastructure.retrieval.index`, `triage.main`
-- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (21), `triage.domain.knowledge` (10), `triage.domain.errors` (9), `triage.domain.ports` (8), `triage.domain.events` (7), `triage.domain.agent` (4), `triage.infrastructure.llm.chat` (4), `triage.domain.owners` (3), `triage.infrastructure.config` (3), `triage.infrastructure.llm.errors` (3), `triage.infrastructure.llm.schemas` (3), `triage.application.service` (2), `triage.domain.similarity` (2), `triage.infrastructure.auth` (2), `triage.infrastructure.llm.prompt` (2), `triage.infrastructure.llm.sdk` (2), `triage.infrastructure.retrieval.chunking` (2), `triage.infrastructure.retrieval.database` (2)
+- **Хабы** (импортируются ≥ 2 модулями): `triage.domain.models` (21), `triage.domain.knowledge` (10), `triage.domain.errors` (9), `triage.domain.ports` (8), `triage.domain.events` (6), `triage.domain.agent` (4), `triage.infrastructure.llm.chat` (4), `triage.domain.owners` (3), `triage.infrastructure.config` (3), `triage.infrastructure.llm.errors` (3), `triage.infrastructure.llm.schemas` (3), `triage.application.service` (2), `triage.domain.similarity` (2), `triage.infrastructure.auth` (2), `triage.infrastructure.llm.prompt` (2), `triage.infrastructure.llm.sdk` (2), `triage.infrastructure.retrieval.chunking` (2), `triage.infrastructure.retrieval.database` (2)
 
 ## Сторонние пакеты
 

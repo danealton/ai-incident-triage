@@ -398,14 +398,14 @@
 
 ### Классы
 
-- **`class LLMAnswerer`** (L32) — Адаптер порта `AnswererPort` на модели; `chat` — готовый, breaker — в нём.
+- **`class LLMAnswerer`** (L31) — Адаптер порта `AnswererPort` на модели; `chat` — готовый, breaker — в нём.
 
 ### Функции и методы
 
 | Символ | Сигнатура | Декораторы | Строка |
 | :--- | :--- | :--- | :--- |
-| `LLMAnswerer.__init__` | `__init__(self, chat: ChatModel) -> None` | — | L35 |
-| `LLMAnswerer.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L38 |
+| `LLMAnswerer.__init__` | `__init__(self, chat: ChatModel) -> None` | — | L34 |
+| `LLMAnswerer.answer` | `answer(self, question: str, chunks: Sequence[RetrievedChunk]) -> GroundedAnswer` | — | L37 |
 
 ## `triage.infrastructure.llm.breaker` — [src/triage/infrastructure/llm/breaker.py](../src/triage/infrastructure/llm/breaker.py)
 
